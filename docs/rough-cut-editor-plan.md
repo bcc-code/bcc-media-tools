@@ -1,0 +1,374 @@
+# Rough Cut Editor — Implementation Plan
+
+> Status: **Planning done, build next** · Owner: Edvin Covaci · Target: internal/backoffice
+>
+> **Source of truth for building the Rough Cut Editor (RCE).** What it does for
+> users: the ClickUp doc [RCE - First version](https://app.clickup.com/9004075864/docs/8cayjur-708495).
+> Work: `RCE:` tickets in the 660 Media Platform backlog (see §5).
+>
+> A simple editor inside the tools app for cutting live meetings: pick segments
+> from Mediabanken assets, add an intro/outro, and save the result to
+> Mediabanken as a sequence. The editor does no video processing; the existing
+> Export action renders the saved cut.
+>
+> **Keep this file current:** when a ticket is done, record decisions and
+> surprises here (and in the ClickUp doc if user-facing behaviour changed).
+
+## 1. Scope
+
+MVP (from the original brief):
+
+1. Open an asset from Mediabanken by VXID, play its proxy.
+2. Preview player (source and assembled program), frame timecodes.
+3. Single-track timeline: split, delete, trim, reorder, zoom, undo.
+4. Chapters as checkboxes that add/remove their span, with partial state ("2:17 of 2:40").
+5. Search Mediabanken from inside the editor.
+6. Intro/outro picker (or none), lists managed in the editor.
+7. Drafts, and Save / Save as new to Mediabanken.
+
+Added after comparing with Cantemo 5's Rough Cut Editor (editors rely on these today):
+
+8. **Frame rate shown** — the sequence's FPS next to its title and duration, and each
+   asset's FPS in the source player (flags a mismatch, e.g. 25 vs 29.97, before it
+   reaches the cut).
+9. **Playback speed** — a speed control on both players (e.g. 0.5×, 1×, 1.5×, 2×).
+
+Non-goals for v1: transitions, effects, more than one video track, audio mixing,
+the **A2 music bed** (see §3), real-time collaboration (last write wins, as in
+the editorial tool).
+
+UI follows the tools app's look (Archivo, dark theme tokens in
+`frontend/app/assets/css/main.css`, `Design*` components), using the layout from
+the mockup attached to the ClickUp task: search + chapters left, player centre,
+intro/outro right, timeline bottom.
+
+## 2. What already exists in this repo
+
+Most of the plumbing is already here. The editor mostly composes existing pieces.
+
+| Need | Existing piece | Where |
+|---|---|---|
+| Proxy playback with seeking | Preview proxy that forwards `Range` headers to Cantemo | `backend/cmd/server/editorial_proxy.go`, `cantemo.Client.GetPreviewUrl` |
+| Search Mediabanken | Vault search (Vidispine item search, facets, thumbnails) | `backend/cmd/server/vault.go`, `vault_proxy.go`, `frontend/app/components/vault/` |
+| Chapters of an asset | Editorial imports Mediabanken chapters (Subclips timed metadata) | `backend/cmd/server/editorial_chapters.go` |
+| Timecode maths | `<samples>@<timebase>` parsing, recording metadata | `backend/cmd/server/recording_window.go` |
+| Draft storage | SQLite with goose migrations + sqlc queries | `backend/editorial/` |
+| Waveform image | Vidispine waveform proxy | `backend/cmd/server/vault_waveform.go` |
+| Per-tool permissions | `Permissions` proto + admin UI | `api/v1/api.proto`, `frontend/app/components/admin/` |
+| Opening from Mediabanken | Iframe layout + `?id=VX-…` pattern | `frontend/app/layouts/iframe.vue`, `frontend/app/pages/cantemo.vue` |
+| Running the pipeline | Temporal `VXExport` workflow | `backend/cmd/server/export.go` |
+
+### The key finding: the pipeline already understands sequences
+
+`bcc-media-flows` already reads **Vidispine sequences**: `vsapi.GetSequence`,
+`vidispine.SeqToClips`, and chapter handling that converts timecodes to be
+sequence-relative (`services/vidispine/clips.go`, `chapter.go`, `export.go`).
+`VXExport` on a sequence item renders the clips in order.
+
+A sequence is what Cantemo's current rough cut editor saves (see the "Sequence
+(RCE result)" sample `VX-519568` in the ClickUp task). So the cut list most
+likely **is a Vidispine `SequenceDocument`**: video-track segments, each with
+`VXID`, source in/out and sequence in/out as `samples@timebase`.
+
+Two consequences:
+
+- **The cut list format is a sequence.** Saving writes a sequence to a
+  Vidispine item (proven on the sandbox, see §9). Rendering is the existing
+  Export action (`VXExport`) on that item; not yet run on a tools-saved cut.
+- **The A2 music bed is not supported by the pipeline.** `SeqToClips` skips audio
+  tracks. Supporting it needs pipeline changes, so it stays out of v1.
+
+`vsapi` has `GetSequence` and `CreatePlaceholder`, but no call to **write** a
+sequence. We add a small REST call in our backend (the way `editorial_chapters.go`
+already talks to Vidispine directly) and can upstream it later. The exact calls
+are in §9.
+
+## 3. Decisions
+
+| # | Question (from brief) | Proposal | Why |
+|---|---|---|---|
+| 1 | Cut list format | Vidispine `SequenceDocument` on a sequence item | Pipeline already reads it; same as today's Cantemo output |
+| 2 | Proxy formats | Use the Cantemo preview URL as the editorial tool does; verify in Phase 0 | Already proxied with `Range` |
+| 3 | A2 music bed | Out of v1 | Pipeline ignores audio tracks |
+| 4 | Where drafts live | Tools SQLite (`editorial.db`, new tables) | Drafts change every few seconds; Cantemo stays clean until Save to Mediabanken |
+| 5 | Intro/outro list | **Decided:** managed in the editor (by everyone in v1, see 6). A "+" on the Intro / Outro headers opens a Mediabanken search; "Add as intro/outro" adds the video; entries can be removed. Stored in the tools database | Changed without a deploy |
+| 6 | Users / approval | **Decided:** v1 is open to everyone who can log in to tools (cut, save, manage intro/outro lists); no approval step; the save button opens a summary dialog. Restrict later if needed: keep all access checks in one helper (e.g. `canUseRoughCut` / `canManageIntroOutro`, returning true for now) so a `rough_cut` permission (access + admin) can be added without touching handlers | No access list needed to start; easy to tighten later |
+| 7 | Players | **Decided:** one player with a Source / Program toggle | Bigger player, cleaner screen; revisit side-by-side after user feedback |
+| 8 | Meeting already has a cut | **Decided:** ask "Continue or start new?", and say the meeting already has a cut (title, who, when) | No surprises, one extra click |
+| 9 | Where a ticked chapter lands | **Decided:** in meeting order | Matches how meetings are cut; editors can still drag |
+| 10 | Adding clips from the source player | **Decided:** two buttons, "Add at playhead" and "Add at end" | Simpler than v5's insert/overwrite/replace |
+| 11 | Saving again | **Decided:** both "Save" (update the same sequence) and "Save as new" | Same as v5 |
+| 12 | Who sees drafts | **Decided:** everyone with editor access | A colleague can finish a cut |
+| 13 | Link cut to the videos used | **Decided:** same as the current editor. Rely on the relations Vidispine creates when the sequence is written (relation from each source with `sequenceId`, type unknown). This links every item used (meeting, intro, outro, search clips). No extra Cantemo relation (`portal_metadata_cascade` copies metadata). Tools DB records which item is the source meeting | Same as v5, no extra work; **verified** on the sandbox (§9) |
+| 14 | Does saving start processing? | **Decided:** no. Save / Save as new only write the sequence item; processing is started with the existing Export action on the saved cut (as in v5) | Save, check and fix without re-rendering; no export settings in the editor. |
+| 15 | Save button name | **Decided:** "Save to Mediabanken" (not "Export") | Avoids a clash with the existing Export action that starts processing |
+| 16 | Creator of the saved cut | **Decided:** the person who saved is recorded. Sandbox test showed creator `vsapiuser`; try Vidispine run-as (`RunAs` header) first, else store `saved_by` in the tools DB and show it | Users need to see who made a cut |
+| 17 | Cuts made in the old editor | **Decided:** "Continue" works for v5 cuts too: load the existing SequenceDocument (video track only, ignore the 8 audio tracks; rebuild them on save) | Same storage format, no reason to block |
+| 18 | Two people on one draft | **Decided:** show "_name_ is editing this draft" (presence via heartbeat), last save wins | Simple; 3–4 uses a month makes conflicts rare |
+
+## 4. Architecture
+
+### Backend (Go)
+
+**`MediaSource` interface** (brief §Architecture), new file
+`backend/cmd/server/roughcut_source.go`, implemented with Cantemo + Vidispine:
+
+```go
+type MediaSource interface {
+    GetAsset(ctx context.Context, vxid string) (Asset, error)          // title, duration, frame rate, start timecode
+    Search(ctx context.Context, q SearchQuery) ([]Asset, error)         // wraps the Vault search
+    GetChapters(ctx context.Context, vxid string) ([]Chapter, error)    // wraps editorial chapter import
+    PreviewURL(ctx context.Context, vxid string) (string, error)        // Cantemo preview
+    WriteSequence(ctx context.Context, title string, segs []Segment) (vxid string, err error)
+}
+```
+
+Replacing Cantemo later means a new implementation of this interface only.
+
+**Time model.** Every in/out point is stored as integer `samples` plus a
+`timebase` (e.g. `1500@25`), never as float seconds. Same representation as
+Vidispine sequences, so saving is a direct mapping. Display converts to
+`HH:MM:SS:FF` using the asset's frame rate. Mixed frame rates (meeting vs
+intro/outro) are allowed per segment, because each sequence segment carries its
+own timebase.
+
+**Database** — new goose migration `0000N_rough_cut.sql` in `backend/editorial/migrations/`:
+
+- `rough_cut_drafts`: `id`, `title`, `source_vxid`, `intro_vxid`, `outro_vxid`,
+  `created_by`, `created_at`, `updated_at`, `saved_vxid` (the sequence item in
+  Mediabanken), `saved_by`, `saved_at`, `version` (for "your draft changed
+  elsewhere" detection), `editing_by` / `editing_at` (presence, decision 18).
+- `rough_cut_segments`: `draft_id`, `position`, `vxid`, `in_samples`,
+  `out_samples`, `timebase`, `chapter_id` (nullable, drives the checkbox state).
+- `rough_cut_intro_outro`: `id`, `kind` (intro/outro), `vxid`, `title`,
+  `duration`, `added_by`, `added_at`. Starts empty (decision 5).
+
+Queries in `query.sql`, then `make sqlc`.
+
+**API** — new RPCs in `api/v1/api.proto`, then `buf generate`:
+
+| RPC | Purpose |
+|---|---|
+| `CreateRoughCut(source_vxid)` | New draft from a Mediabanken asset |
+| `ListRoughCuts` / `GetRoughCut(id)` | Drafts list and load |
+| `SaveRoughCut(draft, version)` | Save segments, intro, outro; rejects stale versions |
+| `GetRoughCutAsset(vxid)` | Asset info, frame rate and chapters in one call |
+| `ListIntroOutro` / `AddIntroOutro` / `RemoveIntroOutro` | The common intro and outro lists |
+| `SaveRoughCutToMediabanken(id, as_new)` | Write the sequence (update `saved_vxid`, or a new item when `as_new`); return the VXID. Does not start processing |
+
+Search reuses the existing `VaultSearch` RPC.
+
+**HTTP** — `/rough-cut/preview?vxid=…`: generalise `editorialPreviewHandler`
+into a shared proxy that takes a VXID and a permission check, then use it from
+both tools. Waveforms reuse `/vault/waveform`.
+
+**Permissions** — none in v1: everyone logged in to tools has access (decision 6).
+Route every check through one helper (`canUseRoughCut`, `canManageIntroOutro`,
+both `true` for now). If access is restricted later, add `RoughCutPermission`
+to the `Permissions` message, the admin UI and `permissions.example.json`, and
+change only the helper.
+
+### Frontend (Nuxt)
+
+Pages:
+
+- `pages/rough-cut/index.vue` — drafts list + "New from VXID".
+- `pages/rough-cut/[id].vue` — the editor (full window, default layout).
+- `pages/rough-cut/open.vue?id=VX-…` — entry point: creates or reopens the
+  draft for that asset and redirects to `[id]`.
+
+Entry point: a new **"Rough cut"** chip in `useCantemoActions`. That list is
+shown both on the Vault item page and in the tools panel embedded in Cantemo
+(`pages/cantemo.vue`), so one chip gives an "Edit" button in both places. It
+opens in a new tab like Export, and is shown to everyone in v1.
+
+Saving the finished cut: the **Save to Mediabanken** button opens a summary
+dialog with Save and Save as new, which write the sequence to Mediabanken. The
+old editor's sequences (e.g. `VX-519568`) carry only item type "Sequence",
+title, creator and creation time, so title (+ the automatic type) is enough
+metadata for v1.
+
+Components in `components/rough-cut/`:
+
+| Component | Notes |
+|---|---|
+| `RoughCutAssetSearch` | Reuses `VaultFilters` / Vault search API, compact list |
+| `RoughCutChapterList` | `DesignCheckbox` rows, partial state "2:17 of 2:40" |
+| `RoughCutPlayer` | Source / Program via `DesignSegmentGroup`; two `<video>` elements that preload and swap at cuts; playback speed control (`playbackRate`); shows the asset's FPS |
+| `RoughCutSequenceInfo` | Title, FPS and duration of the cut |
+| `RoughCutTimeline` | Chapter lane, V1, A1 (waveform); split, trim handles, drag reorder, zoom, snap |
+| `RoughCutIntroOutro` | Two radio lists incl. "None"; "+" opens search with "Add as intro/outro"; remove entries |
+| `RoughCutSaveDialog` | Summary (title, length, FPS, clips, intro/outro, warnings) → Save / Save as new → link to the cut |
+
+State in a `useRoughCut` composable: segments, selection, playhead, undo/redo
+stack (snapshot per edit), dirty flag, autosave (debounced `SaveRoughCut`,
+following the editorial tool's "save at once" approach).
+Pure time and timeline maths in `utils/roughCutTime.ts` and
+`utils/roughCutTimeline.ts` so they can be unit-tested without a browser.
+
+i18n keys in `locales/en.json` and `locales/nb.json`.
+
+## 5. Phases
+
+Work is tracked as `RCE:` tickets in the 660 Media Platform backlog (ClickUp),
+with blocked-by links. Mapping to the phases below:
+
+| Ticket | Phase | Blocked by |
+|---|---|---|
+| [Check saving and playback on the sandbox](https://app.clickup.com/t/124kk1zfwtx) | 0 | – |
+| [Save a cut to Mediabanken (backend)](https://app.clickup.com/t/124kk1zfwty) | 1 | Check saving |
+| [Open a meeting in the editor](https://app.clickup.com/t/124kk1zfwu0) | 2 | Save a cut |
+| [Player](https://app.clickup.com/t/124kk1zfwu1) | 2 | Check saving |
+| [Timeline](https://app.clickup.com/t/124kk1zfwu2) | 3 | Player |
+| [Chapters](https://app.clickup.com/t/124kk1zfwu3) | 4 | Timeline |
+| [Add clips from other videos](https://app.clickup.com/t/124kk1zfwu4) | 4 | Timeline |
+| [Intro and outro lists](https://app.clickup.com/t/124kk1zfwu5) | 4 | Timeline |
+| [Drafts](https://app.clickup.com/t/124kk1zfwu6) | 5 | Save a cut, Open a meeting |
+| [Save to Mediabanken dialog](https://app.clickup.com/t/124kk1zfwu7) | 5 | Save a cut, Timeline |
+| [Test with editors on a real meeting](https://app.clickup.com/t/124kk1zfwu8) | 5 | Chapters, Add clips, Intro/outro, Drafts, Save dialog |
+
+### Phase 0 — Spikes and confirmations
+
+1. **Proxy playback.** Load a real meeting proxy through the preview proxy in a
+   bare `<video>`: play, seek far ahead, check codec (H.264/AAC MP4?) and that
+   `Range` requests return 206. **Open.**
+2. **Read the sample sequence.** **Done:** saved as
+   `backend/testdata/roughcut/sequence-VX-519568.xml` (§9).
+3. **Write a sequence.** **Done** for create, write, replace and links (§9).
+   **Open:** play the saved cut in Mediabanken, run `VXExport` on it to a
+   harmless destination, and try `RunAs` for the creator (decision 16).
+4. **Confirm with the pipeline owner** that sequences are the cut list format.
+5. ~~Agree the decisions in §3.~~ Done.
+
+### Phase 1 — Backend foundation
+
+- Migration, queries, sqlc.
+- `MediaSource` (Cantemo + Vidispine) incl. `WriteSequence`.
+- Proto RPCs and handlers, permission checks.
+- Shared preview proxy.
+- Intro/outro list storage.
+- Go tests: time conversion, sequence document building (golden file from the
+  Phase 0 fixture), reading a v5 sequence back into segments (decision 17),
+  save version conflicts.
+
+### Phase 2 — Player and asset loading
+
+- Pages, routing, Mediabanken entry page.
+- Load asset + chapters, Source player with In/Out and frame timecode.
+- Program player that plays the assembled sequence (two-video swap).
+- Playback speed on both players; FPS shown for the asset and the sequence.
+- States: loading, can't play, asset not found.
+
+### Phase 3 — Timeline
+
+- Render segments, chapter lane, ruler, playhead, zoom.
+- Split, delete/restore, trim handles, drag reorder, snap.
+- Undo/redo, keyboard shortcuts (Space, I, O, S, Del).
+- A1 waveform (nice-to-have, server-side image).
+
+### Phase 4 — Chapters, search, intro/outro
+
+- Chapter checkboxes ↔ segments, partial state.
+- Search panel, add whole asset / add at playhead or end.
+- Intro/outro picker, shown as first/last timeline items.
+
+### Phase 5 — Save, drafts, polish
+
+- Autosave, saved indicator, stale-version warning, "_name_ is editing".
+- Save dialog → `SaveRoughCutToMediabanken` → link to the cut.
+- Test with real editors on a real meeting (save, then the existing Export
+  action); fix timeline UX.
+
+## 6. Testing
+
+- **Go:** unit tests for time maths and sequence building; handler tests with a
+  fake `MediaSource` (pattern: `editorial_test.go`).
+- **Frontend:** vitest for `roughCutTime` / `roughCutTimeline` (split, trim,
+  reorder, chapter ↔ segment mapping, undo) and `useRoughCut`.
+- **End to end (manual):** cut a real meeting, save, run Export, compare the rendered file
+  to the timeline.
+
+## 7. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Proxies don't play or seek in the browser | Phase 0 spike; if needed, trigger `TranscodePreviewVX` (already used by the tools) |
+| Sequence write or export behaves differently than expected | Phase 0 test export before any UI work |
+| Frame accuracy | Integer samples + timebase everywhere; preview is approximate, cut list is exact |
+| Drop-frame / mixed frame rates | Per-segment timebase; test with a 29.97 asset if any exist |
+| Deleting a cut leaves dangling links | Sandbox test: `DELETE /item/{seq}` removed the item but the source → sequence relation stayed on the meeting; Cantemo's recycle-bin delete sat PENDING. If the editor ever deletes cuts, also delete relations whose target is the cut |
+| Timeline UX takes iteration | Keep timeline maths pure and tested so UI changes are cheap; test with users in Phase 5 |
+
+## 8. Still open
+
+- Who owns the pipeline, and do they confirm sequences as the format? (Phase 0)
+- Can a saved cut show the real person as creator (`RunAs`)? (decision 16)
+
+## 9. Sandbox findings (Phase 0)
+
+Tested on 2026-11-23 on the sandbox. Helper scripts: `backend/scripts/rce/`.
+
+**Environment**
+
+- Sandbox: `c6.lan.bcc.media`, Cantemo 6.2.1. Vidispine at
+  `http://c6.lan.bcc.media:8080/API`; Cantemo over http (self-signed cert).
+  Credentials come from `backend/.env` (`VIDISPINE_*`, `CANTEMO_*`).
+- No production access. Production (`vault.bcc.media`) still runs Cantemo 5
+  with the old editor.
+- Docs: Vidispine 5.7 reference pages under `apidoc.vidispine.com/5.7/ref/…`
+  (the non-`ref` pages return 403). Cantemo API schema: `/APIdoc/schema/`
+  (YAML; `?format=openapi-json` is 404).
+
+**Old editor's sequence** (`VX-519568`, fixture
+`backend/testdata/roughcut/sequence-VX-519568.xml`)
+
+- 9 tracks: 1 video track (`sourceTrack` 1) and 8 audio tracks
+  (`<audio>true</audio>`, `sourceTrack` 1–8, one per source channel), all with
+  the same segments. Timebase 1/50.
+- Each segment: `item` (VXID), `sourceTrack`, `in`/`out` (position in the cut)
+  and `sourceIn`/`sourceOut` (position in the source), all
+  `samples` + `timeBase`. The pipeline (`SeqToClips`) uses only the video track.
+- Item metadata: group `Sequence`, title; type, creator and date are automatic.
+
+**Saving a cut** (what `WriteSequence` must do)
+
+1. Create the item: `POST /import/placeholder?container=1` with a
+   `MetadataDocument` (group `Sequence`, field `title`). Without
+   `container=1` Vidispine returns 400 "A shape must have at least one
+   component". The empty shape disappears once the sequence is written.
+2. Write the cut: `PUT /item/{id}/sequence/vidispine` with the
+   `SequenceDocument` (write the 8 audio tracks too, like the old editor).
+   Returns the sequence id.
+3. **Save** = another PUT on the same item: replaces the sequence in place
+   (same sequence id, `__sequence_size` stays 1).
+4. **Save as new** = steps 1–2 on a new item.
+5. Cantemo then lists it as `item_type: sequence`, type "Sequence", the same as
+   `VX-519568`.
+
+Don't use Cantemo `POST /API/v2/items/` to create the item: it fails with
+"Could not find group." for every group tried.
+
+**Links to the videos used**
+
+- Writing the sequence makes Vidispine create a relation from each source item
+  to the cut (type `unknown`, value `sequenceId`). They stay in sync on
+  replace: clips added or removed add or remove links. Nothing extra to do.
+- Don't add relations by hand: manual Vidispine relations break the Cantemo
+  display (comment in bcc-media-flows `vsapi/relations.go`), and Cantemo's
+  `AddRelation` uses `portal_metadata_cascade`, which copies metadata.
+
+**Creator**
+
+- A cut written with the service account shows creator `vsapiuser`. Try
+  Vidispine `RunAs` (decision 16).
+
+**Deleting** (test cleanup only; the editor does not delete cuts in v1)
+
+- Cantemo `DELETE /API/v2/items/?selected_objects=VX-…` (recycle bin) returns
+  a task that stayed `PENDING` on the sandbox; the item was not removed.
+- Vidispine `DELETE /item/{id}` removes the item permanently, but **leaves the
+  relation** on the source items. Remove it with `DELETE /relation/{id}`.
+
+**Not tested yet:** playback of a tools-saved cut in Mediabanken, `VXExport`
+on it, `RunAs`. Covered by the "Check saving and playback on the sandbox"
+ticket.
