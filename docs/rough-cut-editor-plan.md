@@ -1,6 +1,6 @@
 # Rough Cut Editor — Implementation Plan
 
-> Status: **Planning done, build next** · Owner: Edvin Covaci · Target: internal/backoffice
+> Status: **Building** (backend save done) · Owner: Edvin Covaci · Target: internal/backoffice
 >
 > **Source of truth for building the Rough Cut Editor (RCE).** What it does for
 > users: the ClickUp doc [RCE - First version](https://app.clickup.com/9004075864/docs/8cayjur-708495).
@@ -133,16 +133,23 @@ intro/outro) are allowed in the editor, but **on save every timepoint is
 converted to one sequence timebase** (1/50 covers 25 and 50 fps exactly),
 because Cantemo ignores per-segment timebases (§9).
 
-**Database** — new goose migration `0000N_rough_cut.sql` in `backend/editorial/migrations/`:
+**Database** — goose migrations in `backend/editorial/migrations/`. Like the
+other tables, "not set" is `''` / `0`, not NULL.
 
-- `rough_cut_drafts`: `id`, `title`, `source_vxid`, `intro_vxid`, `outro_vxid`,
-  `created_by`, `created_at`, `updated_at`, `saved_vxid` (the sequence item in
-  Mediabanken), `saved_by`, `saved_at`, `version` (for "your draft changed
-  elsewhere" detection), `editing_by` / `editing_at` (presence, decision 18).
-- `rough_cut_segments`: `draft_id`, `position`, `vxid`, `in_samples`,
-  `out_samples`, `timebase`, `chapter_id` (nullable, drives the checkbox state).
-- `rough_cut_intro_outro`: `id`, `kind` (intro/outro), `vxid`, `title`,
-  `duration`, `added_by`, `added_at`. Starts empty (decision 5).
+- **Done** (`00005_rough_cuts.sql`): `rough_cuts`: `id`, `title`, `source_vxid`
+  (indexed), `intro_vxid`, `outro_vxid`, `version` (bumped on every draft save;
+  a stale save is refused), `created_by`, `created_at`, `updated_at`,
+  `saved_vxid` (the sequence item in Mediabanken), `saved_by`, `saved_at`,
+  `pending_vxid` (a new item whose sequence write failed; reused by the next
+  new save).
+- **Done:** `rough_cut_segments`: `rough_cut_id`, `position`, `vxid`,
+  `in_samples`, `out_samples`, `timebase` (samples per second, numerator 1),
+  `chapter_id` (drives the checkbox state).
+- Later (Drafts): `editing_by` / `editing_at` on `rough_cuts` (presence,
+  decision 18).
+- Later (Intro and outro lists): `rough_cut_intro_outro`: `id`, `kind`
+  (intro/outro), `vxid`, `title`, `duration`, `added_by`, `added_at`. Starts
+  empty (decision 5).
 
 Queries in `query.sql`, then `make sqlc`.
 
@@ -150,12 +157,12 @@ Queries in `query.sql`, then `make sqlc`.
 
 | RPC | Purpose |
 |---|---|
-| `CreateRoughCut(source_vxid)` | New draft from a Mediabanken asset |
-| `ListRoughCuts` / `GetRoughCut(id)` | Drafts list and load |
-| `SaveRoughCut(draft, version)` | Save segments, intro, outro; rejects stale versions |
+| `CreateRoughCut(source_vxid)` | New draft from a Mediabanken asset (**done**) |
+| `ListRoughCuts(source_vxid?)` / `GetRoughCut(id)` | Drafts list (optionally for one meeting, for "already has a cut") and load (**done**) |
+| `SaveRoughCut(draft, version)` | Save segments, intro, outro; a stale version fails with `ABORTED` (**done**) |
 | `GetRoughCutAsset(vxid)` | Asset info, frame rate and chapters in one call |
 | `ListIntroOutro` / `AddIntroOutro` / `RemoveIntroOutro` | The common intro and outro lists |
-| `SaveRoughCutToMediabanken(id, as_new)` | Write the sequence (update `saved_vxid`, or a new item when `as_new`); return the VXID. Does not start processing |
+| `SaveRoughCutToMediabanken(id, as_new, version)` | Write the sequence (update `saved_vxid`, or a new item when `as_new`; the draft then points at the new item); return the VXID. A stale `version` fails with `ABORTED`, so a late autosave or a colleague's edit is never saved unseen. Does not start processing (**done**) |
 
 Search reuses the existing `VaultSearch` RPC.
 
@@ -219,7 +226,7 @@ with blocked-by links. Mapping to the phases below:
 | Ticket | Phase | Blocked by |
 |---|---|---|
 | [Check saving and playback on the sandbox](https://app.clickup.com/t/124kk1zfwtx) (**done** 2026-11-27) | 0 | – |
-| [Save a cut to Mediabanken (backend)](https://app.clickup.com/t/124kk1zfwty) | 1 | Check saving |
+| [Save a cut to Mediabanken (backend)](https://app.clickup.com/t/124kk1zfwty) (**done** 2026-11-27) | 1 | Check saving |
 | [Open a meeting in the editor](https://app.clickup.com/t/124kk1zfwu0) | 2 | Save a cut |
 | [Player](https://app.clickup.com/t/124kk1zfwu1) | 2 | Check saving |
 | [Timeline](https://app.clickup.com/t/124kk1zfwu2) | 3 | Player |
@@ -247,15 +254,30 @@ with blocked-by links. Mapping to the phases below:
 
 ### Phase 1 — Backend foundation
 
-- Migration, queries, sqlc.
-- `MediaSource` (Cantemo + Vidispine) incl. `WriteSequence`.
-- Refuse sources that aren't 25 or 50 fps, on load and on save (§8).
-- Proto RPCs and handlers, permission checks.
-- Shared preview proxy.
-- Intro/outro list storage.
-- Go tests: time conversion, sequence document building (golden file from the
-  Phase 0 fixture), reading a v5 sequence back into segments (decision 17),
-  save version conflicts.
+Done in [Save a cut to Mediabanken (backend)](https://app.clickup.com/t/124kk1zfwty):
+
+- Migration, queries, sqlc; draft RPCs with the version check.
+- Saving to Mediabanken: `backend/cmd/server/roughcut*.go`. The `MediaSource`
+  interface was not built as one piece; saving uses small interfaces instead
+  (`shapeReader`, `sequenceWriter`, `cantemoUsers`), so tests can fake them.
+  Fold them into `MediaSource` when the other methods arrive.
+- Refuses sources that aren't 25 or 50 fps on save (§8). Each clip must be in
+  its source's frame rate (so cut points land on frames) and end within the
+  source.
+- `canUseRoughCut` helper (true for everyone logged in).
+- Go tests: sequence building against the `VX-519568` fixture, mixed rates,
+  channel gaps, handler tests with fakes, and an env-gated sandbox test
+  (`roughcut_integration_test.go`, `-tags integration`) that saves, saves
+  again, saves as new, checks the creator and links, then deletes the items
+  and their relations.
+
+Moved to the tickets that use them:
+
+- Shared preview proxy + preview URL cache → Player.
+- Asset info (`GetRoughCutAsset`) and reading a v5 sequence back into
+  segments (decision 17) → Open a meeting.
+- Intro/outro list storage → Intro and outro lists.
+- Presence ("_name_ is editing") → Drafts.
 
 ### Phase 2 — Player and asset loading
 
@@ -407,6 +429,25 @@ Don't use Cantemo `POST /API/v2/items/` to create the item: it fails with
 - RunAs with an unknown user: `401` "User … does not exist". Fall back to the
   service account and `saved_by` in the tools DB.
 - Not tested: RunAs as a user who cannot read a source item.
+- Cantemo 6 answers the user search as `{"users": [...], "total": n}`; each
+  user has `username` and `email` (checked 2026-11-27).
+
+**How saving works in the backend** (`SaveRoughCutToMediabanken`)
+
+- Frame rate, length and audio channels of every source come from its
+  `original` shape (the one Export renders from): `realBaseFrameRate` (or the
+  video `timeBase`), the video `duration`, and the sum of `channelCount` over
+  the audio components. Intro and outro are added whole.
+- A new item is recorded as `pending_vxid` as soon as it is created. If
+  writing the sequence fails, the draft keeps pointing at its last good cut,
+  and the next new save (first Save or Save as new) writes into the pending
+  item rather than leaving another empty one behind.
+- RunAs refused with 401 (unknown user) or 403 (may not create items) falls
+  back to the service account.
+- Save on a cut that was deleted in Mediabanken fails with
+  `FAILED_PRECONDITION` ("use Save as new").
+- One save per draft at a time (a lock per draft), so a double click can't
+  create two items.
 
 **Playback** (Phase 0 item 1)
 

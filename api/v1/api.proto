@@ -793,6 +793,87 @@ message SetEditorialDetailsRequest {
   string bible_verses = 6;
 }
 
+// ---- Rough cut ----
+// Drafts of the Rough Cut Editor, stored in tools until they are saved to
+// Mediabanken as a sequence. v1 is open to everyone logged in to tools.
+
+// One clip of a cut. in/out are positions in the source item, in samples at
+// timebase samples per second (25 or 50 in v1).
+message RoughCutSegment {
+  string VXID = 1;
+  int64 in_samples = 2;
+  int64 out_samples = 3;
+  int32 timebase = 4;
+  // the chapter this clip was added from; empty for clips added by hand
+  string chapter_id = 5;
+}
+
+message RoughCut {
+  string id = 1;
+  string title = 2;
+  // the meeting the cut was started from
+  string source_vxid = 3;
+  // whole items placed first / last; empty for none
+  string intro_vxid = 4;
+  string outro_vxid = 5;
+  // goes up on every SaveRoughCut; send it back to save
+  int64 version = 6;
+  string created_by = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp updated_at = 9;
+  // the sequence item in Mediabanken; empty until the first save there
+  string saved_vxid = 10;
+  string saved_by = 11;
+  google.protobuf.Timestamp saved_at = 12;
+  // not set by ListRoughCuts
+  repeated RoughCutSegment segments = 13;
+}
+
+message CreateRoughCutRequest {
+  string source_vxid = 1;
+  string title = 2;
+}
+
+message GetRoughCutRequest {
+  string id = 1;
+}
+
+message ListRoughCutsRequest {
+  // only drafts started from this item; empty for all
+  string source_vxid = 1;
+}
+
+message ListRoughCutsResponse {
+  repeated RoughCut rough_cuts = 1;
+}
+
+// Replaces the draft's title, intro, outro and segments. Fails with ABORTED
+// when version is not the current one (saved elsewhere since it was loaded).
+message SaveRoughCutRequest {
+  string id = 1;
+  int64 version = 2;
+  string title = 3;
+  string intro_vxid = 4;
+  string outro_vxid = 5;
+  repeated RoughCutSegment segments = 6;
+}
+
+// Writes the draft to Mediabanken as a sequence. Updates the item it was last
+// saved to, or creates a new one when as_new is set or it was never saved.
+// Does not start processing. Fails with ABORTED when version is not the
+// current one, so what is saved is the draft the user last saw.
+message SaveRoughCutToMediabankenRequest {
+  string id = 1;
+  bool as_new = 2;
+  int64 version = 3;
+}
+
+message SaveRoughCutToMediabankenResponse {
+  // the sequence item
+  string VXID = 1;
+  RoughCut rough_cut = 2;
+}
+
 service APIService {
 	// Permissions
 	rpc GetPermissions (Void) returns (Permissions) {}
@@ -877,4 +958,11 @@ service APIService {
   rpc TakeEditorialSync(TakeEditorialSyncRequest) returns (Void) {}
   rpc GetServerTime(Void) returns (ServerTime) {}
   rpc ExportEditorialChapters(ExportEditorialChaptersRequest) returns (ExportEditorialChaptersResponse) {}
+
+  // Rough cut
+  rpc CreateRoughCut(CreateRoughCutRequest) returns (RoughCut) {}
+  rpc GetRoughCut(GetRoughCutRequest) returns (RoughCut) {}
+  rpc ListRoughCuts(ListRoughCutsRequest) returns (ListRoughCutsResponse) {}
+  rpc SaveRoughCut(SaveRoughCutRequest) returns (RoughCut) {}
+  rpc SaveRoughCutToMediabanken(SaveRoughCutToMediabankenRequest) returns (SaveRoughCutToMediabankenResponse) {}
 }

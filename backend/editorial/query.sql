@@ -89,3 +89,51 @@ WHERE session_id = ? AND uuid = ?;
 -- name: InsertExportedChapter :exec
 INSERT INTO exported_chapters (session_id, vxid, uuid, start_tc, end_tc, exported_at)
 VALUES (?, ?, ?, ?, ?, ?);
+
+-- name: CreateRoughCut :exec
+INSERT INTO rough_cuts (id, title, source_vxid, created_by, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?);
+
+-- name: GetRoughCut :one
+SELECT * FROM rough_cuts
+WHERE id = ?;
+
+-- name: ListRoughCuts :many
+SELECT * FROM rough_cuts
+ORDER BY updated_at DESC;
+
+-- name: ListRoughCutsForSource :many
+SELECT * FROM rough_cuts
+WHERE source_vxid = ?
+ORDER BY updated_at DESC;
+
+-- name: UpdateRoughCut :execrows
+-- Only succeeds when the caller saw the current version; bumps it.
+UPDATE rough_cuts SET title = ?, intro_vxid = ?, outro_vxid = ?, version = version + 1, updated_at = ?
+WHERE id = ? AND version = ?;
+
+-- name: SetRoughCutPendingVxid :execrows
+-- Records a new Mediabanken item as soon as it exists, so a failed write is
+-- retried into the same item.
+UPDATE rough_cuts SET pending_vxid = ?
+WHERE id = ?;
+
+-- name: SetRoughCutSaved :execrows
+-- The item is no longer pending once its sequence is written.
+UPDATE rough_cuts
+SET saved_vxid = sqlc.arg(saved_vxid), saved_by = sqlc.arg(saved_by), saved_at = sqlc.arg(saved_at),
+    pending_vxid = CASE WHEN pending_vxid = sqlc.arg(saved_vxid) THEN '' ELSE pending_vxid END
+WHERE id = sqlc.arg(id);
+
+-- name: ListRoughCutSegments :many
+SELECT * FROM rough_cut_segments
+WHERE rough_cut_id = ?
+ORDER BY position ASC;
+
+-- name: DeleteRoughCutSegments :exec
+DELETE FROM rough_cut_segments
+WHERE rough_cut_id = ?;
+
+-- name: InsertRoughCutSegment :exec
+INSERT INTO rough_cut_segments (rough_cut_id, position, vxid, in_samples, out_samples, timebase, chapter_id)
+VALUES (?, ?, ?, ?, ?, ?, ?);

@@ -34,6 +34,32 @@ func (q *Queries) AttachRecording(ctx context.Context, arg AttachRecordingParams
 	return result.RowsAffected()
 }
 
+const createRoughCut = `-- name: CreateRoughCut :exec
+INSERT INTO rough_cuts (id, title, source_vxid, created_by, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?)
+`
+
+type CreateRoughCutParams struct {
+	ID         string
+	Title      string
+	SourceVxid string
+	CreatedBy  string
+	CreatedAt  int64
+	UpdatedAt  int64
+}
+
+func (q *Queries) CreateRoughCut(ctx context.Context, arg CreateRoughCutParams) error {
+	_, err := q.db.ExecContext(ctx, createRoughCut,
+		arg.ID,
+		arg.Title,
+		arg.SourceVxid,
+		arg.CreatedBy,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
 const createSession = `-- name: CreateSession :exec
 INSERT INTO sessions (id, vxid, title, status, created_by, created_at, updated_at, kind, playout_event_id, clock_start_ms)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -93,6 +119,16 @@ func (q *Queries) DeleteMarkersForSession(ctx context.Context, sessionID string)
 	return err
 }
 
+const deleteRoughCutSegments = `-- name: DeleteRoughCutSegments :exec
+DELETE FROM rough_cut_segments
+WHERE rough_cut_id = ?
+`
+
+func (q *Queries) DeleteRoughCutSegments(ctx context.Context, roughCutID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRoughCutSegments, roughCutID)
+	return err
+}
+
 const deleteSession = `-- name: DeleteSession :execrows
 DELETE FROM sessions
 WHERE id = ?
@@ -119,6 +155,32 @@ type DismissPlayoutKeyParams struct {
 func (q *Queries) DismissPlayoutKey(ctx context.Context, arg DismissPlayoutKeyParams) error {
 	_, err := q.db.ExecContext(ctx, dismissPlayoutKey, arg.SessionID, arg.PlayoutKey)
 	return err
+}
+
+const getRoughCut = `-- name: GetRoughCut :one
+SELECT id, title, source_vxid, intro_vxid, outro_vxid, version, created_by, created_at, updated_at, saved_vxid, saved_by, saved_at, pending_vxid FROM rough_cuts
+WHERE id = ?
+`
+
+func (q *Queries) GetRoughCut(ctx context.Context, id string) (RoughCut, error) {
+	row := q.db.QueryRowContext(ctx, getRoughCut, id)
+	var i RoughCut
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.SourceVxid,
+		&i.IntroVxid,
+		&i.OutroVxid,
+		&i.Version,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.SavedVxid,
+		&i.SavedBy,
+		&i.SavedAt,
+		&i.PendingVxid,
+	)
+	return i, err
 }
 
 const getSession = `-- name: GetSession :one
@@ -216,6 +278,34 @@ func (q *Queries) InsertMarker(ctx context.Context, arg InsertMarkerParams) erro
 		arg.UpdatedAt,
 		arg.PlayoutKey,
 		arg.PlayoutSynced,
+	)
+	return err
+}
+
+const insertRoughCutSegment = `-- name: InsertRoughCutSegment :exec
+INSERT INTO rough_cut_segments (rough_cut_id, position, vxid, in_samples, out_samples, timebase, chapter_id)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertRoughCutSegmentParams struct {
+	RoughCutID string
+	Position   int64
+	Vxid       string
+	InSamples  int64
+	OutSamples int64
+	Timebase   int64
+	ChapterID  string
+}
+
+func (q *Queries) InsertRoughCutSegment(ctx context.Context, arg InsertRoughCutSegmentParams) error {
+	_, err := q.db.ExecContext(ctx, insertRoughCutSegment,
+		arg.RoughCutID,
+		arg.Position,
+		arg.Vxid,
+		arg.InSamples,
+		arg.OutSamples,
+		arg.Timebase,
+		arg.ChapterID,
 	)
 	return err
 }
@@ -321,6 +411,128 @@ func (q *Queries) ListMarkersForSession(ctx context.Context, sessionID string) (
 			&i.UpdatedAt,
 			&i.PlayoutKey,
 			&i.PlayoutSynced,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRoughCutSegments = `-- name: ListRoughCutSegments :many
+SELECT rough_cut_id, position, vxid, in_samples, out_samples, timebase, chapter_id FROM rough_cut_segments
+WHERE rough_cut_id = ?
+ORDER BY position ASC
+`
+
+func (q *Queries) ListRoughCutSegments(ctx context.Context, roughCutID string) ([]RoughCutSegment, error) {
+	rows, err := q.db.QueryContext(ctx, listRoughCutSegments, roughCutID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RoughCutSegment
+	for rows.Next() {
+		var i RoughCutSegment
+		if err := rows.Scan(
+			&i.RoughCutID,
+			&i.Position,
+			&i.Vxid,
+			&i.InSamples,
+			&i.OutSamples,
+			&i.Timebase,
+			&i.ChapterID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRoughCuts = `-- name: ListRoughCuts :many
+SELECT id, title, source_vxid, intro_vxid, outro_vxid, version, created_by, created_at, updated_at, saved_vxid, saved_by, saved_at, pending_vxid FROM rough_cuts
+ORDER BY updated_at DESC
+`
+
+func (q *Queries) ListRoughCuts(ctx context.Context) ([]RoughCut, error) {
+	rows, err := q.db.QueryContext(ctx, listRoughCuts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RoughCut
+	for rows.Next() {
+		var i RoughCut
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.SourceVxid,
+			&i.IntroVxid,
+			&i.OutroVxid,
+			&i.Version,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.SavedVxid,
+			&i.SavedBy,
+			&i.SavedAt,
+			&i.PendingVxid,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRoughCutsForSource = `-- name: ListRoughCutsForSource :many
+SELECT id, title, source_vxid, intro_vxid, outro_vxid, version, created_by, created_at, updated_at, saved_vxid, saved_by, saved_at, pending_vxid FROM rough_cuts
+WHERE source_vxid = ?
+ORDER BY updated_at DESC
+`
+
+func (q *Queries) ListRoughCutsForSource(ctx context.Context, sourceVxid string) ([]RoughCut, error) {
+	rows, err := q.db.QueryContext(ctx, listRoughCutsForSource, sourceVxid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RoughCut
+	for rows.Next() {
+		var i RoughCut
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.SourceVxid,
+			&i.IntroVxid,
+			&i.OutroVxid,
+			&i.Version,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.SavedVxid,
+			&i.SavedBy,
+			&i.SavedAt,
+			&i.PendingVxid,
 		); err != nil {
 			return nil, err
 		}
@@ -513,6 +725,54 @@ func (q *Queries) SetPlayoutWindow(ctx context.Context, arg SetPlayoutWindowPara
 	return result.RowsAffected()
 }
 
+const setRoughCutPendingVxid = `-- name: SetRoughCutPendingVxid :execrows
+UPDATE rough_cuts SET pending_vxid = ?
+WHERE id = ?
+`
+
+type SetRoughCutPendingVxidParams struct {
+	PendingVxid string
+	ID          string
+}
+
+// Records a new Mediabanken item as soon as it exists, so a failed write is
+// retried into the same item.
+func (q *Queries) SetRoughCutPendingVxid(ctx context.Context, arg SetRoughCutPendingVxidParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setRoughCutPendingVxid, arg.PendingVxid, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setRoughCutSaved = `-- name: SetRoughCutSaved :execrows
+UPDATE rough_cuts
+SET saved_vxid = ?1, saved_by = ?2, saved_at = ?3,
+    pending_vxid = CASE WHEN pending_vxid = ?1 THEN '' ELSE pending_vxid END
+WHERE id = ?4
+`
+
+type SetRoughCutSavedParams struct {
+	SavedVxid string
+	SavedBy   string
+	SavedAt   int64
+	ID        string
+}
+
+// The item is no longer pending once its sequence is written.
+func (q *Queries) SetRoughCutSaved(ctx context.Context, arg SetRoughCutSavedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setRoughCutSaved,
+		arg.SavedVxid,
+		arg.SavedBy,
+		arg.SavedAt,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const shiftMarkers = `-- name: ShiftMarkers :exec
 UPDATE markers SET start_ms = start_ms + ?1, end_ms = CASE WHEN end_ms = 0 THEN 0 ELSE end_ms + ?1 END
 WHERE session_id = ?2
@@ -542,6 +802,36 @@ type TouchSessionParams struct {
 func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) error {
 	_, err := q.db.ExecContext(ctx, touchSession, arg.UpdatedAt, arg.ID)
 	return err
+}
+
+const updateRoughCut = `-- name: UpdateRoughCut :execrows
+UPDATE rough_cuts SET title = ?, intro_vxid = ?, outro_vxid = ?, version = version + 1, updated_at = ?
+WHERE id = ? AND version = ?
+`
+
+type UpdateRoughCutParams struct {
+	Title     string
+	IntroVxid string
+	OutroVxid string
+	UpdatedAt int64
+	ID        string
+	Version   int64
+}
+
+// Only succeeds when the caller saw the current version; bumps it.
+func (q *Queries) UpdateRoughCut(ctx context.Context, arg UpdateRoughCutParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateRoughCut,
+		arg.Title,
+		arg.IntroVxid,
+		arg.OutroVxid,
+		arg.UpdatedAt,
+		arg.ID,
+		arg.Version,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const updateSessionInfo = `-- name: UpdateSessionInfo :execrows

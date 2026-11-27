@@ -60,6 +60,7 @@ type ApiServer struct {
 	VaultAPI
 	EditorialAPI
 	LiveIngestAPI
+	RoughCutAPI
 }
 
 func withCORS(connectHandler http.Handler) http.Handler {
@@ -160,6 +161,18 @@ func main() {
 		os.Getenv("VIDISPINE_PASSWORD"),
 	)
 
+	// Rough cut drafts share the editorial database.
+	roughCutAPI := NewRoughCutAPI(
+		editorialDB,
+		vidispineClient,
+		newSequenceWriter(
+			os.Getenv("VIDISPINE_BASE_URL"),
+			os.Getenv("VIDISPINE_USERNAME"),
+			os.Getenv("VIDISPINE_PASSWORD"),
+		),
+		newCantemoUsers(os.Getenv("CANTEMO_URL"), os.Getenv("CANTEMO_TOKEN")),
+	)
+
 	api := &ApiServer{
 		PermissionsAPI:   permissionsApi,
 		BMMApi:           *bmmApi,
@@ -170,6 +183,7 @@ func main() {
 		VaultAPI:         *vaultAPI,
 		EditorialAPI:     *editorialAPI,
 		LiveIngestAPI:    *liveIngestAPI,
+		RoughCutAPI:      *roughCutAPI,
 	}
 
 	if os.Getenv("STATIC_FILE_PATH") != "" {

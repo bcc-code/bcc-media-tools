@@ -184,6 +184,19 @@ const (
 	// APIServiceExportEditorialChaptersProcedure is the fully-qualified name of the APIService's
 	// ExportEditorialChapters RPC.
 	APIServiceExportEditorialChaptersProcedure = "/api.v1.APIService/ExportEditorialChapters"
+	// APIServiceCreateRoughCutProcedure is the fully-qualified name of the APIService's CreateRoughCut
+	// RPC.
+	APIServiceCreateRoughCutProcedure = "/api.v1.APIService/CreateRoughCut"
+	// APIServiceGetRoughCutProcedure is the fully-qualified name of the APIService's GetRoughCut RPC.
+	APIServiceGetRoughCutProcedure = "/api.v1.APIService/GetRoughCut"
+	// APIServiceListRoughCutsProcedure is the fully-qualified name of the APIService's ListRoughCuts
+	// RPC.
+	APIServiceListRoughCutsProcedure = "/api.v1.APIService/ListRoughCuts"
+	// APIServiceSaveRoughCutProcedure is the fully-qualified name of the APIService's SaveRoughCut RPC.
+	APIServiceSaveRoughCutProcedure = "/api.v1.APIService/SaveRoughCut"
+	// APIServiceSaveRoughCutToMediabankenProcedure is the fully-qualified name of the APIService's
+	// SaveRoughCutToMediabanken RPC.
+	APIServiceSaveRoughCutToMediabankenProcedure = "/api.v1.APIService/SaveRoughCutToMediabanken"
 )
 
 // APIServiceClient is a client for the api.v1.APIService service.
@@ -261,6 +274,12 @@ type APIServiceClient interface {
 	TakeEditorialSync(context.Context, *connect.Request[v1.TakeEditorialSyncRequest]) (*connect.Response[v1.Void], error)
 	GetServerTime(context.Context, *connect.Request[v1.Void]) (*connect.Response[v1.ServerTime], error)
 	ExportEditorialChapters(context.Context, *connect.Request[v1.ExportEditorialChaptersRequest]) (*connect.Response[v1.ExportEditorialChaptersResponse], error)
+	// Rough cut
+	CreateRoughCut(context.Context, *connect.Request[v1.CreateRoughCutRequest]) (*connect.Response[v1.RoughCut], error)
+	GetRoughCut(context.Context, *connect.Request[v1.GetRoughCutRequest]) (*connect.Response[v1.RoughCut], error)
+	ListRoughCuts(context.Context, *connect.Request[v1.ListRoughCutsRequest]) (*connect.Response[v1.ListRoughCutsResponse], error)
+	SaveRoughCut(context.Context, *connect.Request[v1.SaveRoughCutRequest]) (*connect.Response[v1.RoughCut], error)
+	SaveRoughCutToMediabanken(context.Context, *connect.Request[v1.SaveRoughCutToMediabankenRequest]) (*connect.Response[v1.SaveRoughCutToMediabankenResponse], error)
 }
 
 // NewAPIServiceClient constructs a client for the api.v1.APIService service. By default, it uses
@@ -592,6 +611,36 @@ func NewAPIServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(aPIServiceMethods.ByName("ExportEditorialChapters")),
 			connect.WithClientOptions(opts...),
 		),
+		createRoughCut: connect.NewClient[v1.CreateRoughCutRequest, v1.RoughCut](
+			httpClient,
+			baseURL+APIServiceCreateRoughCutProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("CreateRoughCut")),
+			connect.WithClientOptions(opts...),
+		),
+		getRoughCut: connect.NewClient[v1.GetRoughCutRequest, v1.RoughCut](
+			httpClient,
+			baseURL+APIServiceGetRoughCutProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("GetRoughCut")),
+			connect.WithClientOptions(opts...),
+		),
+		listRoughCuts: connect.NewClient[v1.ListRoughCutsRequest, v1.ListRoughCutsResponse](
+			httpClient,
+			baseURL+APIServiceListRoughCutsProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("ListRoughCuts")),
+			connect.WithClientOptions(opts...),
+		),
+		saveRoughCut: connect.NewClient[v1.SaveRoughCutRequest, v1.RoughCut](
+			httpClient,
+			baseURL+APIServiceSaveRoughCutProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("SaveRoughCut")),
+			connect.WithClientOptions(opts...),
+		),
+		saveRoughCutToMediabanken: connect.NewClient[v1.SaveRoughCutToMediabankenRequest, v1.SaveRoughCutToMediabankenResponse](
+			httpClient,
+			baseURL+APIServiceSaveRoughCutToMediabankenProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("SaveRoughCutToMediabanken")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -650,6 +699,11 @@ type aPIServiceClient struct {
 	takeEditorialSync                 *connect.Client[v1.TakeEditorialSyncRequest, v1.Void]
 	getServerTime                     *connect.Client[v1.Void, v1.ServerTime]
 	exportEditorialChapters           *connect.Client[v1.ExportEditorialChaptersRequest, v1.ExportEditorialChaptersResponse]
+	createRoughCut                    *connect.Client[v1.CreateRoughCutRequest, v1.RoughCut]
+	getRoughCut                       *connect.Client[v1.GetRoughCutRequest, v1.RoughCut]
+	listRoughCuts                     *connect.Client[v1.ListRoughCutsRequest, v1.ListRoughCutsResponse]
+	saveRoughCut                      *connect.Client[v1.SaveRoughCutRequest, v1.RoughCut]
+	saveRoughCutToMediabanken         *connect.Client[v1.SaveRoughCutToMediabankenRequest, v1.SaveRoughCutToMediabankenResponse]
 }
 
 // GetPermissions calls api.v1.APIService.GetPermissions.
@@ -917,6 +971,31 @@ func (c *aPIServiceClient) ExportEditorialChapters(ctx context.Context, req *con
 	return c.exportEditorialChapters.CallUnary(ctx, req)
 }
 
+// CreateRoughCut calls api.v1.APIService.CreateRoughCut.
+func (c *aPIServiceClient) CreateRoughCut(ctx context.Context, req *connect.Request[v1.CreateRoughCutRequest]) (*connect.Response[v1.RoughCut], error) {
+	return c.createRoughCut.CallUnary(ctx, req)
+}
+
+// GetRoughCut calls api.v1.APIService.GetRoughCut.
+func (c *aPIServiceClient) GetRoughCut(ctx context.Context, req *connect.Request[v1.GetRoughCutRequest]) (*connect.Response[v1.RoughCut], error) {
+	return c.getRoughCut.CallUnary(ctx, req)
+}
+
+// ListRoughCuts calls api.v1.APIService.ListRoughCuts.
+func (c *aPIServiceClient) ListRoughCuts(ctx context.Context, req *connect.Request[v1.ListRoughCutsRequest]) (*connect.Response[v1.ListRoughCutsResponse], error) {
+	return c.listRoughCuts.CallUnary(ctx, req)
+}
+
+// SaveRoughCut calls api.v1.APIService.SaveRoughCut.
+func (c *aPIServiceClient) SaveRoughCut(ctx context.Context, req *connect.Request[v1.SaveRoughCutRequest]) (*connect.Response[v1.RoughCut], error) {
+	return c.saveRoughCut.CallUnary(ctx, req)
+}
+
+// SaveRoughCutToMediabanken calls api.v1.APIService.SaveRoughCutToMediabanken.
+func (c *aPIServiceClient) SaveRoughCutToMediabanken(ctx context.Context, req *connect.Request[v1.SaveRoughCutToMediabankenRequest]) (*connect.Response[v1.SaveRoughCutToMediabankenResponse], error) {
+	return c.saveRoughCutToMediabanken.CallUnary(ctx, req)
+}
+
 // APIServiceHandler is an implementation of the api.v1.APIService service.
 type APIServiceHandler interface {
 	// Permissions
@@ -992,6 +1071,12 @@ type APIServiceHandler interface {
 	TakeEditorialSync(context.Context, *connect.Request[v1.TakeEditorialSyncRequest]) (*connect.Response[v1.Void], error)
 	GetServerTime(context.Context, *connect.Request[v1.Void]) (*connect.Response[v1.ServerTime], error)
 	ExportEditorialChapters(context.Context, *connect.Request[v1.ExportEditorialChaptersRequest]) (*connect.Response[v1.ExportEditorialChaptersResponse], error)
+	// Rough cut
+	CreateRoughCut(context.Context, *connect.Request[v1.CreateRoughCutRequest]) (*connect.Response[v1.RoughCut], error)
+	GetRoughCut(context.Context, *connect.Request[v1.GetRoughCutRequest]) (*connect.Response[v1.RoughCut], error)
+	ListRoughCuts(context.Context, *connect.Request[v1.ListRoughCutsRequest]) (*connect.Response[v1.ListRoughCutsResponse], error)
+	SaveRoughCut(context.Context, *connect.Request[v1.SaveRoughCutRequest]) (*connect.Response[v1.RoughCut], error)
+	SaveRoughCutToMediabanken(context.Context, *connect.Request[v1.SaveRoughCutToMediabankenRequest]) (*connect.Response[v1.SaveRoughCutToMediabankenResponse], error)
 }
 
 // NewAPIServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -1319,6 +1404,36 @@ func NewAPIServiceHandler(svc APIServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(aPIServiceMethods.ByName("ExportEditorialChapters")),
 		connect.WithHandlerOptions(opts...),
 	)
+	aPIServiceCreateRoughCutHandler := connect.NewUnaryHandler(
+		APIServiceCreateRoughCutProcedure,
+		svc.CreateRoughCut,
+		connect.WithSchema(aPIServiceMethods.ByName("CreateRoughCut")),
+		connect.WithHandlerOptions(opts...),
+	)
+	aPIServiceGetRoughCutHandler := connect.NewUnaryHandler(
+		APIServiceGetRoughCutProcedure,
+		svc.GetRoughCut,
+		connect.WithSchema(aPIServiceMethods.ByName("GetRoughCut")),
+		connect.WithHandlerOptions(opts...),
+	)
+	aPIServiceListRoughCutsHandler := connect.NewUnaryHandler(
+		APIServiceListRoughCutsProcedure,
+		svc.ListRoughCuts,
+		connect.WithSchema(aPIServiceMethods.ByName("ListRoughCuts")),
+		connect.WithHandlerOptions(opts...),
+	)
+	aPIServiceSaveRoughCutHandler := connect.NewUnaryHandler(
+		APIServiceSaveRoughCutProcedure,
+		svc.SaveRoughCut,
+		connect.WithSchema(aPIServiceMethods.ByName("SaveRoughCut")),
+		connect.WithHandlerOptions(opts...),
+	)
+	aPIServiceSaveRoughCutToMediabankenHandler := connect.NewUnaryHandler(
+		APIServiceSaveRoughCutToMediabankenProcedure,
+		svc.SaveRoughCutToMediabanken,
+		connect.WithSchema(aPIServiceMethods.ByName("SaveRoughCutToMediabanken")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/api.v1.APIService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case APIServiceGetPermissionsProcedure:
@@ -1427,6 +1542,16 @@ func NewAPIServiceHandler(svc APIServiceHandler, opts ...connect.HandlerOption) 
 			aPIServiceGetServerTimeHandler.ServeHTTP(w, r)
 		case APIServiceExportEditorialChaptersProcedure:
 			aPIServiceExportEditorialChaptersHandler.ServeHTTP(w, r)
+		case APIServiceCreateRoughCutProcedure:
+			aPIServiceCreateRoughCutHandler.ServeHTTP(w, r)
+		case APIServiceGetRoughCutProcedure:
+			aPIServiceGetRoughCutHandler.ServeHTTP(w, r)
+		case APIServiceListRoughCutsProcedure:
+			aPIServiceListRoughCutsHandler.ServeHTTP(w, r)
+		case APIServiceSaveRoughCutProcedure:
+			aPIServiceSaveRoughCutHandler.ServeHTTP(w, r)
+		case APIServiceSaveRoughCutToMediabankenProcedure:
+			aPIServiceSaveRoughCutToMediabankenHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1646,4 +1771,24 @@ func (UnimplementedAPIServiceHandler) GetServerTime(context.Context, *connect.Re
 
 func (UnimplementedAPIServiceHandler) ExportEditorialChapters(context.Context, *connect.Request[v1.ExportEditorialChaptersRequest]) (*connect.Response[v1.ExportEditorialChaptersResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.ExportEditorialChapters is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) CreateRoughCut(context.Context, *connect.Request[v1.CreateRoughCutRequest]) (*connect.Response[v1.RoughCut], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.CreateRoughCut is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) GetRoughCut(context.Context, *connect.Request[v1.GetRoughCutRequest]) (*connect.Response[v1.RoughCut], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.GetRoughCut is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) ListRoughCuts(context.Context, *connect.Request[v1.ListRoughCutsRequest]) (*connect.Response[v1.ListRoughCutsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.ListRoughCuts is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) SaveRoughCut(context.Context, *connect.Request[v1.SaveRoughCutRequest]) (*connect.Response[v1.RoughCut], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.SaveRoughCut is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) SaveRoughCutToMediabanken(context.Context, *connect.Request[v1.SaveRoughCutToMediabankenRequest]) (*connect.Response[v1.SaveRoughCutToMediabankenResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.SaveRoughCutToMediabanken is not implemented"))
 }
