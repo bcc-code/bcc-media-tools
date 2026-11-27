@@ -1,9 +1,10 @@
 <script setup lang="ts">
-// The Rough Cut Editor. Loads the draft and its meeting; the player,
-// timeline, chapters and intro/outro panels are filled in by later tickets
-// (docs/rough-cut-editor-plan.md §4 and §5).
+// The Rough Cut Editor. Loads the draft, its meeting and its intro/outro;
+// the timeline, chapters and intro/outro panels are filled in by later
+// tickets (docs/rough-cut-editor-plan.md §4 and §5).
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { RoughCut, RoughCutAsset } from "~~/src/gen/api/v1/api_pb";
+import type { ProgramBookend } from "~/utils/roughCutProgram";
 
 const { t } = useI18n();
 const api = useAPI();
@@ -12,8 +13,13 @@ const draftId = computed(() => route.params.id);
 
 const draft = ref<RoughCut>();
 const asset = ref<RoughCutAsset>();
+// The intro and outro items, by VXID; one that can't be loaded is missing
+// and left out of the program.
+const bookendAssets = ref<Record<string, RoughCutAsset>>({});
+const bookendFailed = ref<string[]>([]);
 const loading = ref(true);
 const errorText = ref("");
+const playerMode = ref<"source" | "program">("source");
 
 useHead({
     title: computed(() =>
@@ -36,10 +42,15 @@ async function load() {
         loading.value = false;
         return;
     }
+    const bookends = [draft.value.introVxid, draft.value.outroVxid].filter(
+        (v) => v !== "",
+    );
+    void loadBookends([...new Set(bookends)]);
     try {
         asset.value = await api.getRoughCutAsset({
             VXID: draft.value.sourceVxid,
         });
+        if (draft.value.segments.length > 0) playerMode.value = "program";
     } catch (err) {
         errorText.value =
             err instanceof ConnectError && err.code === Code.NotFound
@@ -51,11 +62,44 @@ async function load() {
 }
 onMounted(load);
 
+async function loadBookends(vxids: string[]) {
+    const results = await Promise.allSettled(
+        vxids.map((VXID) => api.getRoughCutAsset({ VXID })),
+    );
+    const found: Record<string, RoughCutAsset> = {};
+    const failed: string[] = [];
+    results.forEach((r, i) => {
+        if (r.status === "fulfilled") found[vxids[i]!] = r.value;
+        else failed.push(vxids[i]!);
+    });
+    bookendAssets.value = found;
+    bookendFailed.value = failed;
+}
+
+function bookend(vxid: string): ProgramBookend | undefined {
+    const a = bookendAssets.value[vxid];
+    if (!a) return undefined;
+    return {
+        vxid,
+        fps: a.frameRate,
+        durationFrames: Number(a.durationFrames),
+    };
+}
+
+// Intro, clips and outro, as the cut is saved.
+const program = computed(() =>
+    buildProgram(
+        draft.value?.segments ?? [],
+        bookend(draft.value?.introVxid ?? ""),
+        bookend(draft.value?.outroVxid ?? ""),
+    ),
+);
+
 // The cut is shown at the meeting's frame rate.
 const fps = computed(() => asset.value?.frameRate ?? 0);
 const cutLength = computed(() =>
     framesToTimecode(
-        clipsFrames(draft.value?.segments ?? [], fps.value),
+        secondsToFrames(program.value.duration, fps.value),
         fps.value,
     ),
 );
@@ -146,6 +190,15 @@ const panel =
                     {{ errorText || unsupported }}
                 </DesignBanner>
             </div>
+            <div v-if="bookendFailed.length" class="px-4 pt-3">
+                <DesignBanner variant="warning" icon="tabler:alert-triangle">
+                    {{
+                        t("roughCut.editor.bookendFailed", {
+                            vxids: bookendFailed.join(", "),
+                        })
+                    }}
+                </DesignBanner>
+            </div>
 
             <!-- Layout from the mockup: chapters left, player centre,
                  intro/outro right, timeline bottom. -->
@@ -160,17 +213,13 @@ const panel =
                         {{ t("roughCut.editor.comingSoon") }}
                     </p>
                 </section>
-                <section
-                    :class="[panel, 'items-center justify-center bg-black/40']"
-                >
-                    <Icon
-                        name="tabler:player-play"
-                        class="text-text-hint text-4xl"
+                <section :class="[panel, 'min-h-80']">
+                    <RoughCutPlayer
+                        v-model:mode="playerMode"
+                        :source="asset"
+                        :program="program"
+                        :program-fps="fps"
                     />
-                    <p class="text-caption-1 text-text-hint">
-                        {{ t("roughCut.editor.player") }} ·
-                        {{ t("roughCut.editor.comingSoon") }}
-                    </p>
                 </section>
                 <section :class="panel">
                     <h2 class="text-title-3 text-text-default">

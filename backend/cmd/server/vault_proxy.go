@@ -1,10 +1,8 @@
 package main
 
 import (
-	"io"
 	"net/http"
 
-	"github.com/bcc-code/bcc-media-flows/services/cantemo"
 	"github.com/bcc-code/mediabank-bridge/log"
 	lru "github.com/hashicorp/golang-lru/v2"
 )
@@ -72,11 +70,9 @@ func writeThumbnail(w http.ResponseWriter, c cachedThumbnail, cacheStatus string
 }
 
 // vaultPreviewHandler proxies an item's preview shape through the server so no
-// upstream (Cantemo) URL is exposed to the browser. It forwards the Range
-// header so the <video> element can seek. GET /vault/preview?vxid=VX-123.
+// upstream (Cantemo) URL is exposed to the browser. GET /vault/preview?vxid=VX-123.
 type vaultPreviewHandler struct {
-	cantemo      *cantemo.Client
-	cantemoToken string
+	previews *previewProxy
 }
 
 func (h vaultPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -90,39 +86,5 @@ func (h vaultPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing vxid", http.StatusBadRequest)
 		return
 	}
-
-	previewURL, err := h.cantemo.GetPreviewUrl(vxID)
-	if err != nil || previewURL == "" {
-		log.L.Debug().Err(err).Str("vxid", vxID).Msg("vault: preview not available")
-		http.Error(w, "no preview", http.StatusNotFound)
-		return
-	}
-
-	upstream, err := http.NewRequestWithContext(r.Context(), http.MethodGet, previewURL, nil)
-	if err != nil {
-		http.Error(w, "bad upstream", http.StatusInternalServerError)
-		return
-	}
-	if rng := r.Header.Get("Range"); rng != "" {
-		upstream.Header.Set("Range", rng)
-	}
-	if h.cantemoToken != "" {
-		upstream.Header.Set("Auth-Token", h.cantemoToken)
-	}
-
-	resp, err := http.DefaultClient.Do(upstream)
-	if err != nil {
-		log.L.Debug().Err(err).Str("vxid", vxID).Msg("vault: preview upstream failed")
-		http.Error(w, "preview upstream failed", http.StatusBadGateway)
-		return
-	}
-	defer resp.Body.Close()
-
-	for _, hdr := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"} {
-		if val := resp.Header.Get(hdr); val != "" {
-			w.Header().Set(hdr, val)
-		}
-	}
-	w.WriteHeader(resp.StatusCode)
-	_, _ = io.Copy(w, resp.Body)
+	h.previews.serve(w, r, vxID, "vault")
 }

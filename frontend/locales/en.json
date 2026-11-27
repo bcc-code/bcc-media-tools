@@ -525,10 +525,36 @@
             "savedAs": "Saved to Mediabanken as {vxid}",
             "notSaved": "Not saved to Mediabanken yet",
             "chapters": "Chapters",
-            "player": "Player",
             "introOutro": "Intro and outro",
             "timeline": "Timeline",
-            "comingSoon": "Coming in a later version of the editor."
+            "comingSoon": "Coming in a later version of the editor.",
+            "bookendFailed": "Couldn't load {vxids}, so it's left out of the program."
+        },
+        "player": {
+            "source": "Source",
+            "program": "Program",
+            "loading": "Loading video…",
+            "cantPlay": "{vxid} can't be played. It may have no proxy yet.",
+            "empty": "The cut is empty. Add clips to see them here.",
+            "showSource": "Show source",
+            "clipOf": "Clip {n} · {vxid}",
+            "intro": "Intro · {vxid}",
+            "outro": "Outro · {vxid}",
+            "fpsMismatch": "This video is {fps} fps, the cut is {cutFps} fps.",
+            "position": "Position",
+            "play": "Play (Space)",
+            "pause": "Pause (Space)",
+            "prevFrame": "Previous frame (←)",
+            "nextFrame": "Next frame (→)",
+            "back5": "Back 5 seconds",
+            "forward5": "Forward 5 seconds",
+            "prevClip": "Previous clip",
+            "nextClip": "Next clip",
+            "speed": "Speed",
+            "mute": "Mute (M)",
+            "unmute": "Unmute (M)",
+            "noSource": "No video to show.",
+            "retry": "Try again"
         }
     }
 }

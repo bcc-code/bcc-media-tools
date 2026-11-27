@@ -207,21 +207,23 @@ func main() {
 	})
 
 	// Media proxies (auth'd, server-side fetch — never expose upstream URLs).
+	// One cache of preview URLs for every tool that plays a proxy.
+	previews := newPreviewProxy(cantemoClient.GetPreviewUrl, os.Getenv("CANTEMO_TOKEN"))
+
 	mux.Handle("/transcription/preview", transcriptionPreviewHandler{
 		transcription: transcriptionAPI,
-		cantemoToken:  os.Getenv("CANTEMO_TOKEN"),
+		previews:      previews,
 	})
 
 	mux.Handle("/editorial/preview", editorialPreviewHandler{
-		editorial:    editorialAPI,
-		cantemoToken: os.Getenv("CANTEMO_TOKEN"),
+		editorial: editorialAPI,
+		previews:  previews,
 	})
 
+	mux.Handle("/rough-cut/preview", roughCutPreviewHandler{previews: previews})
+
 	mux.Handle("/vault/thumbnail", newVaultThumbnailHandler(vaultAPI))
-	mux.Handle("/vault/preview", vaultPreviewHandler{
-		cantemo:      cantemoClient,
-		cantemoToken: os.Getenv("CANTEMO_TOKEN"),
-	})
+	mux.Handle("/vault/preview", vaultPreviewHandler{previews: previews})
 	mux.Handle("/vault/image", newVaultImageHandler(cantemoClient, os.Getenv("CANTEMO_TOKEN")))
 	mux.Handle("/vault/waveform", newVaultWaveformHandler(vaultAPI))
 

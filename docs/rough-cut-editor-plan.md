@@ -1,6 +1,6 @@
 # Rough Cut Editor — Implementation Plan
 
-> Status: **Building** (backend save and opening a meeting done) · Owner: Edvin Covaci · Target: internal/backoffice
+> Status: **Building** (backend save, opening a meeting and the player done) · Owner: Edvin Covaci · Target: internal/backoffice
 >
 > **Source of truth for building the Rough Cut Editor (RCE).** What it does for
 > users: the ClickUp doc [RCE - First version](https://app.clickup.com/9004075864/docs/8cayjur-708495).
@@ -22,7 +22,7 @@ MVP (from the original brief):
 2. Preview player (source and assembled program), frame timecodes.
 3. Single-track timeline: split, delete, trim, reorder, zoom, undo.
 4. Chapters as checkboxes that add/remove their span, with partial state ("2:17 of 2:40").
-5. Search Mediabanken from inside the editor.
+5. Open another Mediabanken item inside the editor by pasting its VXID (decision 19).
 6. Intro/outro picker (or none), lists managed in the editor.
 7. Drafts, and Save / Save as new to Mediabanken.
 
@@ -105,6 +105,7 @@ are in §9.
 | 16 | Creator of the saved cut | **Decided:** the person who saved is recorded. Create the item with the Vidispine `RunAs` header (**verified**, §9): look up the Cantemo username by the login email; if there is no single match, or RunAs fails, save as the service account. Always store `saved_by` in the tools DB too | Users need to see who made a cut |
 | 17 | Cuts made in the old editor | **Decided:** "Continue" works for v5 cuts too: load the existing SequenceDocument (video track only, ignore the 8 audio tracks; rebuild them on save) | Same storage format, no reason to block |
 | 18 | Two people on one draft | **Decided:** show "_name_ is editing this draft" (presence via heartbeat), last save wins | Simple; 3–4 uses a month makes conflicts rare |
+| 19 | Who can play and search what | **Decided** (2026-11-27): the editor stays open to everyone logged in (decision 6), and so does `/rough-cut/preview`: it streams any item by VXID, without the Vault permission. The editor's "search" is not an exploration tool: paste a VXID, get that video (title, length, frame rate from `GetRoughCutAsset`). Browsing Mediabanken stays in Vault, which needs the Vault permission | A user without Vault access (e.g. a transcription volunteer) can only open items whose VXID they already have; accepted, since VXIDs are shared with the people who should work on them |
 
 ## 4. Architecture
 
@@ -166,13 +167,17 @@ Queries in `query.sql`, then `make sqlc`.
 | `ListIntroOutro` / `AddIntroOutro` / `RemoveIntroOutro` | The common intro and outro lists |
 | `SaveRoughCutToMediabanken(id, as_new, version)` | Write the sequence (update `saved_vxid`, or a new item when `as_new`; the draft then points at the new item); return the VXID. A stale `version` fails with `ABORTED`, so a late autosave or a colleague's edit is never saved unseen. Does not start processing (**done**) |
 
-Search reuses the existing `VaultSearch` RPC.
+Opening another item is a VXID lookup (`GetRoughCutAsset`), not `VaultSearch` (decision 19), so it needs no Vault permission.
 
-**HTTP** — `/rough-cut/preview?vxid=…`: generalise `editorialPreviewHandler`
-into a shared proxy that takes a VXID and a permission check, then use it from
-both tools. **Cache the resolved preview URL per VXID** (e.g. 10 min): today
-every range request repeats a ~2 s Cantemo metadata lookup (§9, Playback).
-Waveforms reuse `/vault/waveform`.
+**HTTP** — `/rough-cut/preview?vxid=…` (**done**): every preview route
+(Vault, transcription, editorial, rough cut) uses one `previewProxy`
+(`preview_proxy.go`) that forwards `Range` and **caches the resolved preview
+URL per VXID for 10 min**, so a seek no longer waits ~2 s on Cantemo (§9,
+Playback). Requests that arrive together share one lookup; an upstream error
+drops the cached URL (a re-transcoded proxy is picked up), but a request the
+browser cancels (every seek) does not. Each route keeps its own access check; the rough cut one is
+`canUseRoughCut`, so it streams any item, including search results not yet in
+the cut. Waveforms reuse `/vault/waveform`.
 
 **Permissions** — none in v1: everyone logged in to tools has access (decision 6).
 Route every check through one helper (`canUseRoughCut`, `canManageIntroOutro`,
@@ -206,9 +211,9 @@ Components in `components/rough-cut/`:
 
 | Component | Notes |
 |---|---|
-| `RoughCutAssetSearch` | Reuses `VaultFilters` / Vault search API, compact list |
+| `RoughCutAssetSearch` | A VXID box: paste an ID, show that item (title, length, FPS) and load it into Source; no browsing or filters (decision 19) |
 | `RoughCutChapterList` | `DesignCheckbox` rows, partial state "2:17 of 2:40" |
-| `RoughCutPlayer` | Source / Program via `DesignSegmentGroup`; two `<video>` elements that preload and swap at cuts; playback speed control (`playbackRate`); shows the asset's FPS |
+| `RoughCutPlayer` | Source / Program via `DesignSegmentGroup`; two `<video>` elements that preload and swap at cuts; playback speed control (`playbackRate`); shows the asset's FPS (**done**, see Phase 2) |
 | `RoughCutSequenceInfo` | Title, FPS and duration of the cut |
 | `RoughCutTimeline` | Chapter lane, V1, A1 (waveform); split, trim handles, drag reorder, zoom, snap |
 | `RoughCutIntroOutro` | Two radio lists incl. "None"; "+" opens search with "Add as intro/outro"; remove entries |
@@ -217,7 +222,8 @@ Components in `components/rough-cut/`:
 State in a `useRoughCut` composable: segments, selection, playhead, undo/redo
 stack (snapshot per edit), dirty flag, autosave (debounced `SaveRoughCut`,
 following the editorial tool's "save at once" approach).
-Pure time and timeline maths in `utils/roughCutTime.ts` and
+Pure time and timeline maths in `utils/roughCutTime.ts`,
+`utils/roughCutProgram.ts` (intro + clips + outro as one program, **done**) and
 `utils/roughCutTimeline.ts` so they can be unit-tested without a browser.
 
 i18n keys in `locales/en.json` and `locales/nb.json`.
@@ -232,7 +238,7 @@ with blocked-by links. Mapping to the phases below:
 | [Check saving and playback on the sandbox](https://app.clickup.com/t/124kk1zfwtx) (**done** 2026-11-27) | 0 | – |
 | [Save a cut to Mediabanken (backend)](https://app.clickup.com/t/124kk1zfwty) (**done** 2026-11-27) | 1 | Check saving |
 | [Open a meeting in the editor](https://app.clickup.com/t/124kk1zfwu0) (**done** 2026-11-27) | 2 | Save a cut |
-| [Player](https://app.clickup.com/t/124kk1zfwu1) | 2 | Check saving |
+| [Player](https://app.clickup.com/t/124kk1zfwu1) (**done** 2026-11-27) | 2 | Check saving |
 | [Timeline](https://app.clickup.com/t/124kk1zfwu2) | 3 | Player |
 | [Chapters](https://app.clickup.com/t/124kk1zfwu3) | 4 | Timeline |
 | [Add clips from other videos](https://app.clickup.com/t/124kk1zfwu4) | 4 | Timeline |
@@ -316,13 +322,46 @@ Done in [Open a meeting in the editor](https://app.clickup.com/t/124kk1zfwu0):
   old editor's `VX-519568` (by `jannahaugen`), which continues into a draft
   with 1 clip at 50 fps.
 
-Still to do in Phase 2 ([Player](https://app.clickup.com/t/124kk1zfwu1)):
+Done in [Player](https://app.clickup.com/t/124kk1zfwu1)
+(`components/rough-cut/RoughCutPlayer.vue`):
 
-- Pages, routing, Mediabanken entry page (**done**, above).
-- Load asset + chapters, Source player with In/Out and frame timecode.
-- Program player that plays the assembled sequence (two-video swap).
-- Playback speed on both players; FPS shown for the asset and the sequence.
-- States: loading, can't play, asset not found.
+- One player with a Source / Program switch. The editor opens on Program when
+  the cut has clips, else on Source.
+- **Source** plays the meeting. Its timecode includes the item's start
+  timecode, as Mediabanken shows it (e.g. `14:45:11:03`); Program starts at
+  `00:00:00:00`. The FPS badge turns into a warning when the item's frame rate
+  differs from the cut's.
+- **Program** plays intro, clips and outro (`buildProgram`). Two `<video>`
+  elements take turns: one plays, the other loads the next clip and seeks to
+  its in point; a `requestAnimationFrame` loop switches half a frame before
+  the out point, so cuts land within about a frame. `timeupdate` checks too,
+  since a hidden tab gets no animation frames (there a cut can be up to
+  ~0.25 s late). Clips are re-cued only when they change, not when a save
+  returns a new draft object. Clips that continue
+  straight on in the same file play through without a switch. Moving the
+  playhead keeps playing if it was playing.
+- Controls: play/pause, scrubber (with the clips marked above it in Program),
+  ±1 frame, ±5 s, previous/next clip (Program), speed 0.5×–2× (kept across
+  switches). Mute (remembered in the browser). Keys: Space, M, ←/→ (one frame);
+  not with Alt/Ctrl/Cmd (browser and system shortcuts), a held key acts
+  once, arrows are left alone while the scrubber or a switch has focus,
+  and Space never also clicks a focused button.
+- Intro and outro come from `GetRoughCutAsset` (frame rate, length); one that
+  can't be loaded is left out of the program with a warning. The header
+  length is the program's, so it includes intro and outro.
+- States: loading (spinner until the first frame), can't play (with Try
+  again, which reloads the video), no video (the meeting couldn't be
+  loaded), empty cut ("Show source"). Asset not found was already handled by the page.
+- In/Out marks moved to the Timeline / Add clips tickets, which use them.
+  Chapters come with the Chapters ticket.
+- Checked in the browser on the sandbox: a draft with intro, 4 clips (25 and
+  50 fps, two files, two clips back to back) and outro switched at
+  `10:58:03` and `11:01:03` as expected, at the right source times; 2×,
+  frame steps, ±5 s, stop at the end and replay work; the first range
+  request took 2.0 s, the cached ones 0.06 s.
+- **Surprises:** a string `ref` inside `v-for` gives an array (so the two
+  program videos are written out); a long-running `pnpm dev` didn't generate
+  Tailwind classes for files added after it started (restart it).
 
 ### Phase 3 — Timeline
 
@@ -334,7 +373,7 @@ Still to do in Phase 2 ([Player](https://app.clickup.com/t/124kk1zfwu1)):
 ### Phase 4 — Chapters, search, intro/outro
 
 - Chapter checkboxes ↔ segments, partial state.
-- Search panel, add whole asset / add at playhead or end.
+- VXID box (paste an ID, load it into Source), add whole asset / add at playhead or end.
 - Intro/outro picker, shown as first/last timeline items.
 
 ### Phase 5 — Save, drafts, polish
@@ -348,7 +387,7 @@ Still to do in Phase 2 ([Player](https://app.clickup.com/t/124kk1zfwu1)):
 
 - **Go:** unit tests for time maths and sequence building; handler tests with a
   fake `MediaSource` (pattern: `editorial_test.go`).
-- **Frontend:** vitest for `roughCutTime` / `roughCutTimeline` (split, trim,
+- **Frontend:** vitest for `roughCutTime` / `roughCutProgram` (**done**) / `roughCutTimeline` (split, trim,
   reorder, chapter ↔ segment mapping, undo) and `useRoughCut`.
 - **End to end (manual):** cut a real meeting, save, run Export, compare the rendered file
   to the timeline.

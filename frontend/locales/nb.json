@@ -525,10 +525,36 @@
             "savedAs": "Lagret i Mediabanken som {vxid}",
             "notSaved": "Ikke lagret i Mediabanken ennå",
             "chapters": "Kapitler",
-            "player": "Avspiller",
             "introOutro": "Intro og outro",
             "timeline": "Tidslinje",
-            "comingSoon": "Kommer i en senere versjon av editoren."
+            "comingSoon": "Kommer i en senere versjon av editoren.",
+            "bookendFailed": "Kunne ikke laste {vxids}, så den er utelatt fra programmet."
+        },
+        "player": {
+            "source": "Kilde",
+            "program": "Program",
+            "loading": "Laster video …",
+            "cantPlay": "{vxid} kan ikke spilles av. Den har kanskje ingen proxy ennå.",
+            "empty": "Klippen er tom. Legg til klipp for å se dem her.",
+            "showSource": "Vis kilde",
+            "clipOf": "Klipp {n} · {vxid}",
+            "intro": "Intro · {vxid}",
+            "outro": "Outro · {vxid}",
+            "fpsMismatch": "Denne videoen er {fps} fps, klippen er {cutFps} fps.",
+            "position": "Posisjon",
+            "play": "Spill av (mellomrom)",
+            "pause": "Pause (mellomrom)",
+            "prevFrame": "Forrige bilde (←)",
+            "nextFrame": "Neste bilde (→)",
+            "back5": "5 sekunder tilbake",
+            "forward5": "5 sekunder fram",
+            "prevClip": "Forrige klipp",
+            "nextClip": "Neste klipp",
+            "speed": "Hastighet",
+            "mute": "Slå av lyd (M)",
+            "unmute": "Slå på lyd (M)",
+            "noSource": "Ingen video å vise.",
+            "retry": "Prøv igjen"
         }
     }
 }

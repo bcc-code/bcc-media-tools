@@ -13,7 +13,7 @@ interface Options {
  * Every shortcut here is a bare letter or space, so without this a space in the
  * transcript search box plays the video and an "o" sets the out point.
  */
-function isTypingTarget(event: KeyboardEvent): boolean {
+export function isTypingTarget(event: KeyboardEvent): boolean {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return false;
     if (target.isContentEditable) return true;
