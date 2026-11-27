@@ -66,9 +66,9 @@ sequence-relative (`services/vidispine/clips.go`, `chapter.go`, `export.go`).
 `VXExport` on a sequence item renders the clips in order.
 
 A sequence is what Cantemo's current rough cut editor saves (see the "Sequence
-(RCE result)" sample `VX-519568` in the ClickUp task). So the cut list most
-likely **is a Vidispine `SequenceDocument`**: video-track segments, each with
-`VXID`, source in/out and sequence in/out as `samples@timebase`.
+(RCE result)" sample `VX-519568` in the ClickUp task). So the cut list **is a
+Vidispine `SequenceDocument`** (confirmed 2026-11-26): video-track segments,
+each with `VXID`, source in/out and sequence in/out as `samples@timebase`.
 
 Two consequences:
 
@@ -87,7 +87,7 @@ are in §9.
 
 | # | Question (from brief) | Proposal | Why |
 |---|---|---|---|
-| 1 | Cut list format | Vidispine `SequenceDocument` on a sequence item | Pipeline already reads it; same as today's Cantemo output |
+| 1 | Cut list format | **Decided:** Vidispine `SequenceDocument` on a sequence item (confirmed 2026-11-26) | Pipeline already reads it; same as today's Cantemo output |
 | 2 | Proxy formats | Use the Cantemo preview URL as the editorial tool does; verify in Phase 0 | Already proxied with `Range` |
 | 3 | A2 music bed | Out of v1 | Pipeline ignores audio tracks |
 | 4 | Where drafts live | Tools SQLite (`editorial.db`, new tables) | Drafts change every few seconds; Cantemo stays clean until Save to Mediabanken |
@@ -102,7 +102,7 @@ are in §9.
 | 13 | Link cut to the videos used | **Decided:** same as the current editor. Rely on the relations Vidispine creates when the sequence is written (relation from each source with `sequenceId`, type unknown). This links every item used (meeting, intro, outro, search clips). No extra Cantemo relation (`portal_metadata_cascade` copies metadata). Tools DB records which item is the source meeting | Same as v5, no extra work; **verified** on the sandbox (§9) |
 | 14 | Does saving start processing? | **Decided:** no. Save / Save as new only write the sequence item; processing is started with the existing Export action on the saved cut (as in v5) | Save, check and fix without re-rendering; no export settings in the editor. |
 | 15 | Save button name | **Decided:** "Save to Mediabanken" (not "Export") | Avoids a clash with the existing Export action that starts processing |
-| 16 | Creator of the saved cut | **Decided:** the person who saved is recorded. Sandbox test showed creator `vsapiuser`; try Vidispine run-as (`RunAs` header) first, else store `saved_by` in the tools DB and show it | Users need to see who made a cut |
+| 16 | Creator of the saved cut | **Decided:** the person who saved is recorded. Create the item with the Vidispine `RunAs` header (**verified**, §9): look up the Cantemo username by the login email; if there is no single match, or RunAs fails, save as the service account. Always store `saved_by` in the tools DB too | Users need to see who made a cut |
 | 17 | Cuts made in the old editor | **Decided:** "Continue" works for v5 cuts too: load the existing SequenceDocument (video track only, ignore the 8 audio tracks; rebuild them on save) | Same storage format, no reason to block |
 | 18 | Two people on one draft | **Decided:** show "_name_ is editing this draft" (presence via heartbeat), last save wins | Simple; 3–4 uses a month makes conflicts rare |
 
@@ -129,8 +129,9 @@ Replacing Cantemo later means a new implementation of this interface only.
 `timebase` (e.g. `1500@25`), never as float seconds. Same representation as
 Vidispine sequences, so saving is a direct mapping. Display converts to
 `HH:MM:SS:FF` using the asset's frame rate. Mixed frame rates (meeting vs
-intro/outro) are allowed per segment, because each sequence segment carries its
-own timebase.
+intro/outro) are allowed in the editor, but **on save every timepoint is
+converted to one sequence timebase** (1/50 covers 25 and 50 fps exactly),
+because Cantemo ignores per-segment timebases (§9).
 
 **Database** — new goose migration `0000N_rough_cut.sql` in `backend/editorial/migrations/`:
 
@@ -160,7 +161,9 @@ Search reuses the existing `VaultSearch` RPC.
 
 **HTTP** — `/rough-cut/preview?vxid=…`: generalise `editorialPreviewHandler`
 into a shared proxy that takes a VXID and a permission check, then use it from
-both tools. Waveforms reuse `/vault/waveform`.
+both tools. **Cache the resolved preview URL per VXID** (e.g. 10 min): today
+every range request repeats a ~2 s Cantemo metadata lookup (§9, Playback).
+Waveforms reuse `/vault/waveform`.
 
 **Permissions** — none in v1: everyone logged in to tools has access (decision 6).
 Route every check through one helper (`canUseRoughCut`, `canManageIntroOutro`,
@@ -215,7 +218,7 @@ with blocked-by links. Mapping to the phases below:
 
 | Ticket | Phase | Blocked by |
 |---|---|---|
-| [Check saving and playback on the sandbox](https://app.clickup.com/t/124kk1zfwtx) | 0 | – |
+| [Check saving and playback on the sandbox](https://app.clickup.com/t/124kk1zfwtx) (**done** 2026-11-27) | 0 | – |
 | [Save a cut to Mediabanken (backend)](https://app.clickup.com/t/124kk1zfwty) | 1 | Check saving |
 | [Open a meeting in the editor](https://app.clickup.com/t/124kk1zfwu0) | 2 | Save a cut |
 | [Player](https://app.clickup.com/t/124kk1zfwu1) | 2 | Check saving |
@@ -227,23 +230,26 @@ with blocked-by links. Mapping to the phases below:
 | [Save to Mediabanken dialog](https://app.clickup.com/t/124kk1zfwu7) | 5 | Save a cut, Timeline |
 | [Test with editors on a real meeting](https://app.clickup.com/t/124kk1zfwu8) | 5 | Chapters, Add clips, Intro/outro, Drafts, Save dialog |
 
-### Phase 0 — Spikes and confirmations
+### Phase 0 — Spikes and confirmations (done)
 
-1. **Proxy playback.** Load a real meeting proxy through the preview proxy in a
-   bare `<video>`: play, seek far ahead, check codec (H.264/AAC MP4?) and that
-   `Range` requests return 206. **Open.**
+1. **Proxy playback.** **Done:** a 1 h 53 min meeting plays, seeks and changes
+   speed in the browser; slow until the preview URL is cached (§9, Playback).
 2. **Read the sample sequence.** **Done:** saved as
    `backend/testdata/roughcut/sequence-VX-519568.xml` (§9).
-3. **Write a sequence.** **Done** for create, write, replace and links (§9).
-   **Open:** play the saved cut in Mediabanken, run `VXExport` on it to a
-   harmless destination, and try `RunAs` for the creator (decision 16).
-4. **Confirm with the pipeline owner** that sequences are the cut list format.
+3. **Write a sequence.** **Done** for create, write, replace, links, mixed frame
+   rates, `RunAs` creator, and the export pipeline reading the cut (dry run,
+   §9). Playback in Mediabanken is not needed: Cantemo itself never plays
+   sequences, only its rough cut editor does (§9). A real `VXExport` render
+   moved to the editor test in Phase 5 (§8).
+4. ~~Confirm that sequences are the cut list format.~~ **Done:** confirmed
+   2026-11-26, the RCE result is saved as a sequence.
 5. ~~Agree the decisions in §3.~~ Done.
 
 ### Phase 1 — Backend foundation
 
 - Migration, queries, sqlc.
 - `MediaSource` (Cantemo + Vidispine) incl. `WriteSequence`.
+- Refuse sources that aren't 25 or 50 fps, on load and on save (§8).
 - Proto RPCs and handlers, permission checks.
 - Shared preview proxy.
 - Intro/outro list storage.
@@ -295,18 +301,35 @@ with blocked-by links. Mapping to the phases below:
 | Proxies don't play or seek in the browser | Phase 0 spike; if needed, trigger `TranscodePreviewVX` (already used by the tools) |
 | Sequence write or export behaves differently than expected | Phase 0 test export before any UI work |
 | Frame accuracy | Integer samples + timebase everywhere; preview is approximate, cut list is exact |
-| Drop-frame / mixed frame rates | Per-segment timebase; test with a 29.97 asset if any exist |
+| Drop-frame / mixed frame rates | One timebase for the whole saved cut; 25 + 50 fps at 1/50 verified in Cantemo and the pipeline (§9). v1 supports 25 and 50 fps sources only (§8, Known limits) |
 | Deleting a cut leaves dangling links | Sandbox test: `DELETE /item/{seq}` removed the item but the source → sequence relation stayed on the meeting; Cantemo's recycle-bin delete sat PENDING. If the editor ever deletes cuts, also delete relations whose target is the cut |
 | Timeline UX takes iteration | Keep timeline maths pure and tested so UI changes are cheap; test with users in Phase 5 |
 
 ## 8. Still open
 
-- Who owns the pipeline, and do they confirm sequences as the format? (Phase 0)
-- Can a saved cut show the real person as creator (`RunAs`)? (decision 16)
+Nothing blocks Phase 1.
+
+**Known limits (v1)**
+
+- **Only 25 and 50 fps sources.** Both convert exactly to the cut's 1/50
+  timebase. A 29.97 fps (`1001/30000`) frame is not a whole 1/50 sample, and
+  `SeqToClips` ignores the timebase numerator, so such clips can't be saved
+  correctly yet. The editor refuses a source with another frame rate, with a
+  clear message. If 29.97 material is needed later: save the cut at a common
+  timebase with numerator 1 (e.g. 1/30000 fits 25, 50 and 29.97 exactly) and
+  test it in Cantemo and Export first.
+
+**Moved to later tickets**
+
+- A real Export render of a tools-saved cut: the sandbox has no bcc-media-flows
+  worker, so this is done in
+  [Test with editors on a real meeting](https://app.clickup.com/t/124kk1zfwu8)
+  (the export data step is already checked, §9).
 
 ## 9. Sandbox findings (Phase 0)
 
-Tested on 2026-11-23 on the sandbox. Helper scripts: `backend/scripts/rce/`.
+Tested on 2026-11-23 and 2026-11-25 on the sandbox. Helper scripts:
+`backend/scripts/rce/`.
 
 **Environment**
 
@@ -337,8 +360,21 @@ Tested on 2026-11-23 on the sandbox. Helper scripts: `backend/scripts/rce/`.
    `container=1` Vidispine returns 400 "A shape must have at least one
    component". The empty shape disappears once the sequence is written.
 2. Write the cut: `PUT /item/{id}/sequence/vidispine` with the
-   `SequenceDocument` (write the 8 audio tracks too, like the old editor).
-   Returns the sequence id.
+   `SequenceDocument`. Returns the sequence id. Write audio tracks like the old
+   editor: **one per source audio channel** (`VX-516952` has 4 stereo
+   components = 8 tracks; meetings such as `VX-519332` have 16 mono = 16
+   tracks). With mixed sources, a clip with fewer channels is left out of the
+   higher tracks; Vidispine accepts the gaps.
+   - **Write every timepoint in one timebase.** Vidispine stores a timebase per
+     timepoint, and the export pipeline honours it, but **Cantemo does not**: it
+     reads every `sourceIn`/`sourceOut` in the cut's timebase. A 25 fps meeting
+     clip written as `sourceIn 7500@25` (5:00) in a cut at 1/50 showed in
+     Cantemo at 2:30 with half its length. Written fully at 1/25 or fully at
+     1/50, Cantemo and the pipeline agree. A 50 fps intro + 25 fps meeting at
+     1/50 for everything is correct in both (`VX-519696`). Cantemo's
+     `GET /API/v2/items/{id}/sequence/items/` shows how it reads a cut.
+   - The cut item gets no `durationSeconds` and no preview shape (the old
+     editor's cut has none either).
 3. **Save** = another PUT on the same item: replaces the sequence in place
    (same sequence id, `__sequence_size` stays 1).
 4. **Save as new** = steps 1–2 on a new item.
@@ -357,10 +393,51 @@ Don't use Cantemo `POST /API/v2/items/` to create the item: it fails with
   display (comment in bcc-media-flows `vsapi/relations.go`), and Cantemo's
   `AddRelation` uses `portal_metadata_cascade`, which copies metadata.
 
-**Creator**
+**Creator** (decision 16)
 
-- A cut written with the service account shows creator `vsapiuser`. Try
-  Vidispine `RunAs` (decision 16).
+- A cut written with the service account shows creator `vsapiuser`.
+- **`RunAs: <username>` works** with the service account: the placeholder
+  created with it has `user` = that person, and Cantemo shows their full name
+  as creator, like the old editor's cut (`VX-519568`, by its author). Later
+  writes without RunAs keep the creator.
+- Usernames are not emails (`edvin.covaci`, `jannahaugen`, …), and Vidispine
+  users carry no email. Cantemo does: `GET /API/v2/users/?search=<email>&search_fields=email`
+  returned exactly the right user. On the sandbox 95 of 169 users have an
+  email, and 2 emails are on two users, so only use an exact single match.
+- RunAs with an unknown user: `401` "User … does not exist". Fall back to the
+  service account and `saved_by` in the tools DB.
+- Not tested: RunAs as a user who cannot read a source item.
+
+**Playback** (Phase 0 item 1)
+
+- Meeting `VX-519332` (1:52:50, 1.4 GB proxy) through the existing
+  `/vault/preview?vxid=…` proxy: `206` with `Content-Range`, `video/mp4`,
+  H.264 1280×720 + AAC. In the browser it plays, seeks to 10/50/95 % and
+  plays on, and `playbackRate = 2` works.
+- The `moov` index is **at the end** of the file (5.7 MB), so the browser
+  needs extra range requests before it can start: about 11 s to metadata.
+- Each seek took 3–4 s. Almost all of it is `cantemo.GetPreviewUrl`, which
+  fetches the item's Cantemo metadata (~2 s) on **every** range request; the
+  file itself answers in ~0.12 s. The preview URL is stable between lookups
+  and has no token in it, so the shared proxy can cache it per VXID (§4).
+
+**Export** (dry run, `backend/scripts/rce/exportcheck`)
+
+- Runs bcc-media-flows `GetDataForExport` (the first step of `VXExport`)
+  against the sandbox, without a workflow. On both test cuts it found the
+  sequence (`__sequence_size` = 1), and listed the right clips with source
+  and cut times, including the mixed 50 / 25 fps cut, the original `.mxf` /
+  `.mov` paths on Isilon, and audio per language.
+- The cut has no `languages_to_export` (portal_mf326592) or export audio
+  source (portal_mf452504), so the Export form starts with no languages and
+  the pipeline picks no audio unless languages are chosen. The old editor's
+  cut has `nor` / `embedded`, but its sources have none, so those were most
+  likely saved by an Export run (`persistSelections`), not by the editor.
+  Same behaviour as v5; copying them from the meeting on save is optional.
+- The resolutions offered come from the **first** clip's source, so with an
+  intro the intro decides them.
+- A real render needs a flows worker that can reach the sandbox Vidispine
+  and Isilon; there is none locally (§8).
 
 **Deleting** (test cleanup only; the editor does not delete cuts in v1)
 
@@ -369,6 +446,20 @@ Don't use Cantemo `POST /API/v2/items/` to create the item: it fails with
 - Vidispine `DELETE /item/{id}` removes the item permanently, but **leaves the
   relation** on the source items. Remove it with `DELETE /relation/{id}`.
 
-**Not tested yet:** playback of a tools-saved cut in Mediabanken, `VXExport`
-on it, `RunAs`. Covered by the "Check saving and playback on the sandbox"
-ticket.
+**Playback in Mediabanken**
+
+- The sandbox Cantemo 6 item page shows a scissors icon instead of a player
+  for **every** sequence: our cuts and the old editor's `VX-519568` alike. So
+  playback can't be checked on the sandbox, and it isn't caused by how we
+  save. No sequence has a preview shape; Cantemo 6 can render one
+  (`/API/v2/items/{id}/sequence/render/` lists shape tags such as `lowres`).
+- Cantemo reads our cuts' clip list the same way as the old editor's (once
+  timepoints use one timebase, above).
+- **Cantemo 5 doesn't play sequences either** (confirmed 2026-11-26): only
+  its rough cut editor plays them; the item page itself does not. So in v5,
+  watching a saved cut means opening it in the editor, and our editor does
+  the same ("Continue", decision 17). "Plays in Mediabanken" is not a
+  requirement; the Program player in our editor is where a cut is watched.
+
+**Not tested yet:** a real `VXExport` render of a tools-saved cut (moved to
+the editor test, §8).
