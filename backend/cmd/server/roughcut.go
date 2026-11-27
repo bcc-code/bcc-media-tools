@@ -29,8 +29,12 @@ type RoughCutAPI struct {
 	writer sequenceWriter
 	// users maps a login email to a Cantemo username for RunAs; may be nil.
 	users cantemoUsers
+	// items reads items and existing cuts in Mediabanken; nil when
+	// Vidispine isn't configured.
+	items mediabankenReader
 	// saving holds one lock per draft, so a double click on Save can't
-	// create two items.
+	// create two items. Continuing a cut locks "continue:<cut>", so a double
+	// click can't create two drafts.
 	saving *keyedMutex
 }
 
@@ -39,13 +43,14 @@ type shapeReader interface {
 	GetShapes(itemVXID string) (*vsapi.ShapeResult, error)
 }
 
-func NewRoughCutAPI(db *sql.DB, shapes shapeReader, writer sequenceWriter, users cantemoUsers) *RoughCutAPI {
+func NewRoughCutAPI(db *sql.DB, shapes shapeReader, writer sequenceWriter, users cantemoUsers, items mediabankenReader) *RoughCutAPI {
 	return &RoughCutAPI{
 		db:      db,
 		queries: editorial.New(db),
 		shapes:  shapes,
 		writer:  writer,
 		users:   users,
+		items:   items,
 		saving:  &keyedMutex{locks: map[string]*sync.Mutex{}},
 	}
 }
@@ -355,26 +360,7 @@ func (r RoughCutAPI) createItem(ctx context.Context, title, email string) (strin
 // in its source's frame rate (so cut points land on frames) and must end
 // within the source.
 func (r RoughCutAPI) sequenceFor(ctx context.Context, cut editorial.RoughCut, segs []editorial.RoughCutSegment) (*sequenceDocument, error) {
-	infos := map[string]sourceInfo{}
-	info := func(vxID string) (sourceInfo, error) {
-		if i, ok := infos[vxID]; ok {
-			return i, nil
-		}
-		shapes, err := r.shapes.GetShapes(vxID)
-		if err != nil {
-			return sourceInfo{}, connect.NewError(connect.CodeInternal, fmt.Errorf("read %s: %w", vxID, err))
-		}
-		i, err := sourceInfoFromShapes(vxID, shapes)
-		if err != nil {
-			return sourceInfo{}, connect.NewError(connect.CodeFailedPrecondition, err)
-		}
-		if !roughCutFrameRates[i.FPS] {
-			return sourceInfo{}, connect.NewError(connect.CodeFailedPrecondition,
-				fmt.Errorf("%s is %d fps; only 25 and 50 fps videos can be saved", vxID, i.FPS))
-		}
-		infos[vxID] = i
-		return i, nil
-	}
+	info := r.sourceLookup()
 	whole := func(vxID string) (seqClip, error) {
 		i, err := info(vxID)
 		if err != nil {
@@ -422,6 +408,32 @@ func (r RoughCutAPI) sequenceFor(ctx context.Context, cut editorial.RoughCut, se
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	}
 	return doc, nil
+}
+
+// sourceLookup returns a reader of source info for one request: it caches
+// per item and refuses frame rates v1 can't save (plan §8, Known limits).
+// Errors are connect errors.
+func (r RoughCutAPI) sourceLookup() func(vxID string) (sourceInfo, error) {
+	infos := map[string]sourceInfo{}
+	return func(vxID string) (sourceInfo, error) {
+		if i, ok := infos[vxID]; ok {
+			return i, nil
+		}
+		shapes, err := r.shapes.GetShapes(vxID)
+		if err != nil {
+			return sourceInfo{}, connect.NewError(connect.CodeInternal, fmt.Errorf("read %s: %w", vxID, err))
+		}
+		i, err := sourceInfoFromShapes(vxID, shapes)
+		if err != nil {
+			return sourceInfo{}, connect.NewError(connect.CodeFailedPrecondition, err)
+		}
+		if !roughCutFrameRates[i.FPS] {
+			return sourceInfo{}, connect.NewError(connect.CodeFailedPrecondition,
+				fmt.Errorf("%s is %d fps; only 25 and 50 fps videos can be used", vxID, i.FPS))
+		}
+		infos[vxID] = i
+		return i, nil
+	}
 }
 
 func roughCutToProto(c editorial.RoughCut, segs []editorial.RoughCutSegment) *apiv1.RoughCut {

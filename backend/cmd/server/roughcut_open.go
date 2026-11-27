@@ -1,0 +1,280 @@
+package main
+
+import (
+	apiv1 "bcc-media-tools/api/v1"
+	"bcc-media-tools/editorial"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"sort"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/bcc-code/mediabank-bridge/log"
+	"github.com/google/uuid"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+// Opening a meeting in the Rough Cut Editor: what the editor needs to know
+// about the item, the cuts that already use it (drafts here, and cuts in
+// Mediabanken made by this editor or the old one), and continuing one of
+// those cuts (plan decisions 8 and 17).
+
+// Values of RoughCutAsset.unsupported.
+const (
+	unsupportedNoVideo   = "no_video"
+	unsupportedFrameRate = "frame_rate"
+)
+
+func (r RoughCutAPI) requireMediabanken() error {
+	if r.items == nil || r.shapes == nil {
+		return connect.NewError(connect.CodeUnavailable, fmt.Errorf("Mediabanken is not configured"))
+	}
+	return nil
+}
+
+func notInMediabanken(err error, vxID string) error {
+	if errors.Is(err, errItemNotFound) {
+		return connect.NewError(connect.CodeNotFound, fmt.Errorf("%s is not in Mediabanken", vxID))
+	}
+	return connect.NewError(connect.CodeInternal, err)
+}
+
+func (r RoughCutAPI) GetRoughCutAsset(ctx context.Context, req *connect.Request[apiv1.GetRoughCutAssetRequest]) (*connect.Response[apiv1.RoughCutAsset], error) {
+	if _, err := requireRoughCut(req); err != nil {
+		return nil, err
+	}
+	vxID := req.Msg.GetVXID()
+	if vxID == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing VXID"))
+	}
+	if err := r.requireMediabanken(); err != nil {
+		return nil, err
+	}
+	info, err := r.items.ItemInfo(ctx, vxID)
+	if err != nil {
+		return nil, notInMediabanken(err, vxID)
+	}
+	out := &apiv1.RoughCutAsset{VXID: vxID, Title: info.Title, IsSequence: info.IsSequence}
+	if info.IsSequence {
+		return connect.NewResponse(out), nil
+	}
+
+	shapes, err := r.shapes.GetShapes(vxID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("read %s: %w", vxID, err))
+	}
+	src, err := sourceInfoFromShapes(vxID, shapes)
+	var frameRate frameRateError
+	switch {
+	case errors.As(err, &frameRate):
+		out.FrameRate = int32(frameRate.rounded())
+		out.Unsupported = unsupportedFrameRate
+		return connect.NewResponse(out), nil
+	case errors.Is(err, errNoVideo):
+		out.Unsupported = unsupportedNoVideo
+		return connect.NewResponse(out), nil
+	case err != nil:
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	out.FrameRate = int32(src.FPS)
+	out.DurationFrames = src.Duration
+	out.StartFrames = startFrames(info.StartTimecode, src.FPS)
+	if !roughCutFrameRates[src.FPS] {
+		out.Unsupported = unsupportedFrameRate
+	}
+	return connect.NewResponse(out), nil
+}
+
+// ListMediabankenCuts lists the cuts in Mediabanken that use the item, found
+// through the relations Vidispine adds when a sequence is written. Cuts
+// deleted since are left out (their relation stays behind), and so are cuts
+// that can't be read, so one bad item never keeps the editor from opening.
+func (r RoughCutAPI) ListMediabankenCuts(ctx context.Context, req *connect.Request[apiv1.ListMediabankenCutsRequest]) (*connect.Response[apiv1.ListMediabankenCutsResponse], error) {
+	if _, err := requireRoughCut(req); err != nil {
+		return nil, err
+	}
+	vxID := req.Msg.GetSourceVxid()
+	if vxID == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing source_vxid"))
+	}
+	if err := r.requireMediabanken(); err != nil {
+		return nil, err
+	}
+	ids, err := r.items.CutsUsing(ctx, vxID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+
+	type found struct {
+		info itemInfo
+		err  error
+	}
+	results := make([]found, len(ids))
+	var wg sync.WaitGroup
+	limit := make(chan struct{}, 8)
+	for i, id := range ids {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			limit <- struct{}{}
+			defer func() { <-limit }()
+			info, err := r.items.ItemInfo(ctx, id)
+			results[i] = found{info, err}
+		}()
+	}
+	wg.Wait()
+
+	// The draft that saves to each cut (the most recent if several), from
+	// one query rather than one per cut.
+	drafts, err := r.queries.ListRoughCuts(ctx)
+	if err != nil {
+		return nil, roughCutErr(fmt.Errorf("list rough cuts: %w", err))
+	}
+	draftOf := map[string]string{}
+	for _, d := range drafts { // newest first
+		if _, ok := draftOf[d.SavedVxid]; d.SavedVxid != "" && !ok {
+			draftOf[d.SavedVxid] = d.ID
+		}
+	}
+
+	resp := &apiv1.ListMediabankenCutsResponse{}
+	for i, id := range ids {
+		res := results[i]
+		if errors.Is(res.err, errItemNotFound) {
+			continue
+		}
+		if res.err != nil {
+			log.L.Warn().Err(res.err).Str("cut", id).Str("source", vxID).Msg("rough cut: skipping a cut that can't be read")
+			continue
+		}
+		if !res.info.IsSequence {
+			continue
+		}
+		cut := &apiv1.MediabankenCut{
+			VXID:       id,
+			Title:      res.info.Title,
+			CreatedBy:  res.info.User,
+			RoughCutId: draftOf[id],
+		}
+		if !res.info.Created.IsZero() {
+			cut.CreatedAt = timestamppb.New(res.info.Created)
+		}
+		resp.Cuts = append(resp.Cuts, cut)
+	}
+	sort.SliceStable(resp.Cuts, func(i, j int) bool {
+		return resp.Cuts[i].GetCreatedAt().AsTime().After(resp.Cuts[j].GetCreatedAt().AsTime())
+	})
+	return connect.NewResponse(resp), nil
+}
+
+// ContinueMediabankenCut returns the draft that saves to the cut, or creates
+// one from the cut's sequence (the video track; audio tracks are rebuilt on
+// save). The new draft points at the cut, so Save updates it.
+func (r RoughCutAPI) ContinueMediabankenCut(ctx context.Context, req *connect.Request[apiv1.ContinueMediabankenCutRequest]) (*connect.Response[apiv1.RoughCut], error) {
+	email, err := requireRoughCut(req)
+	if err != nil {
+		return nil, err
+	}
+	vxID := req.Msg.GetVXID()
+	if vxID == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing VXID"))
+	}
+	if err := r.requireMediabanken(); err != nil {
+		return nil, err
+	}
+	unlock := r.saving.lock("continue:" + vxID)
+	defer unlock()
+
+	if draft, err := r.queries.GetRoughCutBySavedVxid(ctx, vxID); err == nil {
+		return r.loadRoughCut(ctx, draft.ID)
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return nil, roughCutErr(fmt.Errorf("find draft of %s: %w", vxID, err))
+	}
+
+	info, err := r.items.ItemInfo(ctx, vxID)
+	if err != nil {
+		return nil, notInMediabanken(err, vxID)
+	}
+	if !info.IsSequence {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("%s is not a cut", vxID))
+	}
+	doc, err := r.items.ReadSequence(ctx, vxID)
+	if err != nil {
+		return nil, notInMediabanken(err, vxID)
+	}
+	clips, err := clipsFromSequence(doc, r.sourceLookup())
+	if err != nil {
+		var ce *connect.Error
+		if errors.As(err, &ce) {
+			// The message keeps the clip number; the code says why.
+			return nil, connect.NewError(ce.Code(), fmt.Errorf("can't continue %s: %w", vxID, err))
+		}
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("can't continue %s: %w", vxID, err))
+	}
+
+	source := req.Msg.GetSourceVxid()
+	if source == "" {
+		source = mostUsedSource(clips)
+	}
+	if source == "" {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("%s has no clips", vxID))
+	}
+
+	id, err := r.createFromCut(ctx, vxID, source, email, info, clips)
+	if err != nil {
+		return nil, roughCutErr(err)
+	}
+	log.L.Info().Str("cut", vxID).Str("draft", id).Int("clips", len(clips)).Msg("rough cut: continued a Mediabanken cut")
+	return r.loadRoughCut(ctx, id)
+}
+
+// createFromCut stores a draft that saves back to the cut. saved_by is the
+// cut's creator in Mediabanken (a username, not an email: the old editor's
+// cuts have no tools record).
+func (r RoughCutAPI) createFromCut(ctx context.Context, cutVxid, source, email string, info itemInfo, clips []seqClip) (string, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", fmt.Errorf("begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	qtx := r.queries.WithTx(tx)
+
+	now := time.Now().UnixMilli()
+	savedAt := now
+	if !info.Created.IsZero() {
+		savedAt = info.Created.UnixMilli()
+	}
+	id := uuid.NewString()
+	if err := qtx.CreateRoughCutFromSaved(ctx, editorial.CreateRoughCutFromSavedParams{
+		ID:         id,
+		Title:      info.Title,
+		SourceVxid: source,
+		CreatedBy:  email,
+		CreatedAt:  now,
+		UpdatedAt:  now,
+		SavedVxid:  cutVxid,
+		SavedBy:    info.User,
+		SavedAt:    savedAt,
+	}); err != nil {
+		return "", fmt.Errorf("create rough cut: %w", err)
+	}
+	for i, c := range clips {
+		if err := qtx.InsertRoughCutSegment(ctx, editorial.InsertRoughCutSegmentParams{
+			RoughCutID: id,
+			Position:   int64(i),
+			Vxid:       c.VXID,
+			InSamples:  c.In,
+			OutSamples: c.Out,
+			Timebase:   c.Timebase,
+		}); err != nil {
+			return "", fmt.Errorf("insert segment: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("commit: %w", err)
+	}
+	return id, nil
+}

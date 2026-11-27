@@ -2,7 +2,12 @@ package main
 
 import (
 	"encoding/xml"
+	"errors"
 	"fmt"
+	"math"
+	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/bcc-code/bcc-media-flows/services/vidispine/vsapi"
 )
@@ -174,16 +179,39 @@ type sourceInfo struct {
 
 // sourceInfoFromShapes reads frame rate, duration and audio channels from the
 // item's original shape, the one the export pipeline renders from.
+// errNoVideo: the item has no original video to cut (an image, an audio
+// file, a placeholder still waiting for its file, …).
+var errNoVideo = errors.New("no video")
+
+// frameRateError: the video's frame rate is unknown or not a whole number of
+// frames per second (e.g. 29.97 = 30000/1001).
+type frameRateError struct {
+	vxid     string
+	num, den int
+}
+
+func (e frameRateError) Error() string {
+	return fmt.Sprintf("%s: unsupported frame rate %d/%d", e.vxid, e.num, e.den)
+}
+
+// rounded is the nearest whole frame rate, for messages; 0 when unknown.
+func (e frameRateError) rounded() int64 {
+	if e.num <= 0 || e.den <= 0 {
+		return 0
+	}
+	return int64(math.Round(float64(e.num) / float64(e.den)))
+}
+
 func sourceInfoFromShapes(vxid string, shapes *vsapi.ShapeResult) (sourceInfo, error) {
 	if shapes == nil {
-		return sourceInfo{}, fmt.Errorf("%s: no shapes", vxid)
+		return sourceInfo{}, fmt.Errorf("%s: %w (no shapes)", vxid, errNoVideo)
 	}
 	shape := shapes.GetShape(vsapi.ShapeTagOriginal)
 	if shape == nil {
-		return sourceInfo{}, fmt.Errorf("%s: no original shape", vxid)
+		return sourceInfo{}, fmt.Errorf("%s: %w (no original shape)", vxid, errNoVideo)
 	}
 	if len(shape.VideoComponent) == 0 {
-		return sourceInfo{}, fmt.Errorf("%s: no video", vxid)
+		return sourceInfo{}, fmt.Errorf("%s: %w", vxid, errNoVideo)
 	}
 	v := shape.VideoComponent[0]
 
@@ -194,7 +222,7 @@ func sourceInfoFromShapes(vxid string, shapes *vsapi.ShapeResult) (sourceInfo, e
 		num, den = v.TimeBase.Denominator, v.TimeBase.Numerator
 	}
 	if num == 0 || den == 0 || num%den != 0 {
-		return sourceInfo{}, fmt.Errorf("%s: unsupported frame rate %d/%d", vxid, num, den)
+		return sourceInfo{}, frameRateError{vxid: vxid, num: num, den: den}
 	}
 	info := sourceInfo{FPS: int64(num / den)}
 
@@ -208,4 +236,128 @@ func sourceInfoFromShapes(vxid string, shapes *vsapi.ShapeResult) (sourceInfo, e
 		info.Channels += a.ChannelCount
 	}
 	return info, nil
+}
+
+// clipsFromSequence reads a saved cut back into clips, for continuing it in
+// the editor (plan decision 17). Only the video track is read: the audio
+// tracks repeat its clips per channel and are rebuilt on save. Clips are put
+// in timeline order (by their position in the cut); gaps between clips are
+// closed, as the editor's cut has none. Each clip comes back in its source's
+// frame rate (source gives it), so cut points stay on frames, and must end
+// within its source, so the draft can be saved again. Intro and outro come
+// back as ordinary clips: a sequence doesn't say which clip was the intro.
+func clipsFromSequence(doc *sequenceDocument, source func(vxID string) (sourceInfo, error)) ([]seqClip, error) {
+	if doc == nil {
+		return nil, nil
+	}
+	var video *seqTrack
+	for i := range doc.Tracks {
+		if !doc.Tracks[i].Audio {
+			video = &doc.Tracks[i]
+			break
+		}
+	}
+	if video == nil {
+		return nil, nil
+	}
+	segs := append([]seqSegment(nil), video.Segments...)
+	sort.SliceStable(segs, func(i, j int) bool { return timeBefore(segs[i].In, segs[j].In) })
+
+	clips := make([]seqClip, 0, len(segs))
+	for i, s := range segs {
+		if s.Item == "" {
+			return nil, fmt.Errorf("clip %d: no item", i+1)
+		}
+		src, err := source(s.Item)
+		if err != nil {
+			return nil, fmt.Errorf("clip %d: %w", i+1, err)
+		}
+		in, err := toSourceFrames(s.SourceIn, src.FPS)
+		if err != nil {
+			return nil, fmt.Errorf("clip %d (%s) start: %w", i+1, s.Item, err)
+		}
+		out, err := toSourceFrames(s.SourceOut, src.FPS)
+		if err != nil {
+			return nil, fmt.Errorf("clip %d (%s) end: %w", i+1, s.Item, err)
+		}
+		if in < 0 || out <= in {
+			return nil, fmt.Errorf("clip %d (%s): out must be after in", i+1, s.Item)
+		}
+		if src.Duration > 0 && out > src.Duration {
+			return nil, fmt.Errorf("clip %d ends after the end of %s (frame %d of %d)", i+1, s.Item, out, src.Duration)
+		}
+		clips = append(clips, seqClip{VXID: s.Item, In: in, Out: out, Timebase: src.FPS})
+	}
+	return clips, nil
+}
+
+// timeBefore reports whether a is earlier than b; the two may have different
+// timebases (seconds = samples * numerator / denominator).
+func timeBefore(a, b seqTimePoint) bool {
+	an, ad := a.TimeBase.Numerator, a.TimeBase.Denominator
+	bn, bd := b.TimeBase.Numerator, b.TimeBase.Denominator
+	if an <= 0 || ad <= 0 || bn <= 0 || bd <= 0 {
+		return false
+	}
+	return a.Samples*an*bd < b.Samples*bn*ad
+}
+
+// toSourceFrames converts a timepoint to frames at fps, refusing points that
+// are not on a frame.
+func toSourceFrames(tp seqTimePoint, fps int64) (int64, error) {
+	num, den := tp.TimeBase.Numerator, tp.TimeBase.Denominator
+	if num <= 0 || den <= 0 || fps <= 0 {
+		return 0, fmt.Errorf("invalid timebase %d/%d", num, den)
+	}
+	x := tp.Samples * num * fps
+	if x%den != 0 {
+		return 0, fmt.Errorf("%d@%d/%d is not on a frame at %d fps", tp.Samples, num, den, fps)
+	}
+	return x / den, nil
+}
+
+// mostUsedSource returns the item with the most time in the clips (the
+// first of equals): for a cut opened by itself, that is the meeting.
+func mostUsedSource(clips []seqClip) string {
+	best, bestSecs := "", 0.0
+	secs := map[string]float64{}
+	for _, c := range clips {
+		if c.Timebase > 0 {
+			secs[c.VXID] += float64(c.Out-c.In) / float64(c.Timebase)
+		}
+	}
+	for _, c := range clips {
+		if s := secs[c.VXID]; s > bestSecs {
+			best, bestSecs = c.VXID, s
+		}
+	}
+	return best
+}
+
+// startFrames converts Vidispine's startTimeCode ("900000@50", "@PAL",
+// "@NTSC") to frames at fps; 0 when it is missing or not understood.
+func startFrames(tc string, fps int64) int64 {
+	samplesStr, base, ok := strings.Cut(tc, "@")
+	if !ok || fps <= 0 {
+		return 0
+	}
+	samples, err := strconv.ParseInt(samplesStr, 10, 64)
+	if err != nil || samples < 0 {
+		return 0
+	}
+	// num/den seconds per sample
+	var num, den int64
+	switch base {
+	case "PAL":
+		num, den = 1, 25
+	case "NTSC":
+		num, den = 1001, 30000
+	default:
+		d, err := strconv.ParseInt(base, 10, 64)
+		if err != nil || d <= 0 {
+			return 0
+		}
+		num, den = 1, d
+	}
+	return samples * num * fps / den
 }

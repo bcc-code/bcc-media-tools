@@ -1,6 +1,6 @@
 # Rough Cut Editor — Implementation Plan
 
-> Status: **Building** (backend save done) · Owner: Edvin Covaci · Target: internal/backoffice
+> Status: **Building** (backend save and opening a meeting done) · Owner: Edvin Covaci · Target: internal/backoffice
 >
 > **Source of truth for building the Rough Cut Editor (RCE).** What it does for
 > users: the ClickUp doc [RCE - First version](https://app.clickup.com/9004075864/docs/8cayjur-708495).
@@ -160,7 +160,9 @@ Queries in `query.sql`, then `make sqlc`.
 | `CreateRoughCut(source_vxid)` | New draft from a Mediabanken asset (**done**) |
 | `ListRoughCuts(source_vxid?)` / `GetRoughCut(id)` | Drafts list (optionally for one meeting, for "already has a cut") and load (**done**) |
 | `SaveRoughCut(draft, version)` | Save segments, intro, outro; a stale version fails with `ABORTED` (**done**) |
-| `GetRoughCutAsset(vxid)` | Asset info, frame rate and chapters in one call |
+| `GetRoughCutAsset(vxid)` | Title, frame rate, length, start timecode, whether the item is a cut, and why it can't be cut (`no_video`, `frame_rate`) (**done**; chapters come with the Chapters ticket) |
+| `ListMediabankenCuts(source_vxid)` | Cuts in Mediabanken that use the item (this editor's and the old one's), with title, creator, date and the draft that saves to it, if any (**done**) |
+| `ContinueMediabankenCut(vxid, source_vxid?)` | The draft that saves to a Mediabanken cut, or a new one read from its sequence (decision 17) (**done**) |
 | `ListIntroOutro` / `AddIntroOutro` / `RemoveIntroOutro` | The common intro and outro lists |
 | `SaveRoughCutToMediabanken(id, as_new, version)` | Write the sequence (update `saved_vxid`, or a new item when `as_new`; the draft then points at the new item); return the VXID. A stale `version` fails with `ABORTED`, so a late autosave or a colleague's edit is never saved unseen. Does not start processing (**done**) |
 
@@ -182,10 +184,12 @@ change only the helper.
 
 Pages:
 
-- `pages/rough-cut/index.vue` — drafts list + "New from VXID".
+- `pages/rough-cut/index.vue` — drafts list + "New from VXID" (Drafts ticket).
 - `pages/rough-cut/[id].vue` — the editor (full window, default layout).
+  **Done** as a shell: title, source, FPS, length and clip count; the panels
+  are placeholders until their tickets.
 - `pages/rough-cut/open.vue?id=VX-…` — entry point: creates or reopens the
-  draft for that asset and redirects to `[id]`.
+  draft for that asset and redirects to `[id]` (**done**).
 
 Entry point: a new **"Rough cut"** chip in `useCantemoActions`. That list is
 shown both on the Vault item page and in the tools panel embedded in Cantemo
@@ -227,7 +231,7 @@ with blocked-by links. Mapping to the phases below:
 |---|---|---|
 | [Check saving and playback on the sandbox](https://app.clickup.com/t/124kk1zfwtx) (**done** 2026-11-27) | 0 | – |
 | [Save a cut to Mediabanken (backend)](https://app.clickup.com/t/124kk1zfwty) (**done** 2026-11-27) | 1 | Check saving |
-| [Open a meeting in the editor](https://app.clickup.com/t/124kk1zfwu0) | 2 | Save a cut |
+| [Open a meeting in the editor](https://app.clickup.com/t/124kk1zfwu0) (**done** 2026-11-27) | 2 | Save a cut |
 | [Player](https://app.clickup.com/t/124kk1zfwu1) | 2 | Check saving |
 | [Timeline](https://app.clickup.com/t/124kk1zfwu2) | 3 | Player |
 | [Chapters](https://app.clickup.com/t/124kk1zfwu3) | 4 | Timeline |
@@ -281,7 +285,40 @@ Moved to the tickets that use them:
 
 ### Phase 2 — Player and asset loading
 
-- Pages, routing, Mediabanken entry page.
+Done in [Open a meeting in the editor](https://app.clickup.com/t/124kk1zfwu0):
+
+- "Rough cut" chip in `useCantemoActions` (Vault item page and the Mediabanken
+  panel), open to everyone; opens `/rough-cut/open?id=VX-…` in a new tab.
+- `open.vue`: refuses items without video or not 25/50 fps, with a message.
+  With no existing cut it creates a draft at once. Otherwise it lists the
+  meeting's drafts and its cuts in Mediabanken (title, who, when) with
+  Continue, plus Start new (decision 8). A cut saved from a listed draft is
+  shown once, as the draft. Opening a cut itself (a sequence item) continues it.
+- Existing cuts are found through the relations Vidispine adds when a
+  sequence is written (`sequenceId` value, source → cut). Relations of deleted
+  cuts stay behind (§7), so items that are gone or are not sequences are
+  skipped; so are cuts that can't be read (logged). If the list can't be
+  fetched at all, `open.vue` still shows the drafts and Start new, with a
+  warning that a cut may be missing.
+- Continuing a cut from Mediabanken (`ContinueMediabankenCut`, decision 17)
+  reads the video track into a draft that points at the cut (`saved_vxid`),
+  so Save updates it. Clips come back in timeline order (gaps closed), each
+  in its source's frame rate; a clip off a frame, past the end of its source,
+  or from a source that isn't 25/50 fps is refused, so a continued draft can
+  always be saved. The draft's
+  meeting is the item the user came from, or else the item with the most
+  time in the cut. One draft per cut: continuing again opens the same draft.
+- **Surprises:** a sequence doesn't say which clip is the intro or outro, so
+  a continued old-editor cut brings them back as ordinary clips (the Intro
+  and outro ticket may want to detect them from the lists). For those cuts
+  `saved_by` is the Mediabanken username from the item, not an email.
+- Sandbox check (`TestRoughCutOpenAgainstVidispine`): `VX-516952` lists the
+  old editor's `VX-519568` (by `jannahaugen`), which continues into a draft
+  with 1 clip at 50 fps.
+
+Still to do in Phase 2 ([Player](https://app.clickup.com/t/124kk1zfwu1)):
+
+- Pages, routing, Mediabanken entry page (**done**, above).
 - Load asset + chapters, Source player with In/Out and frame timecode.
 - Program player that plays the assembled sequence (two-video swap).
 - Playback speed on both players; FPS shown for the asset and the sequence.

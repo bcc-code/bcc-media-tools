@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bcc-code/bcc-media-flows/services/vidispine/vsapi"
 	"github.com/go-resty/resty/v2"
 )
 
@@ -46,13 +47,159 @@ var errRunAsRefused = errors.New("runas user refused")
 
 type restSequenceWriter struct{ rest *resty.Client }
 
-func newSequenceWriter(baseURL, username, password string) sequenceWriter {
-	rest := resty.New().
+func newVidispineRest(baseURL, username, password string) *resty.Client {
+	return resty.New().
 		SetBaseURL(strings.TrimRight(baseURL, "/")).
 		SetBasicAuth(username, password).
 		SetTimeout(60 * time.Second).
 		SetDisableWarn(true)
-	return restSequenceWriter{rest: rest}
+}
+
+func newSequenceWriter(baseURL, username, password string) sequenceWriter {
+	return restSequenceWriter{rest: newVidispineRest(baseURL, username, password)}
+}
+
+// mediabankenReader reads what opening a meeting needs: the item itself, the
+// cuts that use it, and a cut's sequence.
+type mediabankenReader interface {
+	// ItemInfo returns errItemNotFound when the item is gone.
+	ItemInfo(ctx context.Context, vxID string) (itemInfo, error)
+	// CutsUsing returns the sequence items that use the item, newest
+	// relation last. Includes cuts deleted since: their relation stays.
+	CutsUsing(ctx context.Context, vxID string) ([]string, error)
+	// ReadSequence returns errItemNotFound when the item or its sequence is
+	// gone.
+	ReadSequence(ctx context.Context, vxID string) (*sequenceDocument, error)
+}
+
+// itemInfo is the item metadata the editor shows.
+type itemInfo struct {
+	Title string
+	// User is the Mediabanken username of who created the item.
+	User    string
+	Created time.Time
+	// StartTimecode is Vidispine's startTimeCode, e.g. "900000@50".
+	StartTimecode string
+	// IsSequence is set for cuts (items with a sequence).
+	IsSequence bool
+}
+
+type restMediabankenReader struct{ rest *resty.Client }
+
+func newMediabankenReader(baseURL, username, password string) mediabankenReader {
+	return restMediabankenReader{rest: newVidispineRest(baseURL, username, password)}
+}
+
+func (m restMediabankenReader) ItemInfo(ctx context.Context, vxID string) (itemInfo, error) {
+	resp, err := m.rest.R().SetContext(ctx).
+		SetHeader("Accept", "application/json").
+		SetPathParam("id", vxID).
+		Get("/item/{id}?content=metadata&terse=true&field=title,user,created,startTimeCode,__sequence_size")
+	if err != nil {
+		return itemInfo{}, fmt.Errorf("read %s: %w", vxID, err)
+	}
+	if resp.StatusCode() == http.StatusNotFound {
+		return itemInfo{}, fmt.Errorf("read %s: %w", vxID, errItemNotFound)
+	}
+	if !resp.IsSuccess() {
+		return itemInfo{}, fmt.Errorf("read %s: %s", vxID, resp.Status())
+	}
+	return parseItemInfo(resp.Body())
+}
+
+func (m restMediabankenReader) CutsUsing(ctx context.Context, vxID string) ([]string, error) {
+	resp, err := m.rest.R().SetContext(ctx).
+		SetHeader("Accept", "application/json").
+		SetPathParam("id", vxID).
+		Get("/item/{id}/relation")
+	if err != nil {
+		return nil, fmt.Errorf("read relations of %s: %w", vxID, err)
+	}
+	// An item with no relations may answer 404.
+	if resp.StatusCode() == http.StatusNotFound {
+		return nil, nil
+	}
+	if !resp.IsSuccess() {
+		return nil, fmt.Errorf("read relations of %s: %s", vxID, resp.Status())
+	}
+	return parseCutRelations(resp.Body(), vxID)
+}
+
+func (m restMediabankenReader) ReadSequence(ctx context.Context, vxID string) (*sequenceDocument, error) {
+	resp, err := m.rest.R().SetContext(ctx).
+		SetHeader("Accept", "application/xml").
+		SetPathParam("id", vxID).
+		Get("/item/{id}/sequence/vidispine")
+	if err != nil {
+		return nil, fmt.Errorf("read sequence of %s: %w", vxID, err)
+	}
+	if resp.StatusCode() == http.StatusNotFound {
+		return nil, fmt.Errorf("read sequence of %s: %w", vxID, errItemNotFound)
+	}
+	if !resp.IsSuccess() {
+		return nil, fmt.Errorf("read sequence of %s: %s", vxID, resp.Status())
+	}
+	var doc sequenceDocument
+	if err := xml.Unmarshal(resp.Body(), &doc); err != nil {
+		return nil, fmt.Errorf("read sequence of %s: %w", vxID, err)
+	}
+	return &doc, nil
+}
+
+// parseItemInfo reads Vidispine's terse metadata JSON.
+func parseItemInfo(body []byte) (itemInfo, error) {
+	var res struct {
+		Terse map[string][]struct {
+			Value string `json:"value"`
+		} `json:"terse"`
+	}
+	if err := json.Unmarshal(body, &res); err != nil {
+		return itemInfo{}, fmt.Errorf("unexpected item metadata: %w", err)
+	}
+	first := func(key string) string {
+		if v := res.Terse[key]; len(v) > 0 {
+			return v[0].Value
+		}
+		return ""
+	}
+	info := itemInfo{
+		Title:         first("title"),
+		User:          first("user"),
+		StartTimecode: first("startTimeCode"),
+		IsSequence:    first("__sequence_size") != "" && first("__sequence_size") != "0",
+	}
+	if c := first("created"); c != "" {
+		if t, err := time.Parse(time.RFC3339Nano, c); err == nil {
+			info.Created = t
+		}
+	}
+	return info, nil
+}
+
+// parseCutRelations picks the cuts out of an item's relations. Writing a
+// sequence makes Vidispine link each source item to the cut with a relation
+// that carries the sequence id (plan §9); other relations (Cantemo's
+// portal_metadata_cascade, …) are not cuts.
+func parseCutRelations(body []byte, vxID string) ([]string, error) {
+	var res vsapi.RelationResult
+	if err := json.Unmarshal(body, &res); err != nil {
+		return nil, fmt.Errorf("unexpected relations of %s: %w", vxID, err)
+	}
+	var cuts []string
+	seen := map[string]bool{}
+	for _, rel := range res.Relations {
+		if rel.Direction.Source != vxID || rel.Direction.Target == "" || seen[rel.Direction.Target] {
+			continue
+		}
+		for _, v := range rel.Value {
+			if v.Key == "sequenceId" {
+				seen[rel.Direction.Target] = true
+				cuts = append(cuts, rel.Direction.Target)
+				break
+			}
+		}
+	}
+	return cuts, nil
 }
 
 // sequenceMetadataDocument is the item metadata of a cut: the Sequence group

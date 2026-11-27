@@ -470,6 +470,10 @@
             "label": "Rediger transkripsjon",
             "description": "Åpner transkripsjonsverktøyet i en ny fane, der den automatiske transkripsjonen kan rettes."
         },
+        "roughCut": {
+            "label": "Grovklipp",
+            "description": "Åpner grovklipp-editoren i en ny fane, for å klippe dette møtet. Har møtet allerede en klipp, kan du fortsette den eller starte en ny."
+        },
         "preview": {
             "label": "Lag forhåndsvisning",
             "description": "Lager forhåndsvisningsfilene på nytt fra originalen: en lavoppløst video med vannmerke (eller en lavoppløst lydfil), pluss én lydforhåndsvisning per språk. Kjører i bakgrunnen."
@@ -487,5 +491,44 @@
             "description": "Går gjennom lydfilene som allerede er koblet til denne filen, leser språkkoden sist i hvert filnavn, og registrerer hver fil som lyd for det språket. Oppretter ikke nye koblinger. Kjører i bakgrunnen."
         }
     },
-    "toolsMenu": "Verktøy"
+    "toolsMenu": "Verktøy",
+    "roughCut": {
+        "title": "Grovklipp",
+        "opening": "Åpner editoren …",
+        "missingId": "Ingen video ble valgt. Åpne grovklipp-editoren fra en video i Mediabanken eller Vault.",
+        "notFound": "{vxid} finnes ikke i Mediabanken.",
+        "loadFailed": "Kunne ikke åpne editoren",
+        "retry": "Prøv igjen",
+        "unsupported": {
+            "no_video": "Dette elementet har ingen video, så det kan ikke klippes.",
+            "frame_rate": "Denne videoen er {fps} fps. Foreløpig kan editoren bare klippe videoer på 25 og 50 fps."
+        },
+        "existing": {
+            "title": "Dette møtet har allerede en klipp | Dette møtet har allerede {n} klipp",
+            "description": "Fortsett en klipp, eller start en ny, tom klipp.",
+            "draft": "Utkast",
+            "savedToMediabanken": "Lagret i Mediabanken",
+            "inMediabanken": "I Mediabanken",
+            "updated": "endret {date}",
+            "continue": "Fortsett",
+            "startNew": "Start ny",
+            "continueFailed": "Kunne ikke fortsette denne klippen",
+            "startFailed": "Kunne ikke starte en ny klipp",
+            "cutsFailed": "Kunne ikke sjekke Mediabanken for klipp av dette møtet, så en klipp kan mangle i listen."
+        },
+        "untitled": "Klipp uten tittel",
+        "editor": {
+            "notFound": "Denne klippen finnes ikke. Den kan ha blitt slettet.",
+            "source": "Fra {title}",
+            "fps": "{fps} fps",
+            "clips": "Ingen klipp | 1 klipp | {n} klipp",
+            "savedAs": "Lagret i Mediabanken som {vxid}",
+            "notSaved": "Ikke lagret i Mediabanken ennå",
+            "chapters": "Kapitler",
+            "player": "Avspiller",
+            "introOutro": "Intro og outro",
+            "timeline": "Tidslinje",
+            "comingSoon": "Kommer i en senere versjon av editoren."
+        }
+    }
 }

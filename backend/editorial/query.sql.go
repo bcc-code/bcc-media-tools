@@ -60,6 +60,39 @@ func (q *Queries) CreateRoughCut(ctx context.Context, arg CreateRoughCutParams) 
 	return err
 }
 
+const createRoughCutFromSaved = `-- name: CreateRoughCutFromSaved :exec
+INSERT INTO rough_cuts (id, title, source_vxid, created_by, created_at, updated_at, saved_vxid, saved_by, saved_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+`
+
+type CreateRoughCutFromSavedParams struct {
+	ID         string
+	Title      string
+	SourceVxid string
+	CreatedBy  string
+	CreatedAt  int64
+	UpdatedAt  int64
+	SavedVxid  string
+	SavedBy    string
+	SavedAt    int64
+}
+
+// A draft continued from a cut already in Mediabanken: it saves back to it.
+func (q *Queries) CreateRoughCutFromSaved(ctx context.Context, arg CreateRoughCutFromSavedParams) error {
+	_, err := q.db.ExecContext(ctx, createRoughCutFromSaved,
+		arg.ID,
+		arg.Title,
+		arg.SourceVxid,
+		arg.CreatedBy,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+		arg.SavedVxid,
+		arg.SavedBy,
+		arg.SavedAt,
+	)
+	return err
+}
+
 const createSession = `-- name: CreateSession :exec
 INSERT INTO sessions (id, vxid, title, status, created_by, created_at, updated_at, kind, playout_event_id, clock_start_ms)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -164,6 +197,35 @@ WHERE id = ?
 
 func (q *Queries) GetRoughCut(ctx context.Context, id string) (RoughCut, error) {
 	row := q.db.QueryRowContext(ctx, getRoughCut, id)
+	var i RoughCut
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.SourceVxid,
+		&i.IntroVxid,
+		&i.OutroVxid,
+		&i.Version,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.SavedVxid,
+		&i.SavedBy,
+		&i.SavedAt,
+		&i.PendingVxid,
+	)
+	return i, err
+}
+
+const getRoughCutBySavedVxid = `-- name: GetRoughCutBySavedVxid :one
+SELECT id, title, source_vxid, intro_vxid, outro_vxid, version, created_by, created_at, updated_at, saved_vxid, saved_by, saved_at, pending_vxid FROM rough_cuts
+WHERE saved_vxid = ?
+ORDER BY updated_at DESC
+LIMIT 1
+`
+
+// The draft that saves to this Mediabanken cut (the most recent if several).
+func (q *Queries) GetRoughCutBySavedVxid(ctx context.Context, savedVxid string) (RoughCut, error) {
+	row := q.db.QueryRowContext(ctx, getRoughCutBySavedVxid, savedVxid)
 	var i RoughCut
 	err := row.Scan(
 		&i.ID,

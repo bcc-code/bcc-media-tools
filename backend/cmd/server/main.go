@@ -171,6 +171,11 @@ func main() {
 			os.Getenv("VIDISPINE_PASSWORD"),
 		),
 		newCantemoUsers(os.Getenv("CANTEMO_URL"), os.Getenv("CANTEMO_TOKEN")),
+		newMediabankenReader(
+			os.Getenv("VIDISPINE_BASE_URL"),
+			os.Getenv("VIDISPINE_USERNAME"),
+			os.Getenv("VIDISPINE_PASSWORD"),
+		),
 	)
 
 	api := &ApiServer{

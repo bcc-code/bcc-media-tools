@@ -94,9 +94,21 @@ VALUES (?, ?, ?, ?, ?, ?);
 INSERT INTO rough_cuts (id, title, source_vxid, created_by, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?);
 
+-- name: CreateRoughCutFromSaved :exec
+-- A draft continued from a cut already in Mediabanken: it saves back to it.
+INSERT INTO rough_cuts (id, title, source_vxid, created_by, created_at, updated_at, saved_vxid, saved_by, saved_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
 -- name: GetRoughCut :one
 SELECT * FROM rough_cuts
 WHERE id = ?;
+
+-- name: GetRoughCutBySavedVxid :one
+-- The draft that saves to this Mediabanken cut (the most recent if several).
+SELECT * FROM rough_cuts
+WHERE saved_vxid = ?
+ORDER BY updated_at DESC
+LIMIT 1;
 
 -- name: ListRoughCuts :many
 SELECT * FROM rough_cuts

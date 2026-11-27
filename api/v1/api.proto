@@ -874,6 +874,60 @@ message SaveRoughCutToMediabankenResponse {
   RoughCut rough_cut = 2;
 }
 
+message GetRoughCutAssetRequest {
+  string VXID = 1;
+}
+
+// What the editor needs to know about a Mediabanken item.
+message RoughCutAsset {
+  string VXID = 1;
+  string title = 2;
+  // whole frames per second of the original; 0 when unknown
+  int32 frame_rate = 3;
+  // length in frames at frame_rate
+  int64 duration_frames = 4;
+  // start timecode in frames at frame_rate (e.g. 10:00:00:00 at 25 fps =
+  // 900000); 0 when the item has none
+  int64 start_frames = 5;
+  // the item is itself a cut (a sequence), not a video
+  bool is_sequence = 6;
+  // why the editor can't cut this item: "no_video", or "frame_rate" (only 25
+  // and 50 fps in v1); empty when it can. Not set for a sequence.
+  string unsupported = 7;
+}
+
+message ListMediabankenCutsRequest {
+  // the item the cuts use, usually the meeting
+  string source_vxid = 1;
+}
+
+// A cut in Mediabanken: a sequence item, saved by this editor or the old one.
+message MediabankenCut {
+  string VXID = 1;
+  string title = 2;
+  // the Mediabanken username of who made it
+  string created_by = 3;
+  google.protobuf.Timestamp created_at = 4;
+  // the tools draft that saves to this cut; empty when there is none (made
+  // in the old editor and not continued here yet)
+  string rough_cut_id = 5;
+}
+
+message ListMediabankenCutsResponse {
+  // newest first
+  repeated MediabankenCut cuts = 1;
+}
+
+// Continues a cut that is in Mediabanken: returns the draft that saves to
+// it, or creates one from its sequence. Save then updates that cut.
+message ContinueMediabankenCutRequest {
+  // the cut (sequence item)
+  string VXID = 1;
+  // the meeting the cut is of; empty to take the item with the most time in
+  // the cut
+  string source_vxid = 2;
+}
+
 service APIService {
 	// Permissions
 	rpc GetPermissions (Void) returns (Permissions) {}
@@ -965,4 +1019,7 @@ service APIService {
   rpc ListRoughCuts(ListRoughCutsRequest) returns (ListRoughCutsResponse) {}
   rpc SaveRoughCut(SaveRoughCutRequest) returns (RoughCut) {}
   rpc SaveRoughCutToMediabanken(SaveRoughCutToMediabankenRequest) returns (SaveRoughCutToMediabankenResponse) {}
+  rpc GetRoughCutAsset(GetRoughCutAssetRequest) returns (RoughCutAsset) {}
+  rpc ListMediabankenCuts(ListMediabankenCutsRequest) returns (ListMediabankenCutsResponse) {}
+  rpc ContinueMediabankenCut(ContinueMediabankenCutRequest) returns (RoughCut) {}
 }

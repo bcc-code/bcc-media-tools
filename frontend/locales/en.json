@@ -470,6 +470,10 @@
             "label": "Edit transcription",
             "description": "Opens the transcription editor in a new tab, where the automatic transcription can be corrected."
         },
+        "roughCut": {
+            "label": "Rough cut",
+            "description": "Opens the rough cut editor in a new tab, to cut this meeting. If the meeting already has a cut, you can continue it or start a new one."
+        },
         "preview": {
             "label": "Generate preview",
             "description": "Builds the preview files again from the original: a low-res watermarked video (or a low-res audio file), plus one audio preview per language. Runs in the background."
@@ -487,5 +491,44 @@
             "description": "Goes through the audio files already related to this asset, reads the language code at the end of each filename, and records each one as that language's audio. Does not create new relations. Runs in the background."
         }
     },
-    "toolsMenu": "Tools"
+    "toolsMenu": "Tools",
+    "roughCut": {
+        "title": "Rough cut",
+        "opening": "Opening the editor…",
+        "missingId": "No video was given. Open the rough cut editor from a video in Mediabanken or Vault.",
+        "notFound": "{vxid} is not in Mediabanken.",
+        "loadFailed": "Could not open the editor",
+        "retry": "Try again",
+        "unsupported": {
+            "no_video": "This item has no video, so it can't be cut.",
+            "frame_rate": "This video is {fps} fps. For now the editor can only cut 25 and 50 fps videos."
+        },
+        "existing": {
+            "title": "This meeting already has a cut | This meeting already has {n} cuts",
+            "description": "Continue a cut, or start a new, empty one.",
+            "draft": "Draft",
+            "savedToMediabanken": "Saved to Mediabanken",
+            "inMediabanken": "In Mediabanken",
+            "updated": "updated {date}",
+            "continue": "Continue",
+            "startNew": "Start new",
+            "continueFailed": "Could not continue this cut",
+            "startFailed": "Could not start a new cut",
+            "cutsFailed": "Could not check Mediabanken for cuts of this meeting, so a cut may be missing from this list."
+        },
+        "untitled": "Untitled cut",
+        "editor": {
+            "notFound": "This cut doesn't exist. It may have been deleted.",
+            "source": "From {title}",
+            "fps": "{fps} fps",
+            "clips": "No clips | 1 clip | {n} clips",
+            "savedAs": "Saved to Mediabanken as {vxid}",
+            "notSaved": "Not saved to Mediabanken yet",
+            "chapters": "Chapters",
+            "player": "Player",
+            "introOutro": "Intro and outro",
+            "timeline": "Timeline",
+            "comingSoon": "Coming in a later version of the editor."
+        }
+    }
 }

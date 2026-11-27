@@ -66,6 +66,7 @@ func TestRoughCutAgainstVidispine(t *testing.T) {
 	api.shapes = vs
 	api.writer = newSequenceWriter(url, user, pass)
 	api.users = users
+	api.items = newMediabankenReader(url, user, pass)
 	if email := os.Getenv("RCE_TEST_EMAIL"); email != "" {
 		t.Setenv("DEBUG_AUTH_EMAIL", email)
 	}
@@ -151,6 +152,19 @@ func TestRoughCutAgainstVidispine(t *testing.T) {
 		assert.True(t, relatedTo(t, vs, src, saved.VXID), "%s linked to %s", src, saved.VXID)
 	}
 
+	// Opening the meeting finds the cut and the draft that saves to it.
+	listed, err := api.ListMediabankenCuts(ctx, connect.NewRequest(&apiv1.ListMediabankenCutsRequest{SourceVxid: meeting}))
+	require.NoError(t, err)
+	var found *apiv1.MediabankenCut
+	for _, c := range listed.Msg.Cuts {
+		if c.VXID == saved.VXID {
+			found = c
+		}
+	}
+	require.NotNil(t, found, "%s listed for %s", saved.VXID, meeting)
+	assert.Equal(t, cut.Id, found.RoughCutId)
+	assert.Equal(t, "RCE TEST - safe to delete", found.Title)
+
 	// Save again: same item, replaced sequence.
 	cut = saved.RoughCut
 	cut = saveTestRoughCut(t, api, cut, &apiv1.RoughCutSegment{VXID: meeting, InSamples: 100, OutSamples: 200, Timebase: 25})
@@ -184,4 +198,59 @@ func relatedTo(t *testing.T, vs *vsapi.Client, src, cut string) bool {
 		}
 	}
 	return false
+}
+
+// Opens the old editor's cut (read-only: the draft is only in the test
+// database). Defaults to the sandbox's VX-519568, a cut of VX-516952.
+//
+//	VIDISPINE_TEST_URL=http://c6.lan.bcc.media:8080/API \
+//	go test -tags integration ./cmd/server/ -run TestRoughCutOpenAgainstVidispine -v
+func TestRoughCutOpenAgainstVidispine(t *testing.T) {
+	url := os.Getenv("VIDISPINE_TEST_URL")
+	if url == "" {
+		t.Skip("set VIDISPINE_TEST_URL")
+	}
+	_ = godotenv.Load("../../.env")
+	user, pass := os.Getenv("VIDISPINE_USERNAME"), os.Getenv("VIDISPINE_PASSWORD")
+	source := envOr("RCE_TEST_OLD_SOURCE", "VX-516952")
+	oldCut := envOr("RCE_TEST_OLD_CUT", "VX-519568")
+	ctx := context.Background()
+
+	api := newTestRoughCutAPI(t, newFakeWriter(), nil)
+	api.shapes = vsapi.NewClient(vidispineConfig{baseURL: url, username: user, password: pass})
+	api.items = newMediabankenReader(url, user, pass)
+
+	asset, err := api.GetRoughCutAsset(ctx, connect.NewRequest(&apiv1.GetRoughCutAssetRequest{VXID: source}))
+	require.NoError(t, err)
+	t.Logf("asset %+v", asset.Msg)
+	assert.NotEmpty(t, asset.Msg.Title)
+	assert.Positive(t, asset.Msg.FrameRate)
+	assert.Positive(t, asset.Msg.DurationFrames)
+	assert.False(t, asset.Msg.IsSequence)
+
+	seqAsset, err := api.GetRoughCutAsset(ctx, connect.NewRequest(&apiv1.GetRoughCutAssetRequest{VXID: oldCut}))
+	require.NoError(t, err)
+	assert.True(t, seqAsset.Msg.IsSequence)
+
+	listed, err := api.ListMediabankenCuts(ctx, connect.NewRequest(&apiv1.ListMediabankenCutsRequest{SourceVxid: source}))
+	require.NoError(t, err)
+	var found bool
+	for _, c := range listed.Msg.Cuts {
+		t.Logf("cut %s %q by %s at %v", c.VXID, c.Title, c.CreatedBy, c.CreatedAt.AsTime())
+		if c.VXID == oldCut {
+			found = true
+			assert.NotEmpty(t, c.CreatedBy)
+			assert.NotNil(t, c.CreatedAt)
+		}
+	}
+	assert.True(t, found, "%s listed for %s", oldCut, source)
+
+	cont, err := api.ContinueMediabankenCut(ctx, connect.NewRequest(&apiv1.ContinueMediabankenCutRequest{VXID: oldCut, SourceVxid: source}))
+	require.NoError(t, err)
+	t.Logf("draft %q with %d clips", cont.Msg.Title, len(cont.Msg.Segments))
+	assert.Equal(t, oldCut, cont.Msg.SavedVxid)
+	assert.NotEmpty(t, cont.Msg.Segments)
+	for _, s := range cont.Msg.Segments {
+		assert.Equal(t, asset.Msg.FrameRate, s.Timebase)
+	}
 }

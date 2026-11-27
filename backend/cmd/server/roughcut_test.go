@@ -29,6 +29,10 @@ func (f fakeShapes) GetShapes(vxID string) (*vsapi.ShapeResult, error) {
 	if !ok {
 		return nil, fmt.Errorf("no item %s", vxID)
 	}
+	if info.FPS == 0 {
+		// An item without video, e.g. an audio file.
+		return &vsapi.ShapeResult{Shape: []vsapi.Shape{{Tag: []string{"original"}}}}, nil
+	}
 	shape := vsapi.Shape{
 		Tag: []string{"original"},
 		VideoComponent: []vsapi.VideoComponent{{
@@ -120,8 +124,9 @@ func newTestRoughCutAPI(t *testing.T, writer *fakeWriter, users cantemoUsers) *R
 		"VX-INTRO": {FPS: 50, Duration: 500, Channels: 8},
 		"VX-OUTRO": {FPS: 50, Duration: 250, Channels: 8},
 		"VX-NTSC":  {FPS: 30, Duration: 900, Channels: 2},
+		"VX-AUDIO": {FPS: 0, Channels: 2},
 	}
-	return NewRoughCutAPI(db, shapes, writer, users)
+	return NewRoughCutAPI(db, shapes, writer, users, newFakeItems())
 }
 
 func createTestRoughCut(t *testing.T, api *RoughCutAPI) *apiv1.RoughCut {
