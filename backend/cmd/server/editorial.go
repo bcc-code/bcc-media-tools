@@ -19,8 +19,8 @@ import (
 	"connectrpc.com/connect"
 	"github.com/bcc-code/bcc-media-flows/services/cantemo"
 	"github.com/bcc-code/bcc-media-flows/services/vidispine"
-	"github.com/bcc-code/bcc-media-flows/services/vidispine/vscommon"
 	"github.com/google/uuid"
+	"github.com/samber/lo"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -777,37 +777,22 @@ func (e EditorialAPI) GetRecordingWindow(ctx context.Context, req *connect.Reque
 	return connect.NewResponse(resp), nil
 }
 
-// importFromVidispine mirrors the export tool's chapter extraction
-// (export.go getSubclips): fetch the asset's clips, then their chapter metadata,
-// mapping each chapter to an editorial marker (title → name, subclip-type →
-// type, timecodes → start/end ms).
+// importFromVidispine maps the asset's chapters, as the export tool reads
+// them, to editorial markers.
 func (e EditorialAPI) importFromVidispine(vxID string) ([]*apiv1.EditorialMarker, error) {
-	exportData, err := vidispine.GetDataForExport(e.vidispine, vxID, nil, nil, "", false)
+	chapters, err := vidispineChapters(e.vidispine, vxID)
 	if err != nil {
 		return nil, err
 	}
-	rawChapters, err := vidispine.GetChapterMetaForClips(e.vidispine, exportData.Clips)
-	if err != nil {
-		return nil, err
-	}
-
-	var out []*apiv1.EditorialMarker
-	for _, c := range rawChapters {
-		titleFields := c.Meta.Terse["title"]
-		if len(titleFields) == 0 {
-			continue
-		}
-		startSec, _ := vscommon.TCToSeconds(titleFields[0].Start)
-		endSec, _ := vscommon.TCToSeconds(titleFields[0].End)
-		out = append(out, &apiv1.EditorialMarker{
-			Name:    c.Meta.Get(vscommon.FieldTitle, ""),
-			Type:    c.Meta.Get(vscommon.FieldSubclipType, ""),
-			StartMs: int64(startSec * 1000),
-			EndMs:   int64(endSec * 1000),
+	return lo.Map(chapters, func(c vsChapter, _ int) *apiv1.EditorialMarker {
+		return &apiv1.EditorialMarker{
+			Name:    c.Title,
+			Type:    c.Type,
+			StartMs: int64(c.Start * 1000),
+			EndMs:   int64(c.End * 1000),
 			Source:  editorial.SourceImport,
-		})
-	}
-	return out, nil
+		}
+	}), nil
 }
 
 // importFromPlayout maps content actions inside the recording's wall-clock
@@ -828,27 +813,24 @@ func (e EditorialAPI) importFromPlayout(ctx context.Context, eventID string, win
 	}
 
 	candidates := playoutCandidates(manifest.Entries, window)
-	out := make([]*apiv1.EditorialMarker, 0, len(candidates))
+	rows := make([]editorial.MarkerRow, len(candidates))
 	for i, c := range candidates {
-		marker := &apiv1.EditorialMarker{
-			Name:            c.Name,
-			ContributorList: contributorsToProto(c.Contributors),
-			BibleVerses:     c.BibleVerses,
-			Type:            editorialTypeFromPlayout(c.PlayoutType),
-			StartMs:         c.At.Sub(window.Start).Milliseconds(),
-			Source:          editorial.SourceImport,
-		}
-		// The next content action marks the end of the previous segment.
-		// Nothing follows the final segment to bound it, but the recording
-		// itself ends, so the window's end is its end.
+		rows[i] = editorial.MarkerRow{Marker: editorial.Marker{
+			Name:    c.Name,
+			Type:    editorialTypeFromPlayout(c.PlayoutType),
+			StartMs: c.At.Sub(window.Start).Milliseconds(),
+			// The next content action marks the end of the previous segment.
+			// Nothing follows the final segment to bound it, but the recording
+			// itself ends, so the window's end is its end.
+			EndMs:  window.End.Sub(window.Start).Milliseconds(),
+			Source: editorial.SourceImport,
+		}, Contributors: c.Contributors}
 		if i+1 < len(candidates) {
-			marker.EndMs = candidates[i+1].At.Sub(window.Start).Milliseconds()
-		} else {
-			marker.EndMs = window.End.Sub(window.Start).Milliseconds()
+			rows[i].EndMs = candidates[i+1].At.Sub(window.Start).Milliseconds()
 		}
-		out = append(out, marker)
 	}
-	return out, nil
+	attachScriptures(rows, playoutScriptures(manifest.Entries, window), window.Start)
+	return lo.Map(rows, func(m editorial.MarkerRow, _ int) *apiv1.EditorialMarker { return editorialMarkerToProto(m) }), nil
 }
 
 // playoutCandidate is one content action from a Playout manifest, mapped to
@@ -860,7 +842,6 @@ type playoutCandidate struct {
 	At           time.Time
 	Name         string
 	Contributors []editorial.Contributor
-	BibleVerses  string
 }
 
 // playoutSpeaker reads who a SPEAKER entry shows. The name falls back to the
@@ -896,48 +877,23 @@ func playoutKey(entry playout.ManifestEntry) string {
 // the speaker segment it falls in.
 func playoutCandidates(entries []playout.ManifestEntry, window recordingWindow) []playoutCandidate {
 	out := make([]playoutCandidate, 0, len(entries))
-	currentSpeaker := -1
-	var currentSpeakerVerses map[string]struct{}
 	for _, entry := range entries {
 		// Entries from the event's other meetings are not part of this
 		// recording; mapping them would place markers past its end.
-		if !window.Contains(entry.Timestamp) {
+		// Scripture belongs to a speech, not a row of its own: see
+		// playoutScriptures and attachScriptures.
+		if !window.Contains(entry.Timestamp) || entry.Type == playout.ContentTypeScripture {
 			continue
 		}
-		if entry.Type == playout.ContentTypeScripture {
-			// Scripture actions belong to the current speaker segment rather
-			// than forming standalone editorial rows. A scripture before the
-			// first speaker has no segment to attach to and is ignored.
-			if currentSpeaker >= 0 && entry.Label != "" {
-				if _, exists := currentSpeakerVerses[entry.Label]; exists {
-					continue
-				}
-				speaker := &out[currentSpeaker]
-				if speaker.BibleVerses != "" {
-					speaker.BibleVerses += ", "
-				}
-				speaker.BibleVerses += entry.Label
-				currentSpeakerVerses[entry.Label] = struct{}{}
-			}
-			continue
-		}
-
 		c := playoutCandidate{Key: playoutKey(entry), PlayoutType: entry.Type, At: entry.Timestamp}
-		switch entry.Type {
-		case playout.ContentTypeSpeaker:
+		if entry.Type == playout.ContentTypeSpeaker {
 			if speaker := playoutSpeaker(entry); speaker.Name != "" {
 				c.Contributors = []editorial.Contributor{speaker}
 			}
-			currentSpeaker = len(out)
-			currentSpeakerVerses = map[string]struct{}{}
-		default:
+		} else {
 			// Non-speaker content, such as a song, uses the Playout label as
 			// its editorial title. Speaker names live in Contributors instead.
 			c.Name = entry.Label
-			// A song or other content segment ends the active speaker segment;
-			// subsequent scripture must not be attributed to that speaker.
-			currentSpeaker = -1
-			currentSpeakerVerses = nil
 		}
 		out = append(out, c)
 	}

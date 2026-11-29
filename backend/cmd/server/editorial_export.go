@@ -80,10 +80,6 @@ func (e EditorialAPI) ExportEditorialSession(ctx context.Context, req *connect.R
 // member uid.
 func editorialWorkbook(sess editorial.Session, markers []editorial.MarkerRow, u26 map[string]bool, l exportLabels) ([]byte, error) {
 	live := sess.Kind == editorial.KindLive
-	loc, err := time.LoadLocation(recordingTZ)
-	if err != nil {
-		return nil, fmt.Errorf("load %s: %w", recordingTZ, err)
-	}
 
 	var header []any
 	if live {
@@ -116,7 +112,7 @@ func editorialWorkbook(sess editorial.Session, markers []editorial.MarkerRow, u2
 		var row []any
 		var durationMs int64
 		if live {
-			at := time.UnixMilli(sess.ClockStartMs + m.StartMs).In(loc)
+			at := time.UnixMilli(sess.ClockStartMs + m.StartMs).In(oslo)
 			row = []any{osloWallClock(at)}
 			if i+1 < len(markers) {
 				durationMs = markers[i+1].StartMs - m.StartMs

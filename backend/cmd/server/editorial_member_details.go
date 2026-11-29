@@ -5,23 +5,13 @@ import (
 	"bcc-media-tools/editorial"
 	"bcc-media-tools/members"
 	"context"
-	"sync"
 	"time"
 
 	"github.com/bcc-code/mediabank-bridge/log"
 )
 
-// meetingsTZ is the meetings' time zone, where birthdays start.
-var meetingsTZ = sync.OnceValue(func() *time.Location {
-	loc, err := time.LoadLocation(recordingTZ)
-	if err != nil {
-		return time.UTC
-	}
-	return loc
-})
-
 func today() time.Time {
-	return time.Now().In(meetingsTZ())
+	return time.Now().In(oslo)
 }
 
 // recordingDate is the day sess's recording started, in the meetings' time
@@ -29,7 +19,7 @@ func today() time.Time {
 // clock start, a hand-entered window, the asset's ingest date in Vidispine,
 // and the day the session was made.
 func (e EditorialAPI) recordingDate(sess editorial.Session) time.Time {
-	at := func(ms int64) time.Time { return time.UnixMilli(ms).In(meetingsTZ()) }
+	at := func(ms int64) time.Time { return time.UnixMilli(ms).In(oslo) }
 	if sess.ClockStartMs != 0 {
 		return at(sess.ClockStartMs)
 	}
@@ -56,12 +46,12 @@ func (e EditorialAPI) assetDate(vxID string) (time.Time, bool) {
 		log.L.Debug().Err(err).Str("vxid", vxID).Msg("recording date lookup failed")
 		return time.Time{}, false
 	}
-	y, m, day, err := recordingDateFromMetadata(meta, meetingsTZ())
+	y, m, day, err := recordingDateFromMetadata(meta, oslo)
 	if err != nil {
 		log.L.Debug().Err(err).Str("vxid", vxID).Msg("no recording date")
 		return time.Time{}, false
 	}
-	d := time.Date(y, m, day, 0, 0, 0, 0, meetingsTZ())
+	d := time.Date(y, m, day, 0, 0, 0, 0, oslo)
 	e.assetDates.Store(vxID, d)
 	return d, true
 }
