@@ -343,23 +343,15 @@ const scrubMs = computed<number>({
 async function load() {
     loading.value = true;
     notFound.value = false;
-    hydrated = false;
     try {
         const s = await api.getEditorialSession({ id: sessionId.value });
-        session.value = s;
         approvals.value = {};
-        takeApprovals(s);
-        title.value = s.title;
-        rows.value = s.markers.map(toRow);
-        serverBase = s;
-        previewUrl.value = previewSrc(s.previewUrl);
+        await applyServerSession(s);
         if (s.kind === "live") lastSyncedAt.value = Date.now();
     } catch {
         notFound.value = true;
     } finally {
         loading.value = false;
-        await nextTick();
-        hydrated = true;
     }
 }
 onMounted(load);
@@ -597,14 +589,14 @@ function titlePlaceholder(row: Row): string {
     return row.contributors || (row.type ? typeLabel(row.type) : "");
 }
 
-// ── Row title/name (editable in both views, edit rights required) ──
-const nameBeforeEdit = ref("");
-
-// A recording's edit view persists on the batch Save; otherwise it's written
-// immediately.
+// ── Row title/name and comment ────────────────────────────
+// A recording's edit view persists on the batch Save; otherwise each is
+// written when it changes. What the server has (serverMarker) tells whether
+// it did, and is what a failed write goes back to; a write that succeeds is
+// what the server has from then on.
 async function persistName(row: Row) {
-    if (batchEdit.value) return;
-    if (!row.id || row.name === nameBeforeEdit.value) return;
+    const saved = serverMarker(row.id);
+    if (batchEdit.value || !saved || row.name === saved.name) return;
     try {
         await tracked(() =>
             api.setEditorialName({
@@ -613,16 +605,31 @@ async function persistName(row: Row) {
                 name: row.name,
             }),
         );
+        saved.name = row.name;
     } catch {
-        row.name = nameBeforeEdit.value;
+        row.name = saved.name;
         toaster.create({ title: t("editorial.saveFailed"), type: "error" });
     }
 }
 
-// ── Comment (editable in both views) ──────────────────────
-const commentBeforeEdit = ref("");
+async function persistComment(row: Row) {
+    const saved = serverMarker(row.id);
+    if (batchEdit.value || !saved || row.comment === saved.comment) return;
+    try {
+        await tracked(() =>
+            api.setEditorialComment({
+                sessionId: sessionId.value,
+                markerId: row.id,
+                comment: row.comment,
+            }),
+        );
+        saved.comment = row.comment;
+    } catch {
+        row.comment = saved.comment;
+        toaster.create({ title: t("editorial.saveFailed"), type: "error" });
+    }
+}
 
-// Edit mode persists on the batch Save; simple mode writes immediately.
 // ── Phone layout ──────────────────────────────────────────
 const mobileMarkers = computed<MobileMarker[]>(() => {
     const items = rows.value.map((r, i) => ({
@@ -648,23 +655,11 @@ function rowByKey(key: string): Row | undefined {
     return rows.value.find((r) => r.key === key);
 }
 
-async function onMobileComment(key: string, comment: string) {
+function onMobileComment(key: string, comment: string) {
     const row = rowByKey(key);
-    if (!row?.id) return;
-    const before = row.comment;
+    if (!row) return;
     row.comment = comment;
-    try {
-        await tracked(() =>
-            api.setEditorialComment({
-                sessionId: sessionId.value,
-                markerId: row.id,
-                comment,
-            }),
-        );
-    } catch {
-        row.comment = before;
-        toaster.create({ title: t("editorial.saveFailed"), type: "error" });
-    }
+    void persistComment(row);
 }
 
 // ── Details (contributors, type, Bible verses; editor and up) ──
@@ -741,7 +736,6 @@ async function persistDetails(row: Row, before: Details) {
 function onMobileTitle(key: string, name: string) {
     const row = rowByKey(key);
     if (!row) return;
-    nameBeforeEdit.value = row.name;
     row.name = name;
     void persistName(row);
 }
@@ -785,48 +779,17 @@ function onMobilePublish(key: string, target: "bmm" | "bcc", value: boolean) {
     if (row) void onPublishToggle(row, target, value);
 }
 
-async function persistComment(row: Row) {
-    if (batchEdit.value) return;
-    if (!row.id || row.comment === commentBeforeEdit.value) return;
-    try {
-        await tracked(() =>
-            api.setEditorialComment({
-                sessionId: sessionId.value,
-                markerId: row.id,
-                comment: row.comment,
-            }),
-        );
-    } catch {
-        row.comment = commentBeforeEdit.value;
-        toaster.create({ title: t("editorial.saveFailed"), type: "error" });
-    }
-}
-
 // ── Live edit view: each change saved as it is made ───────
 // The marker as the server last sent it, to see what this tab changed.
 function serverMarker(id: string): EditorialMarker | undefined {
-    return serverBase?.markers.find((m) => m.id === id);
+    return id ? serverBase?.markers.find((m) => m.id === id) : undefined;
 }
 
 // Contributors, type or Bible verses changed in the live edit view.
 function persistLiveDetails(row: Row) {
     if (!isLive.value) return;
-    const m = row.id ? serverMarker(row.id) : undefined;
-    if (!m) return;
-    void persistDetails(row, {
-        name: m.name,
-        contributors: m.contributorList.map((c) => c.name).join(", "),
-        contributorList: m.contributorList.map((c) => ({
-            name: c.name,
-            memberUid: c.memberUid,
-            u26: c.u26,
-            age: c.age,
-            church: c.church,
-        })),
-        type: m.type,
-        bibleVerses: m.bibleVerses,
-        playoutSynced: m.playoutSynced,
-    });
+    const m = serverMarker(row.id);
+    if (m) void persistDetails(row, snapshot(toRow(m)));
 }
 
 const TIME_PATTERN = /^\s*\d{1,2}(:\d{1,2}){0,2}(\.\d{1,3})?\s*$/;
@@ -855,15 +818,16 @@ async function persistStart(row: Row) {
     }
 }
 
-const titleBeforeEdit = ref("");
 async function persistTitle() {
-    if (!isLive.value || title.value === titleBeforeEdit.value) return;
+    const saved = serverBase;
+    if (!isLive.value || !saved || title.value === saved.title) return;
     try {
         await tracked(() =>
             api.setEditorialTitle({ id: sessionId.value, title: title.value }),
         );
+        saved.title = title.value;
     } catch {
-        title.value = titleBeforeEdit.value;
+        title.value = saved.title;
         toaster.create({ title: t("editorial.saveFailed"), type: "error" });
     }
 }
@@ -2149,7 +2113,6 @@ onBeforeRouteLeave(() => {
                         v-model="title"
                         data-session-title
                         :placeholder="session?.VXID"
-                        @focusin="titleBeforeEdit = title"
                         @change="persistTitle"
                     />
                     <div v-else class="flex min-w-0 items-center gap-3">
@@ -2776,10 +2739,6 @@ onBeforeRouteLeave(() => {
                                                     :placeholder="
                                                         t('editorial.col.title')
                                                     "
-                                                    @focusin="
-                                                        nameBeforeEdit =
-                                                            row.name
-                                                    "
                                                     @change="persistName(row)"
                                                 />
                                                 <EditorialContributorInput
@@ -2827,9 +2786,6 @@ onBeforeRouteLeave(() => {
                                                     t('editorial.col.title')
                                                 "
                                                 class="title-field"
-                                                @focusin="
-                                                    nameBeforeEdit = row.name
-                                                "
                                                 @change="persistName(row)"
                                             >
                                                 <!-- with a title, the names and U26 go on the line below -->
@@ -2978,10 +2934,7 @@ onBeforeRouteLeave(() => {
                                         </td>
                                         <td
                                             class="px-2 py-2"
-                                            @focusin="
-                                                commentBeforeEdit = row.comment;
-                                                onCommentFocus(row);
-                                            "
+                                            @focusin="onCommentFocus(row)"
                                             @focusout="onCommentBlur"
                                             @change="persistComment(row)"
                                         >
