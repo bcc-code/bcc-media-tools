@@ -45,7 +45,7 @@ func (e EditorialAPI) recordingDate(sess editorial.Session) time.Time {
 // assetDate is the day a Vidispine item was recorded, remembered as it never
 // changes.
 func (e EditorialAPI) assetDate(vxID string) (time.Time, bool) {
-	if vxID == "" || e.vidispine == nil || e.assetDates == nil {
+	if vxID == "" || e.vidispine == nil {
 		return time.Time{}, false
 	}
 	if d, ok := e.assetDates.Load(vxID); ok {
@@ -73,12 +73,6 @@ func (e EditorialAPI) lookUpMembers(ctx context.Context, uids []string) map[stri
 		log.L.Debug().Err(err).Msg("member lookup failed")
 	}
 	return people
-}
-
-// canSeeMembers: details from Members need what SearchMembers needs.
-func canSeeMembers(email string) bool {
-	p := PermissionsForEmail(email)
-	return p.EditorialRole() >= apiv1.EditorialEditor && p.CanLookUpMembers()
 }
 
 // u26Contributors tells which of the markers' linked contributors were U26 on

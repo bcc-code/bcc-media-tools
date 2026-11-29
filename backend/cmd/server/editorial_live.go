@@ -5,7 +5,6 @@ import (
 	"bcc-media-tools/editorial"
 	"bcc-media-tools/playout"
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -24,9 +23,6 @@ import (
 // liveSession loads a session and checks it is still live.
 func (e EditorialAPI) liveSession(ctx context.Context, qtx *editorial.Queries, id string) (editorial.Session, error) {
 	sess, err := qtx.GetSession(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return sess, errEditorialNotFound
-	}
 	if err != nil {
 		return sess, fmt.Errorf("editorial: get session: %w", err)
 	}
@@ -54,49 +50,47 @@ func (e EditorialAPI) AddEditorialMarker(ctx context.Context, req *connect.Reque
 	if req.Msg.GetSessionId() == "" || req.Msg.GetAt() == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing session_id or at"))
 	}
+	sessionID := req.Msg.GetSessionId()
 	now := time.Now().UnixMilli()
-
-	tx, err := e.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, editorialErr(fmt.Errorf("editorial: begin tx: %w", err))
-	}
-	defer func() { _ = tx.Rollback() }()
-	qtx := e.queries.WithTx(tx)
-
-	sess, err := e.liveSession(ctx, qtx, req.Msg.GetSessionId())
+	var added *apiv1.EditorialMarker
+	err := e.inTx(ctx, func(qtx *editorial.Queries) error {
+		sess, err := e.liveSession(ctx, qtx, sessionID)
+		if err != nil {
+			return err
+		}
+		rows, err := qtx.ListMarkerRows(ctx, sess.ID)
+		if err != nil {
+			return err
+		}
+		// The editor's clock, not the server's: that is the moment they saw.
+		id := uuid.NewString()
+		rows = append(rows, editorial.MarkerRow{Marker: editorial.Marker{
+			ID:        id,
+			SessionID: sess.ID,
+			Type:      req.Msg.GetType(),
+			StartMs:   req.Msg.GetAt().AsTime().UnixMilli() - sess.ClockStartMs,
+			Source:    editorial.SourceManual,
+		}})
+		normalizeLiveMarkers(rows)
+		if err := replaceMarkers(ctx, qtx, sess.ID, rows, now); err != nil {
+			return err
+		}
+		if err := qtx.TouchSession(ctx, editorial.TouchSessionParams{UpdatedAt: now, ID: sess.ID}); err != nil {
+			return fmt.Errorf("editorial: touch session: %w", err)
+		}
+		// As normalized, which may have set its end.
+		for _, m := range rows {
+			if m.ID == id {
+				added = editorialMarkerToProto(m)
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, liveErr(err)
 	}
-	rows, err := qtx.ListMarkerRows(ctx, sess.ID)
-	if err != nil {
-		return nil, editorialErr(err)
-	}
-	// The editor's clock, not the server's: that is the moment they saw.
-	marker := editorial.MarkerRow{Marker: editorial.Marker{
-		ID:        uuid.NewString(),
-		SessionID: sess.ID,
-		Type:      req.Msg.GetType(),
-		StartMs:   req.Msg.GetAt().AsTime().UnixMilli() - sess.ClockStartMs,
-		Source:    editorial.SourceManual,
-	}}
-	rows = append(rows, marker)
-	normalizeLiveMarkers(rows)
-	if err := replaceMarkers(ctx, qtx, sess.ID, rows, now); err != nil {
-		return nil, editorialErr(err)
-	}
-	if err := qtx.TouchSession(ctx, editorial.TouchSessionParams{UpdatedAt: now, ID: sess.ID}); err != nil {
-		return nil, editorialErr(fmt.Errorf("editorial: touch session: %w", err))
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, editorialErr(fmt.Errorf("editorial: commit: %w", err))
-	}
-	e.hub.changed(sess.ID)
-	for _, m := range rows {
-		if m.ID == marker.ID {
-			return connect.NewResponse(editorialMarkerToProto(m)), nil
-		}
-	}
-	return nil, editorialErr(errEditorialNotFound)
+	e.hub.changed(sessionID)
+	return connect.NewResponse(added), nil
 }
 
 // editMarkers changes a session's markers in one transaction and tells the
@@ -104,41 +98,34 @@ func (e EditorialAPI) AddEditorialMarker(ctx context.Context, req *connect.Reque
 // as they should be saved; a live session's are put back in time order.
 func (e EditorialAPI) editMarkers(ctx context.Context, sessionID string, edit func(sess editorial.Session, qtx *editorial.Queries, rows []editorial.MarkerRow) ([]editorial.MarkerRow, error)) error {
 	now := time.Now().UnixMilli()
-	tx, err := e.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("editorial: begin tx: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	qtx := e.queries.WithTx(tx)
-
-	sess, err := qtx.GetSession(ctx, sessionID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return errEditorialNotFound
-	}
-	if err != nil {
-		return fmt.Errorf("editorial: get session: %w", err)
-	}
-	rows, err := qtx.ListMarkerRows(ctx, sess.ID)
+	err := e.inTx(ctx, func(qtx *editorial.Queries) error {
+		sess, err := qtx.GetSession(ctx, sessionID)
+		if err != nil {
+			return fmt.Errorf("editorial: get session: %w", err)
+		}
+		rows, err := qtx.ListMarkerRows(ctx, sess.ID)
+		if err != nil {
+			return err
+		}
+		rows, err = edit(sess, qtx, rows)
+		if err != nil {
+			return err
+		}
+		if sess.Kind == editorial.KindLive {
+			normalizeLiveMarkers(rows)
+		}
+		if err := replaceMarkers(ctx, qtx, sess.ID, rows, now); err != nil {
+			return err
+		}
+		if err := qtx.TouchSession(ctx, editorial.TouchSessionParams{UpdatedAt: now, ID: sess.ID}); err != nil {
+			return fmt.Errorf("editorial: touch session: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	rows, err = edit(sess, qtx, rows)
-	if err != nil {
-		return err
-	}
-	if sess.Kind == editorial.KindLive {
-		normalizeLiveMarkers(rows)
-	}
-	if err := replaceMarkers(ctx, qtx, sess.ID, rows, now); err != nil {
-		return err
-	}
-	if err := qtx.TouchSession(ctx, editorial.TouchSessionParams{UpdatedAt: now, ID: sess.ID}); err != nil {
-		return fmt.Errorf("editorial: touch session: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("editorial: commit: %w", err)
-	}
-	e.hub.changed(sess.ID)
+	e.hub.changed(sessionID)
 	return nil
 }
 
@@ -250,37 +237,37 @@ func (e EditorialAPI) SyncEditorialSessionFromPlayout(ctx context.Context, req *
 	scriptures := playoutScriptures(manifest.Entries, window)
 
 	now := time.Now().UnixMilli()
-	tx, err := e.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, editorialErr(fmt.Errorf("editorial: begin tx: %w", err))
-	}
-	defer func() { _ = tx.Rollback() }()
-	qtx := e.queries.WithTx(tx)
-
-	rows, err := qtx.ListMarkerRows(ctx, sess.ID)
+	changed := false
+	err = e.inTx(ctx, func(qtx *editorial.Queries) error {
+		rows, err := qtx.ListMarkerRows(ctx, sess.ID)
+		if err != nil {
+			return err
+		}
+		dismissedKeys, err := qtx.ListDismissedPlayoutKeys(ctx, sess.ID)
+		if err != nil {
+			return fmt.Errorf("editorial: list dismissed: %w", err)
+		}
+		dismissed := make(map[string]bool, len(dismissedKeys))
+		for _, k := range dismissedKeys {
+			dismissed[k] = true
+		}
+		var merged []editorial.MarkerRow
+		merged, changed = mergeLive(rows, candidates, scriptures, dismissed, clockStart, uuid.NewString)
+		if !changed {
+			return nil
+		}
+		if err := replaceMarkers(ctx, qtx, sess.ID, merged, now); err != nil {
+			return err
+		}
+		if err := qtx.TouchSession(ctx, editorial.TouchSessionParams{UpdatedAt: now, ID: sess.ID}); err != nil {
+			return fmt.Errorf("editorial: touch session: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, editorialErr(err)
 	}
-	dismissedKeys, err := qtx.ListDismissedPlayoutKeys(ctx, sess.ID)
-	if err != nil {
-		return nil, editorialErr(fmt.Errorf("editorial: list dismissed: %w", err))
-	}
-	dismissed := make(map[string]bool, len(dismissedKeys))
-	for _, k := range dismissedKeys {
-		dismissed[k] = true
-	}
-
-	merged, changed := mergeLive(rows, candidates, scriptures, dismissed, clockStart, uuid.NewString)
 	if changed {
-		if err := replaceMarkers(ctx, qtx, sess.ID, merged, now); err != nil {
-			return nil, editorialErr(err)
-		}
-		if err := qtx.TouchSession(ctx, editorial.TouchSessionParams{UpdatedAt: now, ID: sess.ID}); err != nil {
-			return nil, editorialErr(fmt.Errorf("editorial: touch session: %w", err))
-		}
-		if err := tx.Commit(); err != nil {
-			return nil, editorialErr(fmt.Errorf("editorial: commit: %w", err))
-		}
 		e.hub.changed(sess.ID)
 	}
 
@@ -322,56 +309,49 @@ func (e EditorialAPI) AttachEditorialRecording(ctx context.Context, req *connect
 	}
 
 	now := time.Now().UnixMilli()
-	tx, err := e.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, editorialErr(fmt.Errorf("editorial: begin tx: %w", err))
-	}
-	defer func() { _ = tx.Rollback() }()
-	qtx := e.queries.WithTx(tx)
-
-	rows, err := qtx.ListMarkerRows(ctx, sess.ID)
-	if err != nil {
-		return nil, editorialErr(err)
-	}
-	shiftToRecording(rows, sess.ClockStartMs, window)
-	if err := replaceMarkers(ctx, qtx, sess.ID, rows, now); err != nil {
-		return nil, editorialErr(err)
-	}
-	n, err := qtx.AttachRecording(ctx, editorial.AttachRecordingParams{
-		Vxid:      vxID,
-		Kind:      editorial.KindRecording,
-		UpdatedAt: now,
-		ID:        sess.ID,
+	err = e.inTx(ctx, func(qtx *editorial.Queries) error {
+		rows, err := qtx.ListMarkerRows(ctx, sess.ID)
+		if err != nil {
+			return err
+		}
+		shiftToRecording(rows, sess.ClockStartMs, window)
+		if err := replaceMarkers(ctx, qtx, sess.ID, rows, now); err != nil {
+			return err
+		}
+		n, err := qtx.AttachRecording(ctx, editorial.AttachRecordingParams{
+			Vxid:      vxID,
+			Kind:      editorial.KindRecording,
+			UpdatedAt: now,
+			ID:        sess.ID,
+		})
+		if err != nil {
+			return fmt.Errorf("editorial: attach recording: %w", err)
+		}
+		if n == 0 {
+			return errEditorialNotFound
+		}
+		// Like the Playout import, only a hand-entered window is worth keeping.
+		if manual {
+			if _, err := qtx.SetPlayoutWindow(ctx, editorial.SetPlayoutWindowParams{
+				PlayoutEventID:   sess.PlayoutEventID,
+				RecordingStartMs: window.Start.UnixMilli(),
+				RecordingEndMs:   window.End.UnixMilli(),
+				UpdatedAt:        now,
+				ID:               sess.ID,
+			}); err != nil {
+				return fmt.Errorf("editorial: set playout window: %w", err)
+			}
+		}
+		return nil
 	})
 	if err != nil {
-		return nil, editorialErr(fmt.Errorf("editorial: attach recording: %w", err))
-	}
-	if n == 0 {
-		return nil, editorialErr(errEditorialNotFound)
-	}
-	// Like the Playout import, only a hand-entered window is worth keeping.
-	if manual {
-		if _, err := qtx.SetPlayoutWindow(ctx, editorial.SetPlayoutWindowParams{
-			PlayoutEventID:   sess.PlayoutEventID,
-			RecordingStartMs: window.Start.UnixMilli(),
-			RecordingEndMs:   window.End.UnixMilli(),
-			UpdatedAt:        now,
-			ID:               sess.ID,
-		}); err != nil {
-			return nil, editorialErr(fmt.Errorf("editorial: set playout window: %w", err))
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, editorialErr(fmt.Errorf("editorial: commit: %w", err))
+		return nil, editorialErr(err)
 	}
 
 	e.hub.changed(sess.ID)
 	out, err := e.loadSession(ctx, sess.ID, email)
 	if err != nil {
 		return nil, editorialErr(err)
-	}
-	if vxID != "" {
-		out.PreviewUrl = editorialPreviewPath(out.Id, out.VXID)
 	}
 	return connect.NewResponse(out), nil
 }

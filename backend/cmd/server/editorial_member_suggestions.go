@@ -40,9 +40,6 @@ func newMemberSuggestions() *memberSuggestions {
 }
 
 func (s *memberSuggestions) get(key string) ([]members.Person, bool) {
-	if s == nil {
-		return nil, false
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	found, ok := s.byName[key]
@@ -53,9 +50,6 @@ func (s *memberSuggestions) get(key string) ([]members.Person, bool) {
 }
 
 func (s *memberSuggestions) put(key string, people []members.Person) {
-	if s == nil {
-		return
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for k, v := range s.byName {
@@ -76,7 +70,7 @@ func nameKey(name string) string {
 // linked under that name before, else Members' people of a likely same name.
 // Nothing is linked: an editor picks.
 func (e EditorialAPI) SuggestMembers(ctx context.Context, req *connect.Request[apiv1.SuggestMembersRequest]) (*connect.Response[apiv1.SuggestMembersResponse], error) {
-	if _, err := requireMembers(req); err != nil {
+	if _, err := requirePerm(req, canSeeMembers); err != nil {
 		return nil, err
 	}
 
@@ -95,13 +89,6 @@ func (e EditorialAPI) SuggestMembers(ctx context.Context, req *connect.Request[a
 		seen[key] = true
 		names = append(names, n)
 		keys = append(keys, key)
-	}
-
-	date := today()
-	if id := req.Msg.GetSessionId(); id != "" {
-		if sess, err := e.queries.GetSession(ctx, id); err == nil {
-			date = e.recordingDate(sess)
-		}
 	}
 
 	linked, err := e.queries.ListLinkedContributors(ctx)
@@ -155,7 +142,7 @@ func (e EditorialAPI) SuggestMembers(ctx context.Context, req *connect.Request[a
 		all = append(all, list...)
 		res.Suggestions = append(res.Suggestions, &apiv1.MemberSuggestion{Name: names[i], Members: list})
 	}
-	e.setDetails(ctx, all, known, date)
+	e.setDetails(ctx, all, known, e.sessionDate(ctx, req.Msg.GetSessionId()))
 	return connect.NewResponse(res), nil
 }
 

@@ -70,12 +70,37 @@ func editorialPreviewPath(sessionID, vxID string) string {
 	return "/editorial/preview?session=" + url.QueryEscape(sessionID) + "&vxid=" + url.QueryEscape(vxID)
 }
 
-// editorialErr maps DB errors to appropriate connect codes.
+// isNotFound reports a missing session or marker, from our code or the DB.
+func isNotFound(err error) bool {
+	return errors.Is(err, errEditorialNotFound) || errors.Is(err, sql.ErrNoRows)
+}
+
+// editorialErr maps DB errors to appropriate connect codes. Connect errors
+// (validation inside a transaction) pass through unchanged.
 func editorialErr(err error) error {
-	if errors.Is(err, errEditorialNotFound) || errors.Is(err, sql.ErrNoRows) {
+	if ce := new(connect.Error); errors.As(err, &ce) {
+		return err
+	}
+	if isNotFound(err) {
 		return connect.NewError(connect.CodeNotFound, errEditorialNotFound)
 	}
 	return connect.NewError(connect.CodeInternal, err)
+}
+
+// inTx runs fn in one transaction, committed when fn returns nil.
+func (e EditorialAPI) inTx(ctx context.Context, fn func(qtx *editorial.Queries) error) error {
+	tx, err := e.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("editorial: begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(e.queries.WithTx(tx)); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("editorial: commit: %w", err)
+	}
+	return nil
 }
 
 func (e EditorialAPI) ListEditorialSessions(ctx context.Context, req *connect.Request[apiv1.Void]) (*connect.Response[apiv1.ListEditorialSessionsResponse], error) {
@@ -149,14 +174,6 @@ func (e EditorialAPI) GetEditorialSession(ctx context.Context, req *connect.Requ
 	out, err := e.loadSession(ctx, req.Msg.GetId(), email)
 	if err != nil {
 		return nil, editorialErr(err)
-	}
-	// Our own proxy, not the upstream URL: Cantemo wants an auth header the
-	// browser will not send, and its host only resolves on the internal
-	// network. The session the caller is authorized to see is what authorizes
-	// the video, so the path names the session and the handler resolves the
-	// asset. A live session has no asset to preview yet.
-	if out.VXID != "" {
-		out.PreviewUrl = editorialPreviewPath(out.Id, out.VXID)
 	}
 	return connect.NewResponse(out), nil
 }
@@ -337,65 +354,58 @@ func (e EditorialAPI) UpdateEditorialSessionInfo(ctx context.Context, req *conne
 	id := req.Msg.GetId()
 	now := time.Now().UnixMilli()
 
-	tx, err := e.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, editorialErr(fmt.Errorf("editorial: begin tx: %w", err))
-	}
-	defer func() { _ = tx.Rollback() }()
-	qtx := e.queries.WithTx(tx)
-
-	sess, err := qtx.GetSession(ctx, id)
-	if err != nil {
-		return nil, editorialErr(err)
-	}
-	params := editorial.UpdateSessionInfoParams{
-		Title:            req.Msg.GetTitle(),
-		Vxid:             sess.Vxid,
-		PlayoutEventID:   req.Msg.GetPlayoutEventId(),
-		ClockStartMs:     sess.ClockStartMs,
-		RecordingStartMs: sess.RecordingStartMs,
-		RecordingEndMs:   sess.RecordingEndMs,
-		UpdatedAt:        now,
-		ID:               id,
-	}
-	if sess.Kind == editorial.KindLive {
-		if req.Msg.GetClockStart() == nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing clock_start"))
+	err = e.inTx(ctx, func(qtx *editorial.Queries) error {
+		sess, err := qtx.GetSession(ctx, id)
+		if err != nil {
+			return err
 		}
-		if params.PlayoutEventID == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing playout_event_id"))
+		params := editorial.UpdateSessionInfoParams{
+			Title:            req.Msg.GetTitle(),
+			Vxid:             sess.Vxid,
+			PlayoutEventID:   req.Msg.GetPlayoutEventId(),
+			ClockStartMs:     sess.ClockStartMs,
+			RecordingStartMs: sess.RecordingStartMs,
+			RecordingEndMs:   sess.RecordingEndMs,
+			UpdatedAt:        now,
+			ID:               id,
 		}
-		params.ClockStartMs = req.Msg.GetClockStart().AsTime().UnixMilli()
-		// Markers stay at the moment they were made.
-		if delta := sess.ClockStartMs - params.ClockStartMs; delta != 0 {
-			if err := qtx.ShiftMarkers(ctx, editorial.ShiftMarkersParams{DeltaMs: delta, SessionID: id}); err != nil {
-				return nil, editorialErr(fmt.Errorf("editorial: shift markers: %w", err))
+		if sess.Kind == editorial.KindLive {
+			if req.Msg.GetClockStart() == nil {
+				return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing clock_start"))
+			}
+			if params.PlayoutEventID == "" {
+				return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing playout_event_id"))
+			}
+			params.ClockStartMs = req.Msg.GetClockStart().AsTime().UnixMilli()
+			// Markers stay at the moment they were made.
+			if delta := sess.ClockStartMs - params.ClockStartMs; delta != 0 {
+				if err := qtx.ShiftMarkers(ctx, editorial.ShiftMarkersParams{DeltaMs: delta, SessionID: id}); err != nil {
+					return fmt.Errorf("editorial: shift markers: %w", err)
+				}
+			}
+		} else {
+			params.Vxid = req.Msg.GetVXID()
+			if params.Vxid == "" {
+				return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing VXID"))
+			}
+			// A hand-corrected window belongs to the asset it was entered for.
+			if params.Vxid != sess.Vxid {
+				params.RecordingStartMs, params.RecordingEndMs = 0, 0
 			}
 		}
-	} else {
-		params.Vxid = req.Msg.GetVXID()
-		if params.Vxid == "" {
-			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing VXID"))
+		if _, err := qtx.UpdateSessionInfo(ctx, params); err != nil {
+			return fmt.Errorf("editorial: update session: %w", err)
 		}
-		// A hand-corrected window belongs to the asset it was entered for.
-		if params.Vxid != sess.Vxid {
-			params.RecordingStartMs, params.RecordingEndMs = 0, 0
-		}
-	}
-	if _, err := qtx.UpdateSessionInfo(ctx, params); err != nil {
-		return nil, editorialErr(fmt.Errorf("editorial: update session: %w", err))
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, editorialErr(fmt.Errorf("editorial: commit: %w", err))
+		return nil
+	})
+	if err != nil {
+		return nil, editorialErr(err)
 	}
 
 	e.hub.changed(id)
 	out, err := e.loadSession(ctx, id, email)
 	if err != nil {
 		return nil, editorialErr(err)
-	}
-	if out.VXID != "" {
-		out.PreviewUrl = editorialPreviewPath(out.Id, out.VXID)
 	}
 	return connect.NewResponse(out), nil
 }
@@ -421,9 +431,6 @@ func (e EditorialAPI) DeleteEditorialSession(ctx context.Context, req *connect.R
 // permission, both as of the recording. An empty email adds none, as for the preview proxy
 func (e EditorialAPI) loadSession(ctx context.Context, id, email string) (*apiv1.EditorialSession, error) {
 	sess, err := e.queries.GetSession(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, errEditorialNotFound
-	}
 	if err != nil {
 		return nil, fmt.Errorf("editorial: get session: %w", err)
 	}
@@ -433,7 +440,7 @@ func (e EditorialAPI) loadSession(ctx context.Context, id, email string) (*apiv1
 	}
 	out := editorialSessionToProto(sess, markers)
 	if email != "" {
-		e.addMemberDetails(ctx, out.Markers, e.recordingDate(sess), canSeeMembers(email))
+		e.addMemberDetails(ctx, out.Markers, e.recordingDate(sess), canSeeMembers(PermissionsForEmail(email)))
 	}
 	return out, nil
 }
@@ -449,84 +456,75 @@ func (e EditorialAPI) loadSession(ctx context.Context, id, email string) (*apiv1
 // dismissed so the next sync doesn't bring it back.
 func (e EditorialAPI) saveSession(ctx context.Context, id, title string, markers []*apiv1.EditorialMarker) error {
 	now := time.Now().UnixMilli()
+	return e.inTx(ctx, func(qtx *editorial.Queries) error {
+		n, err := qtx.UpdateSessionTitle(ctx, editorial.UpdateSessionTitleParams{Title: title, UpdatedAt: now, ID: id})
+		if err != nil {
+			return fmt.Errorf("editorial: update session: %w", err)
+		}
+		if n == 0 {
+			return errEditorialNotFound
+		}
+		sess, err := qtx.GetSession(ctx, id)
+		if err != nil {
+			return fmt.Errorf("editorial: get session: %w", err)
+		}
+		stored, err := qtx.ListMarkerRows(ctx, id)
+		if err != nil {
+			return err
+		}
+		storedByID := make(map[string]editorial.MarkerRow, len(stored))
+		for _, m := range stored {
+			storedByID[m.ID] = m
+		}
 
-	tx, err := e.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("editorial: begin tx: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	qtx := e.queries.WithTx(tx)
-
-	n, err := qtx.UpdateSessionTitle(ctx, editorial.UpdateSessionTitleParams{Title: title, UpdatedAt: now, ID: id})
-	if err != nil {
-		return fmt.Errorf("editorial: update session: %w", err)
-	}
-	if n == 0 {
-		return errEditorialNotFound
-	}
-	sess, err := qtx.GetSession(ctx, id)
-	if err != nil {
-		return fmt.Errorf("editorial: get session: %w", err)
-	}
-	stored, err := qtx.ListMarkerRows(ctx, id)
-	if err != nil {
-		return err
-	}
-	storedByID := make(map[string]editorial.MarkerRow, len(stored))
-	for _, m := range stored {
-		storedByID[m.ID] = m
-	}
-
-	rows := make([]editorial.MarkerRow, 0, len(markers))
-	kept := map[string]bool{}
-	for _, m := range markers {
-		row := editorial.MarkerRow{Marker: editorial.Marker{
-			ID:          m.GetId(),
-			SessionID:   id,
-			Name:        m.GetName(),
-			Comment:     m.GetComment(),
-			BibleVerses: m.GetBibleVerses(),
-			Type:        m.GetType(),
-			StartMs:     m.GetStartMs(),
-			EndMs:       m.GetEndMs(),
-			PublishBmm:  m.GetPublishBmm(),
-			PublishBcc:  m.GetPublishBcc(),
-			Source:      m.GetSource(),
-			PlayoutKey:  m.GetPlayoutKey(),
-		}}
-		row.Contributors = contributorsFromProto(m.GetContributorList())
-		if row.ID == "" {
-			row.ID = uuid.NewString()
+		rows := make([]editorial.MarkerRow, 0, len(markers))
+		kept := map[string]bool{}
+		for _, m := range markers {
+			row := editorial.MarkerRow{Marker: editorial.Marker{
+				ID:          m.GetId(),
+				SessionID:   id,
+				Name:        m.GetName(),
+				Comment:     m.GetComment(),
+				BibleVerses: m.GetBibleVerses(),
+				Type:        m.GetType(),
+				StartMs:     m.GetStartMs(),
+				EndMs:       m.GetEndMs(),
+				PublishBmm:  m.GetPublishBmm(),
+				PublishBcc:  m.GetPublishBcc(),
+				Source:      m.GetSource(),
+				PlayoutKey:  m.GetPlayoutKey(),
+			}}
+			row.Contributors = contributorsFromProto(m.GetContributorList())
+			if row.ID == "" {
+				row.ID = uuid.NewString()
+			}
+			if row.Source == "" {
+				row.Source = editorial.SourceManual
+			}
+			if prev, ok := storedByID[row.ID]; ok && prev.PlayoutKey == row.PlayoutKey {
+				row.PlayoutSynced = prev.PlayoutSynced && !playoutFieldsChanged(prev, row)
+			}
+			if row.PlayoutKey != "" {
+				kept[row.PlayoutKey] = true
+			}
+			rows = append(rows, row)
 		}
-		if row.Source == "" {
-			row.Source = editorial.SourceManual
-		}
-		if prev, ok := storedByID[row.ID]; ok && prev.PlayoutKey == row.PlayoutKey {
-			row.PlayoutSynced = prev.PlayoutSynced && !playoutFieldsChanged(prev, row)
-		}
-		if row.PlayoutKey != "" {
-			kept[row.PlayoutKey] = true
-		}
-		rows = append(rows, row)
-	}
-	for _, m := range stored {
-		if m.PlayoutKey != "" && !kept[m.PlayoutKey] {
-			if err := qtx.DismissPlayoutKey(ctx, editorial.DismissPlayoutKeyParams{SessionID: id, PlayoutKey: m.PlayoutKey}); err != nil {
-				return fmt.Errorf("editorial: dismiss playout row: %w", err)
+		for _, m := range stored {
+			if m.PlayoutKey != "" && !kept[m.PlayoutKey] {
+				if err := qtx.DismissPlayoutKey(ctx, editorial.DismissPlayoutKeyParams{SessionID: id, PlayoutKey: m.PlayoutKey}); err != nil {
+					return fmt.Errorf("editorial: dismiss playout row: %w", err)
+				}
 			}
 		}
-	}
-	if sess.Kind == editorial.KindLive {
-		normalizeLiveMarkers(rows)
-	}
+		if sess.Kind == editorial.KindLive {
+			normalizeLiveMarkers(rows)
+		}
 
-	if err := replaceMarkers(ctx, qtx, id, rows, now); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("editorial: commit: %w", err)
-	}
-	return nil
+		if err := replaceMarkers(ctx, qtx, id, rows, now); err != nil {
+			return err
+		}
+		return nil
+	})
 }
 
 // replaceMarkers swaps the session's markers for rows, in slice order.
@@ -573,27 +571,19 @@ func playoutFieldsChanged(a, b editorial.MarkerRow) bool {
 // errEditorialNotFound if the marker does not exist in the session.
 func (e EditorialAPI) updateMarker(ctx context.Context, sessionID string, update func(qtx *editorial.Queries, now int64) (int64, error)) error {
 	now := time.Now().UnixMilli()
-
-	tx, err := e.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin tx: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	qtx := e.queries.WithTx(tx)
-
-	n, err := update(qtx, now)
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return errEditorialNotFound
-	}
-
-	if err := qtx.TouchSession(ctx, editorial.TouchSessionParams{UpdatedAt: now, ID: sessionID}); err != nil {
-		return fmt.Errorf("touch session: %w", err)
-	}
-
-	return tx.Commit()
+	return e.inTx(ctx, func(qtx *editorial.Queries) error {
+		n, err := update(qtx, now)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return errEditorialNotFound
+		}
+		if err := qtx.TouchSession(ctx, editorial.TouchSessionParams{UpdatedAt: now, ID: sessionID}); err != nil {
+			return fmt.Errorf("touch session: %w", err)
+		}
+		return nil
+	})
 }
 
 func (e EditorialAPI) ImportEditorialMarkers(ctx context.Context, req *connect.Request[apiv1.ImportEditorialMarkersRequest]) (*connect.Response[apiv1.ImportEditorialMarkersResponse], error) {
@@ -987,6 +977,14 @@ func editorialSessionToProto(s editorial.Session, markers []editorial.MarkerRow)
 	}
 	if s.Kind == editorial.KindLive {
 		out.ClockStart = timestamppb.New(time.UnixMilli(s.ClockStartMs))
+	}
+	// Our own proxy, not the upstream URL: Cantemo wants an auth header the
+	// browser will not send, and its host only resolves on the internal
+	// network. The session the caller is authorized to see is what authorizes
+	// the video, so the path names the session and the handler resolves the
+	// asset. A live session has no asset to preview yet.
+	if s.Vxid != "" {
+		out.PreviewUrl = editorialPreviewPath(s.ID, s.Vxid)
 	}
 	for _, m := range markers {
 		out.Markers = append(out.Markers, editorialMarkerToProto(m))
