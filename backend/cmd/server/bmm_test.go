@@ -44,7 +44,7 @@ func Test_GetTranscriptions(t *testing.T) {
 	clientSecret := os.Getenv("BMM_CLIENT_SECRET")
 	audience := os.Getenv("BMM_AUDIENCE")
 
-	api := NewBMMApi(os.Getenv("BMM_BASE_URL"), bmm.TokenSource(tokenBaseURL, clientID, clientSecret, audience))
+	api := NewBMMApi(bmm.TokenSource(tokenBaseURL, clientID, clientSecret, audience))
 
 	req := connect.NewRequest(&apiv1.GetBMMTranscriptionRequest{
 		Language:    "no",

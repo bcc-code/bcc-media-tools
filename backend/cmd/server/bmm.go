@@ -2,7 +2,6 @@ package main
 
 import (
 	apiv1 "bcc-media-tools/api/v1"
-	"bcc-media-tools/bmm"
 	"context"
 	"fmt"
 	"net/http"
@@ -10,6 +9,7 @@ import (
 	"os"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bcc-code/bcc-media-flows/languages"
@@ -26,11 +26,20 @@ type BMMApi struct {
 }
 
 // NewBMMApi: every request carries a token from tokens.
-func NewBMMApi(baseURL string, tokens oauth2.TokenSource) *BMMApi {
+func NewBMMApi(tokens oauth2.TokenSource) *BMMApi {
 	client := resty.NewWithClient(oauth2.NewClient(context.Background(), tokens)).
-		SetBaseURL(baseURL).
 		SetHeader("Accept-Language", "nb")
 	return &BMMApi{client: client}
+}
+
+// bmmURL is path in the environment's BMM API. Per request rather than the
+// client's BaseURL, which concurrent requests for other environments share.
+func bmmURL(env apiv1.BmmEnvironment, path string) string {
+	base := os.Getenv("BMM_BASE_URL")
+	if env == apiv1.BmmEnvironment_Integration {
+		base = os.Getenv("BMM_INT_BASE_URL")
+	}
+	return strings.TrimRight(base, "/") + path
 }
 
 type bmmYear struct {
@@ -43,23 +52,15 @@ func (a BMMApi) GetYears(_ context.Context, req *connect.Request[apiv1.GetYearsR
 		return nil, err
 	}
 
-	if req.Msg.Environment == apiv1.BmmEnvironment_Integration {
-		a.client.BaseURL = os.Getenv("BMM_INT_BASE_URL")
-	} else {
-		a.client.BaseURL = os.Getenv("BMM_BASE_URL")
-	}
-
-	yearReq := a.client.R().SetResult(&[]bmmYear{})
-
-	yearsResponse, err := yearReq.Get("/facets/album_published/years")
-	if err != nil {
+	var years []bmmYear
+	if _, err := a.client.R().SetResult(&years).Get(bmmURL(req.Msg.Environment, "/facets/album_published/years")); err != nil {
 		return nil, err
 	}
 
 	out := &apiv1.GetYearsResponse{
 		Data: make(map[uint32]*apiv1.BMMYear),
 	}
-	for _, y := range *yearsResponse.Result().(*[]bmmYear) {
+	for _, y := range years {
 		out.Data[y.Year] = &apiv1.BMMYear{
 			Year:  y.Year,
 			Count: y.Count,
@@ -97,34 +98,20 @@ type BMMApiOverview struct {
 	Languages []string `json:"languages"`
 }
 
-func setBmmEnvironment(client *resty.Client, environment apiv1.BmmEnvironment) {
-	if environment == apiv1.BmmEnvironment_Integration {
-		client.BaseURL = os.Getenv("BMM_INT_BASE_URL")
-	} else {
-		client.BaseURL = os.Getenv("BMM_BASE_URL")
-	}
-}
-
 func (a BMMApi) GetAlbums(_ context.Context, req *connect.Request[apiv1.GetAlbumsRequest]) (*connect.Response[apiv1.AlbumsList], error) {
 	if _, err := requirePerm(req, (*apiv1.Permissions).CanUpload); err != nil {
 		return nil, err
 	}
 
-	setBmmEnvironment(a.client, req.Msg.Environment)
-
-	albumsReq := a.client.R().SetResult(&[]BMMItem{})
-
-	albumsResponse, err := albumsReq.Get(fmt.Sprintf("/album/published/%d/", req.Msg.Year))
-	if err != nil {
+	var albums []BMMItem
+	if _, err := a.client.R().SetResult(&albums).Get(bmmURL(req.Msg.Environment, fmt.Sprintf("/album/published/%d/", req.Msg.Year))); err != nil {
 		return nil, err
 	}
 
-	albums := albumsResponse.Result().(*[]BMMItem)
 	out := &apiv1.AlbumsList{
-		Albums: make([]*apiv1.Album, len(*albums)),
+		Albums: make([]*apiv1.Album, len(albums)),
 	}
-
-	for i, a := range *albums {
+	for i, a := range albums {
 		out.Albums[i] = &apiv1.Album{
 			Id:        strconv.Itoa(a.ID),
 			Title:     a.Title,
@@ -142,31 +129,11 @@ func (a BMMApi) GetAlbumTracks(_ context.Context, req *connect.Request[apiv1.Get
 		return nil, err
 	}
 
-	setBmmEnvironment(a.client, req.Msg.Environment)
-
-	tracksReq := a.client.R().SetResult(&BMMItem{})
-
-	res, err := tracksReq.Get(fmt.Sprintf("/album/%s", req.Msg.AlbumId))
-	if err != nil {
+	var album BMMItem
+	if _, err := a.client.R().SetResult(&album).Get(bmmURL(req.Msg.Environment, "/album/"+req.Msg.AlbumId)); err != nil {
 		return nil, err
 	}
-
-	album := res.Result().(*BMMItem)
-
-	tracks := &apiv1.TracksList{}
-	for _, track := range album.Tracks {
-		langs := lo.Intersect(track.Languages, permissions.Bmm.Languages)
-		tracks.Tracks = append(tracks.Tracks, &apiv1.BMMTrack{
-			Id:                strconv.Itoa(track.ID),
-			Title:             track.Title,
-			PublishedAt:       timestamppb.New(track.PublishedAt),
-			Languages:         languageListToApi(langs),
-			HasTranscriptions: track.HasTranscription,
-			Transcriptions:    languageListToApi(track.TranscriptionLanguages),
-		})
-	}
-
-	return connect.NewResponse(tracks), nil
+	return connect.NewResponse(bmmTracksToProto(album.Tracks, permissions)), nil
 }
 
 func (a BMMApi) GetPodcastTracks(_ context.Context, req *connect.Request[apiv1.GetPodcastTracksRequest]) (*connect.Response[apiv1.TracksList], error) {
@@ -175,31 +142,28 @@ func (a BMMApi) GetPodcastTracks(_ context.Context, req *connect.Request[apiv1.G
 		return nil, err
 	}
 
-	setBmmEnvironment(a.client, req.Msg.Environment)
-
-	tracksReq := a.client.R().
-		SetResult(&[]BMMItem{})
-
-	res, err := tracksReq.Get(fmt.Sprintf("/track?tags=%s&size=%d&unpublished=show", url.QueryEscape(req.Msg.PodcastTag), req.Msg.Limit))
-	if err != nil {
+	var tracks []BMMItem
+	path := fmt.Sprintf("/track?tags=%s&size=%d&unpublished=show", url.QueryEscape(req.Msg.PodcastTag), req.Msg.Limit)
+	if _, err := a.client.R().SetResult(&tracks).Get(bmmURL(req.Msg.Environment, path)); err != nil {
 		return nil, err
 	}
+	return connect.NewResponse(bmmTracksToProto(tracks, permissions)), nil
+}
 
-	tracks := *(res.Result().(*[]BMMItem))
-	tracksOut := &apiv1.TracksList{}
+// bmmTracksToProto lists the tracks with the languages the user may upload.
+func bmmTracksToProto(tracks []BMMItem, permissions *apiv1.Permissions) *apiv1.TracksList {
+	out := &apiv1.TracksList{}
 	for _, track := range tracks {
-		langs := lo.Intersect(track.Languages, permissions.Bmm.Languages)
-		tracksOut.Tracks = append(tracksOut.Tracks, &apiv1.BMMTrack{
+		out.Tracks = append(out.Tracks, &apiv1.BMMTrack{
 			Id:                strconv.Itoa(track.ID),
 			Title:             track.Title,
 			PublishedAt:       timestamppb.New(track.PublishedAt),
-			Languages:         languageListToApi(langs),
+			Languages:         languageListToApi(lo.Intersect(track.Languages, permissions.Bmm.Languages)),
 			HasTranscriptions: track.HasTranscription,
 			Transcriptions:    languageListToApi(track.TranscriptionLanguages),
 		})
 	}
-
-	return connect.NewResponse(tracksOut), nil
+	return out
 }
 
 func languageListToApi(languages []string) *apiv1.LanguageList {
@@ -214,47 +178,30 @@ func languageListToApi(languages []string) *apiv1.LanguageList {
 }
 
 func (a BMMApi) GetLanguages(_ context.Context, req *connect.Request[apiv1.GetAvailableLanguagesRequest]) (*connect.Response[apiv1.LanguageList], error) {
-	setBmmEnvironment(a.client, req.Msg.Environment)
-
-	overviewRequest := a.client.R().SetResult(&BMMApiOverview{})
-	res, err := overviewRequest.Get("/")
-	if err != nil {
+	var overview BMMApiOverview
+	if _, err := a.client.R().SetResult(&overview).Get(bmmURL(req.Msg.Environment, "/")); err != nil {
 		return nil, err
 	}
-
-	overview := res.Result().(*BMMApiOverview)
 	return connect.NewResponse(languageListToApi(overview.Languages)), nil
 }
 
 func (a BMMApi) GetBMMTranscription(_ context.Context, req *connect.Request[apiv1.GetBMMTranscriptionRequest]) (*connect.Response[apiv1.Transcription], error) {
-	setBmmEnvironment(a.client, req.Msg.Environment)
-
-	id, err := bmm.Parse(req.Msg.BmmId)
-	if err != nil {
-		return nil, err
+	if _, err := strconv.ParseInt(req.Msg.BmmId, 10, 64); err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("bmm id: %w", err))
 	}
-
 	lang, err := languages.ParseLanguageCode(req.Msg.Language)
 	if err != nil {
 		return nil, err
 	}
 
-	bmmReq := a.client.R().SetResult([]*apiv1.Segments{})
-	res, err := bmmReq.Get(fmt.Sprintf("track/%s/transcription/%s?unpublished=show", id.String(), lang.BMMLanguageCode))
-
+	var segments []*apiv1.Segments
+	path := fmt.Sprintf("/track/%s/transcription/%s?unpublished=show", req.Msg.BmmId, lang.BMMLanguageCode)
+	res, err := a.client.R().SetResult(&segments).Get(bmmURL(req.Msg.Environment, path))
 	if err != nil {
 		return nil, err
 	}
-
 	if res.StatusCode() != http.StatusOK {
-		return nil, err
+		return nil, connect.NewError(connect.CodeUnavailable, fmt.Errorf("bmm transcription: unexpected status %s", res.Status()))
 	}
-
-	// Resty makes a pointer out of the provided type. Normally that's ok as it is a struct but in this case it's a slice which is already a pointer,
-	// so we need to cast it to a pointer to a slice and then dereference back to a normal slice
-	segments := *bmmReq.Result.(*[]*apiv1.Segments)
-
-	return connect.NewResponse(&apiv1.Transcription{
-		Segments: segments,
-	}), nil
+	return connect.NewResponse(&apiv1.Transcription{Segments: segments}), nil
 }

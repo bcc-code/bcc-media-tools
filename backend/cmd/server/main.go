@@ -102,7 +102,7 @@ func main() {
 	defer editorialDB.Close()
 
 	api := &ApiServer{
-		BMMApi:           *NewBMMApi(os.Getenv("BMM_BASE_URL"), bmmTokens),
+		BMMApi:           *NewBMMApi(bmmTokens),
 		TranscriptionAPI: TranscriptionAPI{cantemoClient: cantemoClient, temporalClient: temporalClient},
 		ShortsAPI:        ShortsAPI{temporalClient: temporalClient, cantemoClient: cantemoClient},
 		ExportAPI:        ExportAPI{temporalClient: temporalClient, vidispine: vidispineClient},
