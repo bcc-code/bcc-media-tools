@@ -138,9 +138,12 @@ const effectiveMode = computed(() =>
 // The edit view of a recording collects changes for one Save. A live session's
 // saves each change as it is made, like the simple view: others marking and
 // the Playout sync keep running, and nobody's changes wait on anyone's Save.
-const batchEdit = computed(
-    () => effectiveMode.value === "edit" && !isLive.value,
-);
+const batchEdit = computed(() => isEdit.value && !isLive.value);
+
+// The edit view (any session), and the live controls (a live session, for
+// someone who may log it).
+const isEdit = computed(() => effectiveMode.value === "edit");
+const liveEditor = computed(() => isLive.value && canLive.value);
 
 // Whether there is a preview column beside the list: a live session has no
 // asset to show yet, and phones get the card layout instead.
@@ -238,15 +241,9 @@ function durationOf(row: Row, i: number): string {
         // A live row runs until the next one; the last is still running.
         const next = rows.value[i + 1];
         if (!next) return t("editorial.running");
-        return formatTimecode(
-            startMsOf(next) - startMsOf(row),
-            effectiveMode.value === "edit",
-        );
+        return formatTimecode(startMsOf(next) - startMsOf(row), isEdit.value);
     }
-    return formatTimecode(
-        endMsOf(row) - startMsOf(row),
-        effectiveMode.value === "edit",
-    );
+    return formatTimecode(endMsOf(row) - startMsOf(row), isEdit.value);
 }
 
 // Where a live row's details came from, for the "From" column.
@@ -401,6 +398,11 @@ async function reload() {
 // leaves the row's switches as they are shown. `confirmed` is what the server
 // last had, to fall back to if a write fails.
 type PublishFlags = { publishBmm: boolean; publishBcc: boolean };
+// The publish switches, one column each.
+const PUBLISH_TARGETS = [
+    { target: "bmm", field: "publishBmm" },
+    { target: "bcc", field: "publishBcc" },
+] as const;
 const publishWrites = new Map<
     string,
     { confirmed: PublishFlags; again: boolean }
@@ -625,7 +627,7 @@ const mobileMarkers = computed<MobileMarker[]>(() => {
         comment: r.comment,
         publishBmm: r.publishBmm,
         publishBcc: r.publishBcc,
-        commentingBy: r.id ? commentingOn(r.id) : "",
+        commentingBy: commenters.value.get(r.id) ?? "",
     }));
     // Live: the marker just logged is the one to comment on.
     return isLive.value ? items.reverse() : items;
@@ -1219,18 +1221,20 @@ const othersEditing = computed(() =>
     others.value.filter((p) => p.activity === "editing"),
 );
 
-// Who is commenting on a marker, by marker id ("Kari", "Kari and Ola").
-function commentingOn(markerId: string): string {
-    const names = presence.value
-        .filter(
-            (p) =>
-                p.clientId !== clientId &&
-                p.activity === "commenting" &&
-                p.markerId === markerId,
-        )
-        .map((p) => displayName(p.email).split(" ")[0]!);
-    return [...new Set(names)].join(", ");
-}
+// Who else is commenting on each marker, by marker id ("Kari, Ola").
+const commenters = computed(() => {
+    const byMarker = new Map<string, Set<string>>();
+    for (const p of presence.value) {
+        if (p.clientId === clientId || p.activity !== "commenting") continue;
+        if (!p.markerId) continue;
+        const names = byMarker.get(p.markerId) ?? new Set<string>();
+        names.add(displayName(p.email).split(" ")[0]!);
+        byMarker.set(p.markerId, names);
+    }
+    return new Map(
+        [...byMarker].map(([id, names]) => [id, [...names].join(", ")]),
+    );
+});
 
 // ── Live logging ──────────────────────────────────────────
 const marking = ref(false);
@@ -1334,8 +1338,9 @@ function linkNeighbour(i: number, field: "start" | "end") {
 // Time between a row's out and the next row's in, shown as a placeholder in
 // the edit view that can be made into a section. Under a frame is rounding.
 const MIN_GAP_MS = 40;
+const gaps = computed(() => rows.value.map((_, i) => gapAfter(i)));
 function gapAfter(i: number): { startMs: number; endMs: number } | undefined {
-    if (effectiveMode.value !== "edit" || isLive.value) return undefined;
+    if (!isEdit.value || isLive.value) return undefined;
     const row = rows.value[i];
     const next = rows.value[i + 1];
     if (!row || !next) return undefined;
@@ -1695,7 +1700,7 @@ const menuItems = computed(() => [
         icon: "tabler:file-spreadsheet",
         disabled: exporting.value,
     },
-    ...(isLive.value && canLive.value
+    ...(liveEditor.value
         ? [
               {
                   value: "attach",
@@ -1715,7 +1720,7 @@ const menuItems = computed(() => [
               },
           ]
         : []),
-    ...(effectiveMode.value === "edit" && !isLive.value
+    ...(isEdit.value && !isLive.value
         ? [
               {
                   value: "import",
@@ -1963,7 +1968,7 @@ onBeforeRouteLeave(() => {
     <div
         v-else
         class="mx-auto w-full max-w-[1700px] px-4 py-6"
-        :class="effectiveMode === 'simple' ? 'large-type' : ''"
+        :class="!isEdit ? 'large-type' : ''"
     >
         <NuxtLink
             to="/editorial/"
@@ -1990,7 +1995,7 @@ onBeforeRouteLeave(() => {
             >
                 <div class="max-w-xl min-w-0 md:flex-1">
                     <DesignInput
-                        v-if="effectiveMode === 'edit'"
+                        v-if="isEdit"
                         v-model="title"
                         data-session-title
                         :placeholder="session?.VXID"
@@ -2083,10 +2088,7 @@ onBeforeRouteLeave(() => {
                 </div>
             </div>
 
-            <div
-                v-if="!loading && !notFound"
-                class="mb-6 flex flex-wrap items-center gap-3"
-            >
+            <div class="mb-6 flex flex-wrap items-center gap-3">
                 <DesignSegmentGroup
                     v-if="canLive && !isPhone"
                     v-model="mode"
@@ -2094,7 +2096,7 @@ onBeforeRouteLeave(() => {
                     class="border-border-1 border"
                 />
                 <DesignButton
-                    v-if="isLive && canLive"
+                    v-if="liveEditor"
                     size="large"
                     icon="tabler:plus"
                     class="grow md:grow-0"
@@ -2154,7 +2156,7 @@ onBeforeRouteLeave(() => {
                                 liveConnected
                                     ? t('editorial.connectedHint')
                                     : t('editorial.reconnectingHint'),
-                                isLive && canLive ? clock.inSync : '',
+                                liveEditor ? clock.inSync : '',
                             ]
                                 .filter(Boolean)
                                 .join(' · ')
@@ -2175,13 +2177,13 @@ onBeforeRouteLeave(() => {
                         }}
                     </span>
                     <span
-                        v-if="isLive && canLive && clock.warning"
+                        v-if="liveEditor && clock.warning"
                         class="text-caption-1 bg-semantic-warning/15 text-semantic-warning flex items-center gap-1.5 rounded-full px-2.5 py-1"
                     >
                         <Icon name="tabler:clock-exclamation" class="size-4" />
                         {{ clock.warning }}
                     </span>
-                    <template v-if="isLive && canLive && !holdsSync">
+                    <template v-if="liveEditor && !holdsSync">
                         <span class="text-caption-1 text-text-hint">
                             {{ syncHolderLabel }}
                         </span>
@@ -2268,17 +2270,15 @@ onBeforeRouteLeave(() => {
                             {{ t("editorial.saveFailed") }}
                         </template>
                     </span>
-                    <template v-if="canLive">
-                        <DesignButton
-                            v-if="batchEdit"
-                            icon="tabler:device-floppy"
-                            :loading="busy === 'save'"
-                            :disabled="busy === 'import'"
-                            @click="save"
-                        >
-                            {{ t("editorial.save") }}
-                        </DesignButton>
-                    </template>
+                    <DesignButton
+                        v-if="batchEdit"
+                        icon="tabler:device-floppy"
+                        :loading="busy === 'save'"
+                        :disabled="busy === 'import'"
+                        @click="save"
+                    >
+                        {{ t("editorial.save") }}
+                    </DesignButton>
                 </div>
             </div>
 
@@ -2321,7 +2321,7 @@ onBeforeRouteLeave(() => {
 
             <div
                 class="grid gap-6"
-                :class="isLive ? '' : 'lg:grid-cols-[1fr_500px]'"
+                :class="hasPreview ? 'lg:grid-cols-[1fr_500px]' : ''"
             >
                 <div class="min-w-0">
                     <p
@@ -2347,11 +2347,7 @@ onBeforeRouteLeave(() => {
                         leave-to-class="translate-y-3 opacity-0"
                     >
                         <div
-                            v-if="
-                                rows.length &&
-                                effectiveMode === 'edit' &&
-                                selectedCount
-                            "
+                            v-if="rows.length && isEdit && selectedCount"
                             class="bg-surface-raise gradient-border shadow-resting fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-4 rounded-2xl py-2.5 pr-2.5 pl-5"
                         >
                             <p class="text-body-3 text-text-default">
@@ -2415,9 +2411,7 @@ onBeforeRouteLeave(() => {
                     -->
                     <div
                         v-else-if="rows.length"
-                        :class="
-                            effectiveMode === 'edit' ? 'overflow-x-auto' : ''
-                        "
+                        :class="isEdit ? 'overflow-x-auto' : ''"
                     >
                         <table class="w-full border-separate border-spacing-0">
                             <!--
@@ -2432,14 +2426,14 @@ onBeforeRouteLeave(() => {
                             <thead
                                 class="text-caption-1 text-text-hint text-left"
                                 :class="
-                                    effectiveMode === 'simple'
+                                    !isEdit
                                         ? '[&>tr>th]:sticky [&>tr>th]:top-[var(--header-height)] [&>tr>th]:z-[5] [&>tr>th]:bg-neutral-100 dark:[&>tr>th]:bg-neutral-950'
                                         : ''
                                 "
                             >
                                 <tr>
                                     <th
-                                        v-if="effectiveMode === 'edit'"
+                                        v-if="isEdit"
                                         class="border-border-1 w-8 border-b py-2 pl-2 select-none"
                                     >
                                         <DesignCheckbox
@@ -2462,15 +2456,9 @@ onBeforeRouteLeave(() => {
                                     </th>
                                     <th
                                         class="border-border-1 border-b py-2 pr-2 pl-3 font-normal"
-                                        :class="
-                                            effectiveMode === 'simple'
-                                                ? 'w-[42%]'
-                                                : ''
-                                        "
+                                        :class="!isEdit ? 'w-[42%]' : ''"
                                     >
-                                        <template
-                                            v-if="effectiveMode === 'edit'"
-                                        >
+                                        <template v-if="isEdit">
                                             {{ t("editorial.col.title") }} /
                                             {{
                                                 t("editorial.col.contributors")
@@ -2481,14 +2469,14 @@ onBeforeRouteLeave(() => {
                                         </template>
                                     </th>
                                     <th
-                                        v-if="effectiveMode === 'edit'"
+                                        v-if="isEdit"
                                         class="border-border-1 border-b px-2 py-2 font-normal"
                                     >
                                         {{ t("editorial.col.type") }} /
                                         {{ t("editorial.col.bibleVerses") }}
                                     </th>
                                     <th
-                                        v-if="effectiveMode === 'edit'"
+                                        v-if="isEdit"
                                         class="border-border-1 border-b px-2 py-2 font-normal"
                                     >
                                         <template v-if="!isLive">
@@ -2502,14 +2490,11 @@ onBeforeRouteLeave(() => {
                                         {{ t("editorial.col.comment") }}
                                     </th>
                                     <th
+                                        v-for="p in PUBLISH_TARGETS"
+                                        :key="p.target"
                                         class="border-border-1 border-b px-2 py-2 text-center font-normal"
                                     >
-                                        {{ t("editorial.col.publishBmm") }}
-                                    </th>
-                                    <th
-                                        class="border-border-1 border-b px-2 py-2 text-center font-normal"
-                                    >
-                                        {{ t("editorial.col.publishBcc") }}
+                                        {{ t(`editorial.col.${p.field}`) }}
                                     </th>
                                     <th
                                         v-if="isLive"
@@ -2518,7 +2503,7 @@ onBeforeRouteLeave(() => {
                                         {{ t("editorial.col.from") }}
                                     </th>
                                     <th
-                                        v-if="effectiveMode === 'edit'"
+                                        v-if="isEdit"
                                         class="border-border-1 border-b py-2 pl-2"
                                     ></th>
                                 </tr>
@@ -2537,7 +2522,7 @@ onBeforeRouteLeave(() => {
                                                 : '',
                                             i === dragIndex ? 'opacity-40' : '',
                                             // the row I and O set
-                                            effectiveMode === 'edit' &&
+                                            isEdit &&
                                             i === currentIndex &&
                                             i !== activeIndex
                                                 ? 'bg-surface-indent'
@@ -2554,9 +2539,7 @@ onBeforeRouteLeave(() => {
                                             // first line: the cells share py-2, so
                                             // the switches and the play button land
                                             // within a pixel or two of it.
-                                            effectiveMode === 'simple'
-                                                ? '[&>td]:align-top'
-                                                : '',
+                                            !isEdit ? '[&>td]:align-top' : '',
                                         ]"
                                         @focusin="currentRowKey = row.key"
                                         @dragover.prevent="onDragOver(i)"
@@ -2564,7 +2547,7 @@ onBeforeRouteLeave(() => {
                                         @dragend="onDragEnd"
                                     >
                                         <td
-                                            v-if="effectiveMode === 'edit'"
+                                            v-if="isEdit"
                                             class="py-2 pl-2 select-none"
                                             @mousedown.capture="noteModifier"
                                         >
@@ -2586,7 +2569,7 @@ onBeforeRouteLeave(() => {
                                             class="py-2 pl-3 whitespace-nowrap"
                                         >
                                             <DesignInput
-                                                v-if="effectiveMode === 'edit'"
+                                                v-if="isEdit"
                                                 v-model="row.start"
                                                 data-field="start"
                                                 class="w-28"
@@ -2611,7 +2594,7 @@ onBeforeRouteLeave(() => {
                                         </td>
                                         <td class="py-2 pr-2 pl-3">
                                             <div
-                                                v-if="effectiveMode === 'edit'"
+                                                v-if="isEdit"
                                                 class="flex min-w-56 flex-col gap-1.5"
                                             >
                                                 <DesignInput
@@ -2733,10 +2716,7 @@ onBeforeRouteLeave(() => {
                                                 {{ row.bibleVerses }}
                                             </p>
                                         </td>
-                                        <td
-                                            v-if="effectiveMode === 'edit'"
-                                            class="px-2 py-2"
-                                        >
+                                        <td v-if="isEdit" class="px-2 py-2">
                                             <div
                                                 class="flex min-w-44 flex-col gap-1.5"
                                             >
@@ -2763,10 +2743,7 @@ onBeforeRouteLeave(() => {
                                                 />
                                             </div>
                                         </td>
-                                        <td
-                                            v-if="effectiveMode === 'edit'"
-                                            class="px-2 py-2"
-                                        >
+                                        <td v-if="isEdit" class="px-2 py-2">
                                             <div class="flex flex-col gap-1.5">
                                                 <div
                                                     v-if="!isLive"
@@ -2820,7 +2797,7 @@ onBeforeRouteLeave(() => {
                                             @change="persistComment(row)"
                                         >
                                             <DesignInput
-                                                v-if="effectiveMode === 'edit'"
+                                                v-if="isEdit"
                                                 v-model="row.comment"
                                                 data-field="comment"
                                             />
@@ -2846,10 +2823,7 @@ onBeforeRouteLeave(() => {
                                                 "
                                             />
                                             <p
-                                                v-if="
-                                                    row.id &&
-                                                    commentingOn(row.id)
-                                                "
+                                                v-if="commenters.get(row.id)"
                                                 class="text-caption-2 text-text-hint mt-1 flex items-center gap-1"
                                             >
                                                 <Icon
@@ -2860,7 +2834,7 @@ onBeforeRouteLeave(() => {
                                                     t(
                                                         "editorial.isCommenting",
                                                         {
-                                                            name: commentingOn(
+                                                            name: commenters.get(
                                                                 row.id,
                                                             ),
                                                         },
@@ -2868,32 +2842,18 @@ onBeforeRouteLeave(() => {
                                                 }}
                                             </p>
                                         </td>
-                                        <td class="px-2 py-2">
+                                        <td
+                                            v-for="p in PUBLISH_TARGETS"
+                                            :key="p.target"
+                                            class="px-2 py-2"
+                                        >
                                             <div class="flex justify-center">
                                                 <DesignSwitch
-                                                    :model-value="
-                                                        row.publishBmm
-                                                    "
+                                                    :model-value="row[p.field]"
                                                     @update:model-value="
                                                         onPublishToggle(
                                                             row,
-                                                            'bmm',
-                                                            $event,
-                                                        )
-                                                    "
-                                                />
-                                            </div>
-                                        </td>
-                                        <td class="px-2 py-2">
-                                            <div class="flex justify-center">
-                                                <DesignSwitch
-                                                    :model-value="
-                                                        row.publishBcc
-                                                    "
-                                                    @update:model-value="
-                                                        onPublishToggle(
-                                                            row,
-                                                            'bcc',
+                                                            p.target,
                                                             $event,
                                                         )
                                                     "
@@ -2906,10 +2866,7 @@ onBeforeRouteLeave(() => {
                                         >
                                             {{ sourceLabel(row) }}
                                         </td>
-                                        <td
-                                            v-if="effectiveMode === 'edit'"
-                                            class="py-2 pl-2"
-                                        >
+                                        <td v-if="isEdit" class="py-2 pl-2">
                                             <div
                                                 class="flex items-center gap-0.5"
                                             >
@@ -2947,7 +2904,7 @@ onBeforeRouteLeave(() => {
                                     Time no section covers: a placeholder, not
                                     a row, until it is made into one.
                                 -->
-                                    <tr v-if="gapAfter(i)">
+                                    <tr v-if="gaps[i]">
                                         <td
                                             colspan="99"
                                             class="border-border-1/50 border-b px-2 py-1.5"
@@ -2963,20 +2920,19 @@ onBeforeRouteLeave(() => {
                                                     {{ t("editorial.gap") }} ·
                                                     {{
                                                         displayMs(
-                                                            gapAfter(i)!
-                                                                .startMs,
+                                                            gaps[i]!.startMs,
                                                         )
                                                     }}
                                                     –
                                                     {{
                                                         displayMs(
-                                                            gapAfter(i)!.endMs,
+                                                            gaps[i]!.endMs,
                                                         )
                                                     }}
                                                     ({{
                                                         formatTimecode(
-                                                            gapAfter(i)!.endMs -
-                                                                gapAfter(i)!
+                                                            gaps[i]!.endMs -
+                                                                gaps[i]!
                                                                     .startMs,
                                                             true,
                                                         )
@@ -3000,7 +2956,7 @@ onBeforeRouteLeave(() => {
                     </div>
 
                     <DesignButton
-                        v-if="effectiveMode === 'edit' && !isLive"
+                        v-if="isEdit && !isLive"
                         variant="tertiary"
                         icon="tabler:plus"
                         class="mt-3"
@@ -3009,7 +2965,7 @@ onBeforeRouteLeave(() => {
                         {{ t("editorial.addRow") }}
                     </DesignButton>
                     <p
-                        v-if="effectiveMode === 'edit' && rows.length"
+                        v-if="isEdit && rows.length"
                         class="text-caption-1 text-text-hint mt-2"
                     >
                         {{
