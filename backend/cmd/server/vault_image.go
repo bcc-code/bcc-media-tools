@@ -44,16 +44,11 @@ func (h *vaultImageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	width := 400
-	if s := r.URL.Query().Get("width"); s != "" {
-		if n, err := strconv.Atoi(s); err == nil && n > 0 && n <= 1600 {
-			width = n
-		}
-	}
+	width := clampInt(r.URL.Query().Get("width"), 400, 1, 1600)
 
 	cacheKey := vxID + "|" + strconv.Itoa(width)
 	if data, ok := h.cache.Get(cacheKey); ok {
-		writeImage(w, data, "HIT")
+		writeCached(w, data, "image/jpeg", 86400, "HIT")
 		return
 	}
 
@@ -104,14 +99,7 @@ func (h *vaultImageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	out := buf.Bytes()
 	h.cache.Add(cacheKey, out)
-	writeImage(w, out, "MISS")
-}
-
-func writeImage(w http.ResponseWriter, data []byte, cacheStatus string) {
-	w.Header().Set("Content-Type", "image/jpeg")
-	w.Header().Set("Cache-Control", "private, max-age=86400")
-	w.Header().Set("X-Cache", cacheStatus)
-	_, _ = w.Write(data)
+	writeCached(w, out, "image/jpeg", 86400, "MISS")
 }
 
 // scaleToWidth proportionally resizes src to the given width, preserving aspect.
