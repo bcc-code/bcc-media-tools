@@ -24,14 +24,6 @@ type uploadHandler struct {
 	TempPath       string
 }
 
-func getQueue() string {
-	queue := os.Getenv("QUEUE")
-	if queue == "" {
-		queue = "worker"
-	}
-	return queue
-}
-
 // ServeHTTP handles the upload request
 //
 // The low level approach is used here inorder to handle the multipart form data
@@ -114,11 +106,6 @@ func (u uploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Trigger flow
-	queue := getQueue()
-	workflowOptions := client.StartWorkflowOptions{
-		TaskQueue: queue,
-	}
-
 	trackID, err := strconv.Atoi(formData["trackId"])
 	if err != nil {
 		log.L.Error().Err(err).Str("trackId", formData["trackId"]).Msg("invalid track id")
@@ -138,7 +125,7 @@ func (u uploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	isPodcast := formData["contentType"] == "podcast"
 
-	_, err = u.TemporalClient.ExecuteWorkflow(r.Context(), workflowOptions, ingestworkflows.BmmIngestUpload, ingestworkflows.BmmSimpleUploadParams{
+	_, err = u.TemporalClient.ExecuteWorkflow(r.Context(), workflowOptions(""), ingestworkflows.BmmIngestUpload, ingestworkflows.BmmSimpleUploadParams{
 		Title:                     formData["title"],
 		Language:                  convertBMMLanguageCodeToMB(formData["file_language"]),
 		TrackID:                   trackID,

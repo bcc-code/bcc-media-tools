@@ -18,13 +18,6 @@ type ShortsAPI struct {
 	cantemoClient  *cantemo.Client
 }
 
-func NewShortsAPI(temporalClient client.Client, cantemoClient *cantemo.Client) *ShortsAPI {
-	return &ShortsAPI{
-		temporalClient: temporalClient,
-		cantemoClient:  cantemoClient,
-	}
-}
-
 // GetShortsPreview resolves the source-video preview URL for the shorts editor.
 // Access is gated by shorts permission alone.
 func (s ShortsAPI) GetShortsPreview(ctx context.Context, req *connect.Request[apiv1.GetPreviewRequest]) (*connect.Response[apiv1.Preview], error) {
@@ -127,11 +120,7 @@ func (s ShortsAPI) startShort(ctx context.Context, msg *apiv1.SubmitShortRequest
 		Float64("out", msg.GetOutSeconds()).
 		Msg("shorts: submitting for generation")
 
-	workflowOptions := client.StartWorkflowOptions{
-		TaskQueue: getQueue(),
-	}
-
-	return s.temporalClient.ExecuteWorkflow(ctx, workflowOptions, exportworkflows.GenerateShort, exportworkflows.GenerateShortDataParams{
+	return s.temporalClient.ExecuteWorkflow(ctx, workflowOptions(""), exportworkflows.GenerateShort, exportworkflows.GenerateShortDataParams{
 		VXID:          msg.GetVXID(),
 		InSeconds:     msg.GetInSeconds(),
 		OutSeconds:    msg.GetOutSeconds(),

@@ -17,7 +17,7 @@ func Test_getToken(t *testing.T) {
 	clientSecret := os.Getenv("BMM_CLIENT_SECRET")
 	audience := os.Getenv("BMM_AUDIENCE")
 
-	res, err := GetToken(tokenBaseURL, clientID, clientSecret, audience)
+	res, err := TokenSource(tokenBaseURL, clientID, clientSecret, audience).Token()
 	assert.NoError(t, err)
 	assert.NotEmpty(t, res)
 }

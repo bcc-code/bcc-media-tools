@@ -17,22 +17,20 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/go-resty/resty/v2"
+	"golang.org/x/oauth2"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type BMMApi struct {
 	client *resty.Client
-	token  *bmm.BMMToken
 }
 
-func NewBMMApi(baseURL string, token *bmm.BMMToken) *BMMApi {
-	b := &BMMApi{}
-	b.client = resty.New()
-	b.client.BaseURL = baseURL
-	b.client.SetHeader("Accept-Language", "nb")
-	b.token = token
-
-	return b
+// NewBMMApi: every request carries a token from tokens.
+func NewBMMApi(baseURL string, tokens oauth2.TokenSource) *BMMApi {
+	client := resty.NewWithClient(oauth2.NewClient(context.Background(), tokens)).
+		SetBaseURL(baseURL).
+		SetHeader("Accept-Language", "nb")
+	return &BMMApi{client: client}
 }
 
 type bmmYear struct {
@@ -51,9 +49,7 @@ func (a BMMApi) GetYears(_ context.Context, req *connect.Request[apiv1.GetYearsR
 		a.client.BaseURL = os.Getenv("BMM_BASE_URL")
 	}
 
-	yearReq := a.client.R().
-		SetAuthToken(a.token.GetAccessToken()).
-		SetResult(&[]bmmYear{})
+	yearReq := a.client.R().SetResult(&[]bmmYear{})
 
 	yearsResponse, err := yearReq.Get("/facets/album_published/years")
 	if err != nil {
@@ -116,9 +112,7 @@ func (a BMMApi) GetAlbums(_ context.Context, req *connect.Request[apiv1.GetAlbum
 
 	setBmmEnvironment(a.client, req.Msg.Environment)
 
-	albumsReq := a.client.R().
-		SetAuthToken(a.token.GetAccessToken()).
-		SetResult(&[]BMMItem{})
+	albumsReq := a.client.R().SetResult(&[]BMMItem{})
 
 	albumsResponse, err := albumsReq.Get(fmt.Sprintf("/album/published/%d/", req.Msg.Year))
 	if err != nil {
@@ -150,9 +144,7 @@ func (a BMMApi) GetAlbumTracks(_ context.Context, req *connect.Request[apiv1.Get
 
 	setBmmEnvironment(a.client, req.Msg.Environment)
 
-	tracksReq := a.client.R().
-		SetAuthToken(a.token.GetAccessToken()).
-		SetResult(&BMMItem{})
+	tracksReq := a.client.R().SetResult(&BMMItem{})
 
 	res, err := tracksReq.Get(fmt.Sprintf("/album/%s", req.Msg.AlbumId))
 	if err != nil {
@@ -186,7 +178,7 @@ func (a BMMApi) GetPodcastTracks(_ context.Context, req *connect.Request[apiv1.G
 	setBmmEnvironment(a.client, req.Msg.Environment)
 
 	tracksReq := a.client.R().
-		SetAuthToken(a.token.GetAccessToken()).SetResult(&[]BMMItem{})
+		SetResult(&[]BMMItem{})
 
 	res, err := tracksReq.Get(fmt.Sprintf("/track?tags=%s&size=%d&unpublished=show", url.QueryEscape(req.Msg.PodcastTag), req.Msg.Limit))
 	if err != nil {
@@ -224,7 +216,7 @@ func languageListToApi(languages []string) *apiv1.LanguageList {
 func (a BMMApi) GetLanguages(_ context.Context, req *connect.Request[apiv1.GetAvailableLanguagesRequest]) (*connect.Response[apiv1.LanguageList], error) {
 	setBmmEnvironment(a.client, req.Msg.Environment)
 
-	overviewRequest := a.client.R().SetAuthToken(a.token.GetAccessToken()).SetResult(&BMMApiOverview{})
+	overviewRequest := a.client.R().SetResult(&BMMApiOverview{})
 	res, err := overviewRequest.Get("/")
 	if err != nil {
 		return nil, err
@@ -247,7 +239,7 @@ func (a BMMApi) GetBMMTranscription(_ context.Context, req *connect.Request[apiv
 		return nil, err
 	}
 
-	bmmReq := a.client.R().SetAuthToken(a.token.GetAccessToken()).SetResult([]*apiv1.Segments{})
+	bmmReq := a.client.R().SetResult([]*apiv1.Segments{})
 	res, err := bmmReq.Get(fmt.Sprintf("track/%s/transcription/%s?unpublished=show", id.String(), lang.BMMLanguageCode))
 
 	if err != nil {

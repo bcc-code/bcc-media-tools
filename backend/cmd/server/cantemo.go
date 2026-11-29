@@ -14,12 +14,6 @@ type CantemoAPI struct {
 	temporalClient client.Client
 }
 
-func NewCantemoAPI(temporalClient client.Client) *CantemoAPI {
-	return &CantemoAPI{
-		temporalClient: temporalClient,
-	}
-}
-
 // TriggerCantemoAction starts one of the fire-and-forget workflows exposed by the
 // Cantemo action panel. Each action is gated by its own permission.
 func (c CantemoAPI) TriggerCantemoAction(ctx context.Context, req *connect.Request[apiv1.TriggerCantemoActionRequest]) (*connect.Response[apiv1.Void], error) {
@@ -31,10 +25,6 @@ func (c CantemoAPI) TriggerCantemoAction(ctx context.Context, req *connect.Reque
 	vxID := req.Msg.GetVXID()
 	if vxID == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing VXID"))
-	}
-
-	workflowOptions := client.StartWorkflowOptions{
-		TaskQueue: getQueue(),
 	}
 
 	var (
@@ -71,7 +61,7 @@ func (c CantemoAPI) TriggerCantemoAction(ctx context.Context, req *connect.Reque
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("unknown action %v", req.Msg.GetAction()))
 	}
 
-	_, err = c.temporalClient.ExecuteWorkflow(ctx, workflowOptions, workflow, params)
+	_, err = c.temporalClient.ExecuteWorkflow(ctx, workflowOptions(""), workflow, params)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}

@@ -58,8 +58,8 @@ type playoutClient interface {
 	ListEvents(context.Context) ([]playout.Event, error)
 }
 
-func NewEditorialAPI(db *sql.DB, vs vidispine.Client, cantemoClient *cantemo.Client, playoutClient playoutClient) *EditorialAPI {
-	return &EditorialAPI{db: db, queries: editorial.New(db), vidispine: vs, cantemo: cantemoClient, playout: playoutClient, hub: newEditorialHub(), frequent: &frequentContributors{}, suggestions: newMemberSuggestions(), assetDates: &sync.Map{}}
+func NewEditorialAPI(db *sql.DB, vs vidispine.Client, cantemoClient *cantemo.Client, playoutClient playoutClient, memberSearcher members.Searcher, vsMetadata vidispineMetadata) *EditorialAPI {
+	return &EditorialAPI{db: db, queries: editorial.New(db), vidispine: vs, cantemo: cantemoClient, playout: playoutClient, hub: newEditorialHub(), vsMetadata: vsMetadata, members: memberSearcher, people: members.NewCache(memberSearcher), frequent: newFrequentContributors(), suggestions: newMemberSuggestions(), assetDates: &sync.Map{}}
 }
 
 // editorialPreviewPath is what the client gets as a session's preview_url: a
