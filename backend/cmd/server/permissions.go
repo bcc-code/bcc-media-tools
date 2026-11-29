@@ -2,11 +2,12 @@ package main
 
 import (
 	apiv1 "bcc-media-tools/api/v1"
+	"cmp"
 	"context"
 	"encoding/json"
 	"os"
 	"path"
-	"sort"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -53,7 +54,7 @@ func (_ PermissionsAPI) DeletePermissions(_ context.Context, req *connect.Reques
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
-	delete(permissions, req.Msg.Email)
+	delete(permissions, strings.ToLower(req.Msg.Email))
 
 	err = writePermissionsFile(permissions)
 	if err != nil {
@@ -102,51 +103,20 @@ func writePermissionsFile(permissions map[string]*apiv1.Permissions) error {
 		return err
 	}
 
-	err = os.WriteFile(PermissionsFile, permissionsBytes, 0644)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return os.WriteFile(PermissionsFile, permissionsBytes, 0644)
 }
 
+// PermissionsForEmail is what the permissions file gives email; someone not
+// in it gets none. Proto getters are nil-safe, so missing sections need no
+// defaults.
 func PermissionsForEmail(email string) *apiv1.Permissions {
 	email = strings.ToLower(email)
 	permissions, _ := readPermissionsFile()
-	if permissions != nil {
-		if perms, ok := permissions[email]; ok {
-			sort.Slice(perms.Bmm.Podcasts, func(i, j int) bool {
-				return perms.Bmm.Podcasts[i] > perms.Bmm.Podcasts[j]
-			})
-			perms.Email = email
-			return perms
-		}
+	perms, ok := permissions[email]
+	if !ok {
+		return &apiv1.Permissions{Email: email}
 	}
-
-	return &apiv1.Permissions{
-		Admin: false,
-		Email: email,
-		Bmm: &apiv1.BMMPermission{
-			Albums:    make([]string, 0),
-			Languages: make([]string, 0),
-			Admin:     false,
-		},
-		Transcription: &apiv1.TranscriptionPermission{
-			Admin:       false,
-			Mediabanken: false,
-		},
-		Export: &apiv1.ExportPermission{
-			Destinations: make([]string, 0),
-			Admin:        false,
-		},
-		VbExport: &apiv1.VBExportPermission{
-			Destinations: make([]string, 0),
-			Admin:        false,
-		},
-		Cantemo:    &apiv1.CantemoPermission{},
-		Vault:      &apiv1.VaultPermission{},
-		Shorts:     &apiv1.ShortsPermission{},
-		Editorial:  &apiv1.EditorialPermission{},
-		LiveIngest: &apiv1.LiveIngestPermission{},
-	}
+	slices.SortFunc(perms.GetBmm().GetPodcasts(), func(a, b string) int { return cmp.Compare(b, a) })
+	perms.Email = email
+	return perms
 }
