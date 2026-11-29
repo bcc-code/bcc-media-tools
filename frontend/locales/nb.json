@@ -445,7 +445,11 @@
             "linked": "Koblet til BCC Members",
             "remove": "Fjern {name}",
             "enterToAdd": "Ikke i lista? Trykk Enter for å legge til navnet som skrevet.",
-            "frequent": "Faste medvirkende. Skriv for å søke i BCC Members."
+            "frequent": "Faste medvirkende. Skriv for å søke i BCC Members.",
+            "likely": "Trolig {name}. Klikk for å koble.",
+            "linkTo": "Koble {name} til en person i BCC Members",
+            "bestMatch": "Beste treff",
+            "keepUnlinked": "Ingen av disse: behold navnet ukoblet"
         }
     },
     "vault": {

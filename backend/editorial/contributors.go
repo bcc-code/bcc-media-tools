@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Contributor is one of a marker's contributors. MemberUID is the BCC Members
@@ -119,4 +120,33 @@ func ContributorNames(list []Contributor) []string {
 		names[i] = c.Name
 	}
 	return names
+}
+
+// LikelySameName reports whether a member named memberName is likely the
+// person given as name, by Playout or by hand: name has two words or more,
+// each starts a word of memberName, and its last word, the surname, is one of
+// them whole. "Kåre J. Smith" is likely "Kåre Johan Smith", not "Kåre Smithson".
+func LikelySameName(memberName, name string) bool {
+	given := nameWords(strings.ToLower(name))
+	if len(given) < 2 || !matchesWords(memberName, name) {
+		return false
+	}
+	return slices.Contains(nameWords(strings.ToLower(memberName)), given[len(given)-1])
+}
+
+// SearchTerms is name for a Members search: its words without initials,
+// which a search may not match ("Kåre J. Smith" → "Kåre Smith"). Empty for
+// one word, which LikelySameName finds too little to go on.
+func SearchTerms(name string) string {
+	words := nameWords(name)
+	if len(words) < 2 {
+		return ""
+	}
+	var out []string
+	for _, w := range words {
+		if utf8.RuneCountInString(w) > 1 {
+			out = append(out, w)
+		}
+	}
+	return strings.Join(out, " ")
 }

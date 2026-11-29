@@ -445,7 +445,11 @@
             "linked": "Linked to BCC Members",
             "remove": "Remove {name}",
             "enterToAdd": "Not listed? Press Enter to add the name as typed.",
-            "frequent": "Frequent contributors. Type to search BCC Members."
+            "frequent": "Frequent contributors. Type to search BCC Members.",
+            "likely": "Likely {name}. Click to link.",
+            "linkTo": "Link {name} to a person in BCC Members",
+            "bestMatch": "Best match",
+            "keepUnlinked": "Not one of these: keep the name unlinked"
         }
     },
     "vault": {

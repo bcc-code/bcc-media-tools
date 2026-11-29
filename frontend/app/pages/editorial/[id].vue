@@ -109,6 +109,17 @@ const rows = ref<Row[]>([]);
 const loading = ref(true);
 const notFound = ref(false);
 
+// Likely people for names linked to no one (Playout often sends no member
+// uid), offered on their chips.
+provideMemberSuggestions(
+    sessionId,
+    computed(() =>
+        rows.value.flatMap((r) =>
+            r.contributorList.filter((c) => !c.memberUid).map((c) => c.name),
+        ),
+    ),
+);
+
 // A live session is logged in real time: no recording yet, times are this
 // computer's clock (shown in Oslo time), and Playout fills in the details.
 const isLive = computed(() => session.value?.kind === "live");
