@@ -161,9 +161,9 @@ const text = computed(() => {
     >
         <div class="min-w-0 grow">
             <div class="text-text-hint flex gap-2 text-sm tabular-nums">
-                <p>{{ formatTime(segment.start) }}</p>
+                <p>{{ formatTimecode(segment.start * 1000, true) }}</p>
                 -
-                <p>{{ formatTime(segment.end) }}</p>
+                <p>{{ formatTimecode(segment.end * 1000, true) }}</p>
             </div>
             <div
                 ref="field"

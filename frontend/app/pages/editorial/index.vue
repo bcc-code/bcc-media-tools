@@ -27,16 +27,6 @@ async function load() {
 }
 onMounted(load);
 
-const dateTimeFormatter = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/Oslo",
-    dateStyle: "medium",
-    timeStyle: "short",
-});
-function formatDateTime(ts?: Timestamp): string {
-    if (!ts) return "";
-    return dateTimeFormatter.format(timestampDate(ts));
-}
-
 const createOpen = ref(false);
 const newVxid = ref("");
 const newTitle = ref("");
@@ -63,21 +53,15 @@ watch(createOpen, (open) => {
 const newStart = computed(() =>
     osloToDate(newStartDate.value, newStartTime.value),
 );
-const playoutEvents = ref<PlayoutEvent[]>([]);
-const loadingPlayoutEvents = ref(false);
-let playoutEventsLoaded = false;
+const {
+    events: playoutEvents,
+    loading: loadingPlayoutEvents,
+    load: loadPlayoutEvents,
+} = usePlayoutEvents();
 
 watch([newKind, createOpen], async ([kind, open]) => {
-    if (kind !== "live" || !open || playoutEventsLoaded) return;
-    loadingPlayoutEvents.value = true;
-    try {
-        playoutEvents.value = (await api.listPlayoutEvents({})).events;
-        playoutEventsLoaded = true;
-    } catch {
+    if (kind === "live" && open && !(await loadPlayoutEvents()))
         toaster.create({ title: t("editorial.importFailed"), type: "error" });
-    } finally {
-        loadingPlayoutEvents.value = false;
-    }
 });
 
 const canCreate = computed(() =>
@@ -169,7 +153,7 @@ async function create() {
                                 ·
                                 {{
                                     t("editorial.lastUpdated", {
-                                        date: formatDateTime(s.updatedAt),
+                                        date: formatOsloDateTime(s.updatedAt),
                                     })
                                 }}
                             </template>
@@ -217,23 +201,12 @@ async function create() {
                     :label="t('editorial.titleLabel')"
                 />
                 <template v-if="newKind === 'live'">
-                    <div class="flex flex-wrap gap-3">
-                        <DesignInput
-                            v-model="newStartDate"
-                            type="date"
-                            :label="t('editorial.meetingDate')"
-                            class="min-w-40 grow"
-                        />
-                        <DesignInput
-                            v-model="newStartTime"
-                            placeholder="HH:MM"
-                            :invalid="
-                                !!newStartTime && !isClockTime(newStartTime)
-                            "
-                            :label="t('editorial.meetingStart')"
-                            class="min-w-28 grow"
-                        />
-                    </div>
+                    <EditorialOsloDateTime
+                        v-model:date="newStartDate"
+                        v-model:time="newStartTime"
+                        :date-label="t('editorial.meetingDate')"
+                        :time-label="t('editorial.meetingStart')"
+                    />
                     <p class="text-caption-1 text-text-muted">
                         {{ t("editorial.playoutEventLabel") }}
                     </p>

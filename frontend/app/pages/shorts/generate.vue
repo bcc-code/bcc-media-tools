@@ -405,8 +405,8 @@ useVideoKeyboardControls({
                                 "
                                 class="text-text-hint text-sm"
                             >
-                                {{ formatTime(startTime) }} -
-                                {{ formatTime(endTime) }}
+                                {{ formatTimecode(startTime * 1000, true) }} -
+                                {{ formatTimecode(endTime * 1000, true) }}
                             </p>
                         </div>
                         <DesignButton
