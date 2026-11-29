@@ -47,6 +47,11 @@ const emit = defineEmits<{
     publish: [key: string, target: "bmm" | "bcc", value: boolean];
 }>();
 
+const PUBLISH_TARGETS = [
+    { target: "bmm", field: "publishBmm", name: "BMM" },
+    { target: "bcc", field: "publishBcc", name: "BCC Media" },
+] as const;
+
 const { t } = useI18n();
 
 // Inserted into the comment text itself, so they stay Norwegian whatever the
@@ -296,27 +301,19 @@ const current = computed(() =>
                 <div
                     class="border-border-1 divide-border-1 flex flex-col divide-y rounded-2xl border"
                 >
-                    <div class="flex min-h-13 items-center px-3.5">
+                    <div
+                        v-for="p in PUBLISH_TARGETS"
+                        :key="p.target"
+                        class="flex min-h-13 items-center px-3.5"
+                    >
                         <DesignSwitch
-                            :model-value="current.publishBmm"
-                            :label="t('editorial.publishTo', { target: 'BMM' })"
-                            class="w-full"
-                            @update:model-value="
-                                emit('publish', current.key, 'bmm', $event)
-                            "
-                        />
-                    </div>
-                    <div class="flex min-h-13 items-center px-3.5">
-                        <DesignSwitch
-                            :model-value="current.publishBcc"
+                            :model-value="current[p.field]"
                             :label="
-                                t('editorial.publishTo', {
-                                    target: 'BCC Media',
-                                })
+                                t('editorial.publishTo', { target: p.name })
                             "
                             class="w-full"
                             @update:model-value="
-                                emit('publish', current.key, 'bcc', $event)
+                                emit('publish', current.key, p.target, $event)
                             "
                         />
                     </div>
