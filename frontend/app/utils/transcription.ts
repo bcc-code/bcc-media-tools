@@ -1,4 +1,6 @@
+import { downloadBlob } from "./download";
 import { generateRandomId } from "./id";
+import { formatTimecode } from "./timecode";
 
 export type Segment = {
     // Client-side only, stripped before submitting. Rows are addressed by uid
@@ -401,38 +403,6 @@ export type TranscriptionResult = {
     segments: Segment[];
 };
 
-function downloadStringContent(
-    content: string,
-    filename: string,
-    type: string,
-) {
-    const blob = new Blob([content], { type });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.download = filename;
-    a.href = url;
-    a.click();
-    URL.revokeObjectURL(url);
-}
-
-export function formatTime(seconds: number) {
-    // Calculate hours, minutes, seconds, and milliseconds
-    const hours = Math.floor(seconds / 3600);
-    seconds = seconds % 3600; // Remaining seconds
-    const minutes = Math.floor(seconds / 60);
-    seconds = seconds % 60; // Remaining seconds
-    const milliseconds = Math.round((seconds % 1) * 1000); // Get milliseconds
-    seconds = Math.floor(seconds); // Get whole seconds
-
-    // Pad with zeros to ensure HH:MM:SS.ttt format
-    const formattedHours = hours.toString().padStart(2, "0");
-    const formattedMinutes = minutes.toString().padStart(2, "0");
-    const formattedSeconds = seconds.toString().padStart(2, "0");
-    const formattedMilliseconds = milliseconds.toString().padStart(3, "0");
-
-    return `${formattedHours}:${formattedMinutes}:${formattedSeconds}.${formattedMilliseconds}`;
-}
-
 export function secondsFromFormattedTime(time: string) {
     const [timeparts, milliseconds] = time.split(".");
     const [hours, minutes, seconds] = timeparts!.split(":");
@@ -458,18 +428,21 @@ export function downloadTranscriptionSRT(
             for (const w of s.words) {
                 i++;
                 srt += `${i}\n`;
-                srt += `${formatTime(w.start)} --> ${formatTime(w.end)}\n`;
+                srt += `${formatTimecode(w.start * 1000, true)} --> ${formatTimecode(w.end * 1000, true)}\n`;
                 srt += `${w.text}\n\n`;
             }
         } else {
             i++;
             srt += `${i}\n`;
-            srt += `${formatTime(s.start)} --> ${formatTime(s.end)}\n`;
+            srt += `${formatTimecode(s.start * 1000, true)} --> ${formatTimecode(s.end * 1000, true)}\n`;
             srt += `${s.text}\n\n`;
         }
     }
 
-    return downloadStringContent(srt, filename + ".srt", "text/plain");
+    return downloadBlob(
+        new Blob([srt], { type: "text/plain" }),
+        filename + ".srt",
+    );
 }
 
 export function downloadTranscriptionJSON(
@@ -478,9 +451,8 @@ export function downloadTranscriptionJSON(
 ) {
     const data = JSON.stringify(toTranscription(segments));
     filename = filename.split(".").slice(0, -1).join(".") || filename;
-    return downloadStringContent(
-        data,
+    return downloadBlob(
+        new Blob([data], { type: "application/json" }),
         filename + "-edited.json",
-        "application/json",
     );
 }

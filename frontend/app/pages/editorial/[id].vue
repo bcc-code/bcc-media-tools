@@ -155,32 +155,9 @@ const modeItems = computed(() => [
 const dirty = ref(false);
 let hydrated = false;
 
-// "HH:MM:SS", or "HH:MM:SS.mmm" with withMs (the edit view edits to the
-// millisecond).
-function formatMs(ms: number, withMs = false): string {
-    const clamped = Math.max(0, Math.round(ms));
-    const total = Math.floor(clamped / 1000);
-    const h = Math.floor(total / 3600);
-    const m = Math.floor((total % 3600) / 60);
-    const s = total % 60;
-    const pad = (n: number) => String(n).padStart(2, "0");
-    const out = `${pad(h)}:${pad(m)}:${pad(s)}`;
-    return withMs ? `${out}.${String(clamped % 1000).padStart(3, "0")}` : out;
-}
-
 // A displayed time without its milliseconds, for the read-only views.
 function withoutMs(text: string): string {
     return text.replace(/\.\d+$/, "");
-}
-
-const dateTimeFormatter = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/Oslo",
-    dateStyle: "medium",
-    timeStyle: "short",
-});
-function formatDateTime(ts?: Timestamp): string {
-    if (!ts) return "";
-    return dateTimeFormatter.format(timestampDate(ts));
 }
 
 const osloClock = new Intl.DateTimeFormat("en-GB", {
@@ -195,7 +172,7 @@ const osloClock = new Intl.DateTimeFormat("en-GB", {
 // Rows keep their times as text to the millisecond; read-only views drop
 // the milliseconds with withoutMs.
 function displayMs(ms: number): string {
-    if (!isLive.value) return formatMs(ms, true);
+    if (!isLive.value) return formatTimecode(ms, true);
     const at = clockStartMs.value + ms;
     const millis = String(((at % 1000) + 1000) % 1000).padStart(3, "0");
     return `${osloClock.format(new Date(at))}.${millis}`;
@@ -204,9 +181,9 @@ function displayMs(ms: number): string {
 // Inverse of displayMs. A live time of day is read as the moment on or after
 // the session's start, so a meeting can run past midnight.
 function parseDisplay(text: string): number {
-    if (!isLive.value) return parseTc(text);
-    const base = parseTc(osloClock.format(new Date(clockStartMs.value)));
-    let offset = parseTc(text) - base;
+    if (!isLive.value) return parseTimecode(text);
+    const base = parseTimecode(osloClock.format(new Date(clockStartMs.value)));
+    let offset = parseTimecode(text) - base;
     // the clock start itself has sub-second precision the display drops
     offset -= clockStartMs.value % 1000;
     if (offset < -12 * 3600_000) offset += 24 * 3600_000;
@@ -220,18 +197,6 @@ function startMsOf(row: Row): number {
 }
 function endMsOf(row: Row): number {
     return row.end === row.shown.end ? row.shown.endMs : parseDisplay(row.end);
-}
-
-// Parses "HH:MM:SS(.mmm)", "MM:SS" or "SS" into milliseconds; invalid → 0.
-function parseTc(tc: string): number {
-    const parts = tc
-        .trim()
-        .split(":")
-        .map((p) => Number(p));
-    if (parts.some((n) => Number.isNaN(n))) return 0;
-    let seconds = 0;
-    for (const p of parts) seconds = seconds * 60 + p;
-    return Math.max(0, Math.round(seconds * 1000));
 }
 
 let rowSeq = 0;
@@ -273,12 +238,12 @@ function durationOf(row: Row, i: number): string {
         // A live row runs until the next one; the last is still running.
         const next = rows.value[i + 1];
         if (!next) return t("editorial.running");
-        return formatMs(
+        return formatTimecode(
             startMsOf(next) - startMsOf(row),
             effectiveMode.value === "edit",
         );
     }
-    return formatMs(
+    return formatTimecode(
         endMsOf(row) - startMsOf(row),
         effectiveMode.value === "edit",
     );
@@ -1539,8 +1504,6 @@ const detailsEventId = ref("");
 const detailsStartDate = ref("");
 const detailsStartTime = ref("");
 const savingDetails = ref(false);
-const detailsEvents = ref<PlayoutEvent[]>([]);
-const loadingDetailsEvents = ref(false);
 
 // The inputs only hold minutes: an untouched start sends the exact original.
 const detailsStart = computed(() => {
@@ -1570,15 +1533,8 @@ async function openDetails() {
     detailsStartDate.value = osloDateInput(start);
     detailsStartTime.value = osloTimeInput(start);
     detailsOpen.value = true;
-    if (!isLive.value || detailsEvents.value.length) return;
-    loadingDetailsEvents.value = true;
-    try {
-        detailsEvents.value = (await api.listPlayoutEvents({})).events;
-    } catch {
+    if (isLive.value && !(await playout.load()))
         toaster.create({ title: t("editorial.importFailed"), type: "error" });
-    } finally {
-        loadingDetailsEvents.value = false;
-    }
 }
 
 async function saveDetails() {
@@ -1643,8 +1599,7 @@ function resolveImportMerge(replace: boolean) {
     pendingImport.value = [];
 }
 
-const playoutEvents = ref<PlayoutEvent[]>([]);
-const loadingPlayoutEvents = ref(false);
+const playout = usePlayoutEvents();
 
 // ── Recording window ──────────────────────────────────────
 // A Playout event covers a whole conference, so the import needs this
@@ -1660,11 +1615,6 @@ const recEndTime = ref("");
 // No usable duration, so an end can't be inferred and must be entered.
 const recNeedsEnd = computed(() => (recWindow.value?.durationMs ?? 0n) === 0n);
 
-const osloTime = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/Oslo",
-    timeStyle: "short",
-});
-
 function formatDuration(ms: number): string {
     const minutes = Math.round(ms / 60000);
     const h = Math.floor(minutes / 60);
@@ -1678,7 +1628,7 @@ const recWindowSummary = computed(() => {
     if (!w?.start || !w?.end) return "";
     const start = timestampDate(w.start);
     const end = timestampDate(w.end);
-    return `${formatDateTime(w.start)}-${osloTime.format(end)} (${formatDuration(
+    return `${formatOsloDateTime(w.start)}-${osloTimeInput(end)} (${formatDuration(
         end.getTime() - start.getTime(),
     )})`;
 });
@@ -1691,9 +1641,7 @@ watch([recDate, recStartTime], () => {
     if (recEndEdited.value || !duration) return;
     const start = osloToDate(recDate.value, recStartTime.value);
     if (start)
-        recEndTime.value = osloTime.format(
-            new Date(start.getTime() + duration),
-        );
+        recEndTime.value = osloTimeInput(new Date(start.getTime() + duration));
 });
 
 // Splits a window into the inputs, in Oslo time to match what's shown.
@@ -1701,8 +1649,8 @@ function fillRecInputs(w?: GetRecordingWindowResponse) {
     const start = w?.start ? timestampDate(w.start) : undefined;
     const end = w?.end ? timestampDate(w.end) : undefined;
     recDate.value = start ? osloDateInput(start) : "";
-    recStartTime.value = start ? osloTime.format(start) : "";
-    recEndTime.value = end ? osloTime.format(end) : "";
+    recStartTime.value = start ? osloTimeInput(start) : "";
+    recEndTime.value = end ? osloTimeInput(end) : "";
     // A stored end that isn't just start + duration was chosen deliberately;
     // don't let the follow-the-start rule overwrite it.
     const duration = Number(w?.durationMs ?? 0n);
@@ -1861,15 +1809,12 @@ async function exportExcel() {
             id: sessionId.value,
             language: locale.value,
         });
-        const blob = new Blob([res.data as BlobPart], {
-            type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = res.filename;
-        a.click();
-        URL.revokeObjectURL(url);
+        downloadBlob(
+            new Blob([res.data as BlobPart], {
+                type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            }),
+            res.filename,
+        );
         if (dirty.value) {
             toaster.create({
                 title: t("editorial.exportedSavedOnly"),
@@ -1886,16 +1831,10 @@ async function exportExcel() {
 async function openPlayoutPicker() {
     if (mutationInProgress.value) return;
     windowDialog.value = "playout";
-    loadingPlayoutEvents.value = true;
     void loadRecordingWindow();
-    try {
-        const res = await api.listPlayoutEvents({});
-        playoutEvents.value = res.events;
-    } catch {
+    if (!(await playout.load())) {
         toaster.create({ title: t("editorial.importFailed"), type: "error" });
         windowDialog.value = null;
-    } finally {
-        loadingPlayoutEvents.value = false;
     }
 }
 
@@ -2084,7 +2023,7 @@ onBeforeRouteLeave(() => {
                     >
                         {{
                             t("editorial.lastUpdated", {
-                                date: formatDateTime(session.updatedAt),
+                                date: formatOsloDateTime(session.updatedAt),
                             })
                         }}
                     </p>
@@ -2283,7 +2222,7 @@ onBeforeRouteLeave(() => {
                             <template v-else-if="lastSyncedAt">
                                 {{
                                     t("editorial.syncStatus", {
-                                        time: osloTime.format(
+                                        time: osloTimeInput(
                                             new Date(lastSyncedAt),
                                         ),
                                         next: formatCountdown(nextSyncIn),
@@ -3035,7 +2974,7 @@ onBeforeRouteLeave(() => {
                                                         )
                                                     }}
                                                     ({{
-                                                        formatMs(
+                                                        formatTimecode(
                                                             gapAfter(i)!.endMs -
                                                                 gapAfter(i)!
                                                                     .startMs,
@@ -3137,7 +3076,7 @@ onBeforeRouteLeave(() => {
                                 <span
                                     class="text-caption-1 text-text-muted tabular-nums"
                                 >
-                                    {{ formatMs(scrubMs) }}
+                                    {{ formatTimecode(scrubMs) }}
                                 </span>
                                 <span
                                     class="text-caption-1 text-text-muted tabular-nums"
@@ -3228,24 +3167,12 @@ onBeforeRouteLeave(() => {
                     placeholder="VX-123456"
                 />
                 <template v-else>
-                    <div class="flex flex-wrap gap-3">
-                        <DesignInput
-                            v-model="detailsStartDate"
-                            type="date"
-                            :label="t('editorial.meetingDate')"
-                            class="min-w-40 grow"
-                        />
-                        <DesignInput
-                            v-model="detailsStartTime"
-                            placeholder="HH:MM"
-                            :invalid="
-                                !!detailsStartTime &&
-                                !isClockTime(detailsStartTime)
-                            "
-                            :label="t('editorial.meetingStart')"
-                            class="min-w-28 grow"
-                        />
-                    </div>
+                    <EditorialOsloDateTime
+                        v-model:date="detailsStartDate"
+                        v-model:time="detailsStartTime"
+                        :date-label="t('editorial.meetingDate')"
+                        :time-label="t('editorial.meetingStart')"
+                    />
                     <p class="text-caption-1 text-text-hint">
                         {{ t("editorial.editStartHint") }}
                     </p>
@@ -3253,8 +3180,8 @@ onBeforeRouteLeave(() => {
                         {{ t("editorial.playoutEventLabel") }}
                     </p>
                     <EditorialPlayoutEventList
-                        :events="detailsEvents"
-                        :loading="loadingDetailsEvents"
+                        :events="playout.events.value"
+                        :loading="playout.loading.value"
                         :selected-id="detailsEventId"
                         @select="detailsEventId = $event.id"
                     />
@@ -3404,22 +3331,12 @@ onBeforeRouteLeave(() => {
                         v-if="recAdjusting"
                         class="bg-surface-indent flex flex-col gap-3 rounded-xl p-3"
                     >
-                        <div class="flex flex-wrap gap-3">
-                            <DesignInput
-                                v-model="recDate"
-                                type="date"
-                                :label="t('editorial.recordingDate')"
-                                class="min-w-40 grow"
-                            />
-                            <DesignInput
-                                v-model="recStartTime"
-                                placeholder="HH:MM"
-                                :invalid="
-                                    !!recStartTime && !isClockTime(recStartTime)
-                                "
-                                :label="t('editorial.recordingStartTime')"
-                                class="min-w-28 grow"
-                            />
+                        <EditorialOsloDateTime
+                            v-model:date="recDate"
+                            v-model:time="recStartTime"
+                            :date-label="t('editorial.recordingDate')"
+                            :time-label="t('editorial.recordingStartTime')"
+                        >
                             <DesignInput
                                 v-model="recEndTime"
                                 placeholder="HH:MM"
@@ -3430,7 +3347,7 @@ onBeforeRouteLeave(() => {
                                 :label="t('editorial.recordingEndTime')"
                                 class="min-w-28 grow"
                             />
-                        </div>
+                        </EditorialOsloDateTime>
                         <p class="text-caption-1 text-text-hint">
                             {{
                                 windowDialog === "attach"
@@ -3477,8 +3394,8 @@ onBeforeRouteLeave(() => {
             </template>
             <EditorialPlayoutEventList
                 v-else
-                :events="playoutEvents"
-                :loading="loadingPlayoutEvents"
+                :events="playout.events.value"
+                :loading="playout.loading.value"
                 @select="selectPlayoutEvent($event.id)"
             />
         </div>

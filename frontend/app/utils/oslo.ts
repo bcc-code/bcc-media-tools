@@ -1,5 +1,17 @@
 // Wall-clock helpers for Europe/Oslo, the zone editors read times in. Date
 // and time inputs are Oslo wall-clock; the API is UTC.
+import { timestampDate, type Timestamp } from "@bufbuild/protobuf/wkt";
+
+const osloDateTime = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Oslo",
+    dateStyle: "medium",
+    timeStyle: "short",
+});
+
+// "22 Sept 2026, 14:45"; "" without a timestamp.
+export function formatOsloDateTime(ts?: Timestamp): string {
+    return ts ? osloDateTime.format(timestampDate(ts)) : "";
+}
 
 // Europe/Oslo's offset at an instant: format it there, read it back as UTC,
 // and the gap is the offset. The inputs are wall-clock; the API is UTC.
