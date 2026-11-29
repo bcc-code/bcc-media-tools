@@ -158,7 +158,7 @@ func bmmTracksToProto(tracks []BMMItem, permissions *apiv1.Permissions) *apiv1.T
 			Id:                strconv.Itoa(track.ID),
 			Title:             track.Title,
 			PublishedAt:       timestamppb.New(track.PublishedAt),
-			Languages:         languageListToApi(lo.Intersect(track.Languages, permissions.Bmm.Languages)),
+			Languages:         languageListToApi(lo.Intersect(track.Languages, permissions.GetBmm().GetLanguages())),
 			HasTranscriptions: track.HasTranscription,
 			Transcriptions:    languageListToApi(track.TranscriptionLanguages),
 		})

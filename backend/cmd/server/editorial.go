@@ -188,27 +188,16 @@ func (e EditorialAPI) SaveEditorialSession(ctx context.Context, req *connect.Req
 }
 
 func (e EditorialAPI) SetEditorialPublish(ctx context.Context, req *connect.Request[apiv1.SetEditorialPublishRequest]) (*connect.Response[apiv1.Void], error) {
-	if _, err := requireEditorial(req, apiv1.EditorialReviewer); err != nil {
-		return nil, err
-	}
-	if req.Msg.GetSessionId() == "" || req.Msg.GetMarkerId() == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing session_id or marker_id"))
-	}
-	sessionID, markerID := req.Msg.GetSessionId(), req.Msg.GetMarkerId()
-	err := e.updateMarker(ctx, sessionID, func(qtx *editorial.Queries, now int64) (int64, error) {
+	m := req.Msg
+	return e.setMarker(ctx, req, m, apiv1.EditorialReviewer, "publish", func(qtx *editorial.Queries, now int64) (int64, error) {
 		return qtx.SetMarkerPublish(ctx, editorial.SetMarkerPublishParams{
-			PublishBmm: req.Msg.GetPublishBmm(),
-			PublishBcc: req.Msg.GetPublishBcc(),
+			PublishBmm: m.GetPublishBmm(),
+			PublishBcc: m.GetPublishBcc(),
 			UpdatedAt:  now,
-			ID:         markerID,
-			SessionID:  sessionID,
+			ID:         m.GetMarkerId(),
+			SessionID:  m.GetSessionId(),
 		})
 	})
-	if err != nil {
-		return nil, editorialErr(fmt.Errorf("editorial: set publish: %w", err))
-	}
-	e.hub.changed(sessionID)
-	return connect.NewResponse(&apiv1.Void{}), nil
 }
 
 func (e EditorialAPI) SetEditorialRedactionalApproval(ctx context.Context, req *connect.Request[apiv1.SetEditorialApprovalRequest]) (*connect.Response[apiv1.EditorialApproval], error) {
@@ -259,81 +248,71 @@ func (e EditorialAPI) setApproval(ctx context.Context, req *connect.Request[apiv
 }
 
 func (e EditorialAPI) SetEditorialComment(ctx context.Context, req *connect.Request[apiv1.SetEditorialCommentRequest]) (*connect.Response[apiv1.Void], error) {
-	if _, err := requireEditorial(req, apiv1.EditorialReviewer); err != nil {
-		return nil, err
-	}
-	if req.Msg.GetSessionId() == "" || req.Msg.GetMarkerId() == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing session_id or marker_id"))
-	}
-	sessionID, markerID := req.Msg.GetSessionId(), req.Msg.GetMarkerId()
-	err := e.updateMarker(ctx, sessionID, func(qtx *editorial.Queries, now int64) (int64, error) {
+	m := req.Msg
+	return e.setMarker(ctx, req, m, apiv1.EditorialReviewer, "comment", func(qtx *editorial.Queries, now int64) (int64, error) {
 		return qtx.SetMarkerComment(ctx, editorial.SetMarkerCommentParams{
-			Comment:   req.Msg.GetComment(),
+			Comment:   m.GetComment(),
 			UpdatedAt: now,
-			ID:        markerID,
-			SessionID: sessionID,
+			ID:        m.GetMarkerId(),
+			SessionID: m.GetSessionId(),
 		})
 	})
-	if err != nil {
-		return nil, editorialErr(fmt.Errorf("editorial: set comment: %w", err))
-	}
-	e.hub.changed(sessionID)
-	return connect.NewResponse(&apiv1.Void{}), nil
 }
 
 func (e EditorialAPI) SetEditorialName(ctx context.Context, req *connect.Request[apiv1.SetEditorialNameRequest]) (*connect.Response[apiv1.Void], error) {
-	if _, err := requireEditorial(req, apiv1.EditorialReviewer); err != nil {
-		return nil, err
-	}
-	if req.Msg.GetSessionId() == "" || req.Msg.GetMarkerId() == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing session_id or marker_id"))
-	}
-	sessionID, markerID := req.Msg.GetSessionId(), req.Msg.GetMarkerId()
-	err := e.updateMarker(ctx, sessionID, func(qtx *editorial.Queries, now int64) (int64, error) {
+	m := req.Msg
+	return e.setMarker(ctx, req, m, apiv1.EditorialReviewer, "name", func(qtx *editorial.Queries, now int64) (int64, error) {
 		return qtx.SetMarkerName(ctx, editorial.SetMarkerNameParams{
-			Name:      req.Msg.GetName(),
+			Name:      m.GetName(),
 			UpdatedAt: now,
-			ID:        markerID,
-			SessionID: sessionID,
+			ID:        m.GetMarkerId(),
+			SessionID: m.GetSessionId(),
 		})
 	})
-	if err != nil {
-		return nil, editorialErr(fmt.Errorf("editorial: set name: %w", err))
-	}
-	e.hub.changed(sessionID)
-	return connect.NewResponse(&apiv1.Void{}), nil
 }
 
 func (e EditorialAPI) SetEditorialDetails(ctx context.Context, req *connect.Request[apiv1.SetEditorialDetailsRequest]) (*connect.Response[apiv1.Void], error) {
-	if _, err := requireEditorial(req, apiv1.EditorialEditor); err != nil {
-		return nil, err
-	}
-	if req.Msg.GetSessionId() == "" || req.Msg.GetMarkerId() == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing session_id or marker_id"))
-	}
-	sessionID, markerID := req.Msg.GetSessionId(), req.Msg.GetMarkerId()
-	err := e.updateMarker(ctx, sessionID, func(qtx *editorial.Queries, now int64) (int64, error) {
+	m := req.Msg
+	return e.setMarker(ctx, req, m, apiv1.EditorialEditor, "details", func(qtx *editorial.Queries, now int64) (int64, error) {
 		n, err := qtx.SetMarkerDetails(ctx, editorial.SetMarkerDetailsParams{
-			Name:        req.Msg.GetName(),
-			Type:        req.Msg.GetType(),
-			BibleVerses: req.Msg.GetBibleVerses(),
+			Name:        m.GetName(),
+			Type:        m.GetType(),
+			BibleVerses: m.GetBibleVerses(),
 			UpdatedAt:   now,
-			ID:          markerID,
-			SessionID:   sessionID,
+			ID:          m.GetMarkerId(),
+			SessionID:   m.GetSessionId(),
 		})
 		// No row: the marker isn't in this session, so its contributors stay.
 		if err != nil || n == 0 {
 			return n, err
 		}
-		if err := qtx.DeleteContributorsForMarker(ctx, markerID); err != nil {
+		if err := qtx.DeleteContributorsForMarker(ctx, m.GetMarkerId()); err != nil {
 			return 0, err
 		}
-		return n, qtx.InsertContributors(ctx, markerID, contributorsFromProto(req.Msg.GetContributorList()))
+		return n, qtx.InsertContributors(ctx, m.GetMarkerId(), contributorsFromProto(m.GetContributorList()))
 	})
-	if err != nil {
-		return nil, editorialErr(fmt.Errorf("editorial: set details: %w", err))
+}
+
+// markerRef names one marker in one session, as the single-marker requests do.
+type markerRef interface {
+	GetSessionId() string
+	GetMarkerId() string
+}
+
+// setMarker is a single-marker write for a caller with at least role: update
+// runs in updateMarker's transaction, then the watchers are told. what names
+// the change in errors.
+func (e EditorialAPI) setMarker(ctx context.Context, req connect.AnyRequest, ref markerRef, role apiv1.EditorialRole, what string, update func(qtx *editorial.Queries, now int64) (int64, error)) (*connect.Response[apiv1.Void], error) {
+	if _, err := requireEditorial(req, role); err != nil {
+		return nil, err
 	}
-	e.hub.changed(sessionID)
+	if ref.GetSessionId() == "" || ref.GetMarkerId() == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing session_id or marker_id"))
+	}
+	if err := e.updateMarker(ctx, ref.GetSessionId(), update); err != nil {
+		return nil, editorialErr(fmt.Errorf("editorial: set %s: %w", what, err))
+	}
+	e.hub.changed(ref.GetSessionId())
 	return connect.NewResponse(&apiv1.Void{}), nil
 }
 
