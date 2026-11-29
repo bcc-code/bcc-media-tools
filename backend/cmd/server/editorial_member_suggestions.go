@@ -5,7 +5,6 @@ import (
 	"bcc-media-tools/editorial"
 	"bcc-media-tools/members"
 	"context"
-	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -77,12 +76,8 @@ func nameKey(name string) string {
 // linked under that name before, else Members' people of a likely same name.
 // Nothing is linked: an editor picks.
 func (e EditorialAPI) SuggestMembers(ctx context.Context, req *connect.Request[apiv1.SuggestMembersRequest]) (*connect.Response[apiv1.SuggestMembersResponse], error) {
-	email, err := requireEditorial(req, apiv1.EditorialEditor)
-	if err != nil {
+	if _, err := requireMembers(req); err != nil {
 		return nil, err
-	}
-	if !PermissionsForEmail(email).CanLookUpMembers() {
-		return nil, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("not authorized: needs the members permission"))
 	}
 
 	// the names once each, as first given

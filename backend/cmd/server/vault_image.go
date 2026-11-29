@@ -34,7 +34,7 @@ func newVaultImageHandler(c *cantemo.Client, token string) *vaultImageHandler {
 }
 
 func (h *vaultImageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !PermissionsForEmail(getEmailFromHttp(r)).CanVault() {
+	if !PermissionsForEmail(emailFrom(r.Header)).CanVault() {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}

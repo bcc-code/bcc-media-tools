@@ -5,7 +5,6 @@ import (
 	"bcc-media-tools/members"
 	"cmp"
 	"context"
-	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -95,12 +94,8 @@ func (f *frequentContributors) get(ctx context.Context, m members.Searcher) []me
 
 // SearchMembers suggests contributors
 func (e EditorialAPI) SearchMembers(ctx context.Context, req *connect.Request[apiv1.SearchMembersRequest]) (*connect.Response[apiv1.SearchMembersResponse], error) {
-	email, err := requireEditorial(req, apiv1.EditorialEditor)
-	if err != nil {
+	if _, err := requireMembers(req); err != nil {
 		return nil, err
-	}
-	if !PermissionsForEmail(email).CanLookUpMembers() {
-		return nil, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("not authorized: needs the members permission"))
 	}
 	query := strings.TrimSpace(req.Msg.GetQuery())
 	limit := int(req.Msg.GetLimit())

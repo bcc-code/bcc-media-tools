@@ -26,7 +26,7 @@ func (h transcriptionPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Re
 
 	// Same policy as the transcription RPCs: admins always, volunteers only
 	// while the asset is shared for editing.
-	if err := h.transcription.authorize(getEmailFromHttp(r), vxID); err != nil {
+	if err := h.transcription.authorize(emailFrom(r.Header), vxID); err != nil {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}

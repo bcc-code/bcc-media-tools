@@ -32,13 +32,8 @@ func NewLiveIngestAPI(temporalClient client.Client) *LiveIngestAPI {
 // FinishLiveIngest finds the currently-running live ingest workflow(s) and sends
 // the "transfer_finished" signal so the ingest stops copying and completes.
 func (l LiveIngestAPI) FinishLiveIngest(ctx context.Context, req *connect.Request[apiv1.FinishLiveIngestRequest]) (*connect.Response[apiv1.FinishLiveIngestResponse], error) {
-	email := getEmail(req)
-	if email == "" {
-		return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("missing email header"))
-	}
-
-	if !PermissionsForEmail(email).CanLiveIngest() {
-		return nil, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("not authorized"))
+	if _, err := requirePerm(req, (*apiv1.Permissions).CanLiveIngest); err != nil {
+		return nil, err
 	}
 
 	list, err := l.temporalClient.ListWorkflow(ctx, &workflowservice.ListWorkflowExecutionsRequest{

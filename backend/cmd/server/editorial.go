@@ -62,26 +62,6 @@ func NewEditorialAPI(db *sql.DB, vs vidispine.Client, cantemoClient *cantemo.Cli
 	return &EditorialAPI{db: db, queries: editorial.New(db), vidispine: vs, cantemo: cantemoClient, playout: playoutClient, hub: newEditorialHub(), frequent: &frequentContributors{}, suggestions: newMemberSuggestions(), assetDates: &sync.Map{}}
 }
 
-// requireEditorial authenticates the caller and checks they have at least the
-// given editorial role (see apiv1.EditorialRole). Returns the email.
-func requireEditorial[T any](req *connect.Request[T], role apiv1.EditorialRole) (string, error) {
-	email := getEmail(req)
-	if email == "" {
-		return "", connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("missing email header"))
-	}
-	if PermissionsForEmail(email).EditorialRole() < role {
-		return "", connect.NewError(connect.CodePermissionDenied, fmt.Errorf("not authorized: needs the %s editorial role", editorialRoleNames[role]))
-	}
-	return email, nil
-}
-
-var editorialRoleNames = map[apiv1.EditorialRole]string{
-	apiv1.EditorialReviewer: "reviewer",
-	apiv1.EditorialEditor:   "editor",
-	apiv1.EditorialLive:     "live",
-	apiv1.EditorialAdmin:    "admin",
-}
-
 // editorialPreviewPath is what the client gets as a session's preview_url: a
 // path on this server, served by editorialPreviewHandler. Relative, so it
 // works whatever host the tools are reached on. The handler ignores vxid; it

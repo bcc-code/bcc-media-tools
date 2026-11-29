@@ -28,12 +28,8 @@ func NewShortsAPI(temporalClient client.Client, cantemoClient *cantemo.Client) *
 // GetShortsPreview resolves the source-video preview URL for the shorts editor.
 // Access is gated by shorts permission alone.
 func (s ShortsAPI) GetShortsPreview(ctx context.Context, req *connect.Request[apiv1.GetPreviewRequest]) (*connect.Response[apiv1.Preview], error) {
-	email := getEmail(req)
-	if email == "" {
-		return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("missing email header"))
-	}
-	if !PermissionsForEmail(email).CanShorts() {
-		return nil, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("not enough permissions to create shorts"))
+	if _, err := requirePerm(req, (*apiv1.Permissions).CanShorts); err != nil {
+		return nil, err
 	}
 
 	url, err := s.cantemoClient.GetPreviewUrl(req.Msg.VXID)
@@ -51,12 +47,8 @@ func (s ShortsAPI) GetShortsPreview(ctx context.Context, req *connect.Request[ap
 // user, so it exposes nothing they cannot hear by pressing play. It is
 // read-only — editing transcripts stays behind the transcription permission.
 func (s ShortsAPI) GetShortsTranscript(ctx context.Context, req *connect.Request[apiv1.GetTranscriptionReqest]) (*connect.Response[apiv1.Transcription], error) {
-	email := getEmail(req)
-	if email == "" {
-		return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("missing email header"))
-	}
-	if !PermissionsForEmail(email).CanShorts() {
-		return nil, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("not enough permissions to create shorts"))
+	if _, err := requirePerm(req, (*apiv1.Permissions).CanShorts); err != nil {
+		return nil, err
 	}
 
 	// An asset with no transcription_json yields an empty document rather than
@@ -90,12 +82,8 @@ func validateShortRange(msg *apiv1.SubmitShortRequest) error {
 // rest still run: losing four good cuts because the fifth was malformed would
 // mean redoing the whole session.
 func (s ShortsAPI) SubmitShorts(ctx context.Context, req *connect.Request[apiv1.SubmitShortsRequest]) (*connect.Response[apiv1.SubmitShortsResponse], error) {
-	email := getEmail(req)
-	if email == "" {
-		return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("missing email header"))
-	}
-	if !PermissionsForEmail(email).CanShorts() {
-		return nil, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("not enough permissions to create shorts"))
+	if _, err := requirePerm(req, (*apiv1.Permissions).CanShorts); err != nil {
+		return nil, err
 	}
 	if len(req.Msg.GetClips()) == 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("no clips to submit"))
@@ -154,12 +142,8 @@ func (s ShortsAPI) startShort(ctx context.Context, msg *apiv1.SubmitShortRequest
 }
 
 func (s ShortsAPI) SubmitShort(ctx context.Context, req *connect.Request[apiv1.SubmitShortRequest]) (*connect.Response[apiv1.Void], error) {
-	email := getEmail(req)
-	if email == "" {
-		return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("missing email header"))
-	}
-	if !PermissionsForEmail(email).CanShorts() {
-		return nil, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("not enough permissions to create shorts"))
+	if _, err := requirePerm(req, (*apiv1.Permissions).CanShorts); err != nil {
+		return nil, err
 	}
 
 	if err := validateShortRange(req.Msg); err != nil {

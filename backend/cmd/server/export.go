@@ -181,13 +181,9 @@ func assetTitle(meta *vsapi.MetadataResult) string {
 }
 
 func (e ExportAPI) GetExportConfig(ctx context.Context, req *connect.Request[apiv1.GetExportConfigRequest]) (*connect.Response[apiv1.GetExportConfigResponse], error) {
-	email := getEmail(req)
-	if email == "" {
-		return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("missing email header"))
-	}
-	perms := PermissionsForEmail(email)
-	if !perms.CanExport() {
-		return nil, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("not authorized to export"))
+	perms, err := requirePerm(req, (*apiv1.Permissions).CanExport)
+	if err != nil {
+		return nil, err
 	}
 
 	vxID := req.Msg.GetVXID()
@@ -282,13 +278,9 @@ func (e ExportAPI) getSubclips(vxID string) []*apiv1.ExportSubclip {
 }
 
 func (e ExportAPI) StartExport(ctx context.Context, req *connect.Request[apiv1.StartExportRequest]) (*connect.Response[apiv1.StartExportResponse], error) {
-	email := getEmail(req)
-	if email == "" {
-		return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("missing email header"))
-	}
-	perms := PermissionsForEmail(email)
-	if !perms.CanExport() {
-		return nil, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("not authorized to export"))
+	perms, err := requirePerm(req, (*apiv1.Permissions).CanExport)
+	if err != nil {
+		return nil, err
 	}
 
 	msg := req.Msg
@@ -397,13 +389,8 @@ func (e ExportAPI) persistSelections(vxID, audioSource string, languages []strin
 }
 
 func (e ExportAPI) ExportTimedMetadata(ctx context.Context, req *connect.Request[apiv1.ExportTimedMetadataRequest]) (*connect.Response[apiv1.Void], error) {
-	email := getEmail(req)
-	if email == "" {
-		return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("missing email header"))
-	}
-	perms := PermissionsForEmail(email)
-	if !perms.CanExportTimedMetadata() {
-		return nil, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("not authorized to export timed metadata"))
+	if _, err := requirePerm(req, (*apiv1.Permissions).CanExportTimedMetadata); err != nil {
+		return nil, err
 	}
 
 	vxID := req.Msg.GetVXID()
@@ -436,13 +423,8 @@ func (e ExportAPI) ExportTimedMetadata(ctx context.Context, req *connect.Request
 // asset list. Unknown / inaccessible ids are returned with found=false rather
 // than failing the whole request.
 func (e ExportAPI) ResolveAssets(ctx context.Context, req *connect.Request[apiv1.ResolveAssetsRequest]) (*connect.Response[apiv1.ResolveAssetsResponse], error) {
-	email := getEmail(req)
-	if email == "" {
-		return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("missing email header"))
-	}
-	perms := PermissionsForEmail(email)
-	if !perms.CanBulkExport() && !perms.CanBulkVBExport() {
-		return nil, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("not authorized for bulk export"))
+	if _, err := requirePerm(req, func(p *apiv1.Permissions) bool { return p.CanBulkExport() || p.CanBulkVBExport() }); err != nil {
+		return nil, err
 	}
 
 	// Resolve metadata concurrently (bounded), keeping input order. Unknown ids
@@ -475,13 +457,9 @@ func (e ExportAPI) ResolveAssets(ctx context.Context, req *connect.Request[apiv1
 }
 
 func (e ExportAPI) GetVBExportConfig(ctx context.Context, req *connect.Request[apiv1.GetVBExportConfigRequest]) (*connect.Response[apiv1.GetVBExportConfigResponse], error) {
-	email := getEmail(req)
-	if email == "" {
-		return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("missing email header"))
-	}
-	perms := PermissionsForEmail(email)
-	if !perms.CanVBExport() {
-		return nil, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("not authorized to export"))
+	perms, err := requirePerm(req, (*apiv1.Permissions).CanVBExport)
+	if err != nil {
+		return nil, err
 	}
 
 	vxID := req.Msg.GetVXID()
@@ -532,13 +510,9 @@ func (e ExportAPI) GetVBExportConfig(ctx context.Context, req *connect.Request[a
 }
 
 func (e ExportAPI) StartVBExport(ctx context.Context, req *connect.Request[apiv1.StartVBExportRequest]) (*connect.Response[apiv1.StartVBExportResponse], error) {
-	email := getEmail(req)
-	if email == "" {
-		return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("missing email header"))
-	}
-	perms := PermissionsForEmail(email)
-	if !perms.CanVBExport() {
-		return nil, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("not authorized to export"))
+	perms, err := requirePerm(req, (*apiv1.Permissions).CanVBExport)
+	if err != nil {
+		return nil, err
 	}
 
 	msg := req.Msg
@@ -596,8 +570,8 @@ func (e ExportAPI) StartVBExport(ctx context.Context, req *connect.Request[apiv1
 // straight from the bcc-media-flows enums, so the admin UI is always in sync
 // with what the backend actually accepts.
 func (e ExportAPI) GetExportDestinations(ctx context.Context, req *connect.Request[apiv1.Void]) (*connect.Response[apiv1.ExportDestinationsResponse], error) {
-	if !IsAdmin(req) {
-		return nil, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("not authorized"))
+	if _, err := requirePerm(req, (*apiv1.Permissions).GetAdmin); err != nil {
+		return nil, err
 	}
 	return connect.NewResponse(&apiv1.ExportDestinationsResponse{
 		Vx: vxUIDestinations(),

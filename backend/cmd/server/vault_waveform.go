@@ -29,7 +29,7 @@ func newVaultWaveformHandler(vault *VaultAPI) *vaultWaveformHandler {
 var hexColor = regexp.MustCompile(`^[0-9a-fA-F]{6}$`)
 
 func (h *vaultWaveformHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !PermissionsForEmail(getEmailFromHttp(r)).CanVault() {
+	if !PermissionsForEmail(emailFrom(r.Header)).CanVault() {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}

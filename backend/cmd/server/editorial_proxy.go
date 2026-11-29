@@ -25,7 +25,7 @@ type editorialPreviewHandler struct {
 }
 
 func (h editorialPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	email := getEmailFromHttp(r)
+	email := emailFrom(r.Header)
 	if email == "" || PermissionsForEmail(email).EditorialRole() < apiv1.EditorialReviewer {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return

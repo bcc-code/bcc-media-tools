@@ -32,7 +32,7 @@ func newVaultThumbnailHandler(vault *VaultAPI) *vaultThumbnailHandler {
 func (h *vaultThumbnailHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Vault users get thumbnails for search; shorts creators get them for the
 	// editor filmstrip.
-	perms := PermissionsForEmail(getEmailFromHttp(r))
+	perms := PermissionsForEmail(emailFrom(r.Header))
 	if !perms.CanVault() && !perms.CanShorts() {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
@@ -80,7 +80,7 @@ type vaultPreviewHandler struct {
 }
 
 func (h vaultPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !PermissionsForEmail(getEmailFromHttp(r)).CanVault() {
+	if !PermissionsForEmail(emailFrom(r.Header)).CanVault() {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}

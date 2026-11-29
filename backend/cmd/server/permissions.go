@@ -4,8 +4,6 @@ import (
 	apiv1 "bcc-media-tools/api/v1"
 	"context"
 	"encoding/json"
-	"fmt"
-	"net/http"
 	"os"
 	"path"
 	"sort"
@@ -17,24 +15,21 @@ import (
 type PermissionsAPI struct{}
 
 func (_ PermissionsAPI) GetPermissions(_ context.Context, req *connect.Request[apiv1.Void]) (*connect.Response[apiv1.Permissions], error) {
-	email := getEmail(req)
-	if email == "" {
-		return nil, connect.NewError(400, fmt.Errorf("missing email header"))
+	perms, err := requirePerm(req, nil)
+	if err != nil {
+		return nil, err
 	}
-
-	permissions := PermissionsForEmail(email)
-	res := connect.NewResponse(permissions)
-	return res, nil
+	return connect.NewResponse(perms), nil
 }
 
 func (_ PermissionsAPI) UpdatePermissions(_ context.Context, req *connect.Request[apiv1.SetPermissionsRequest]) (*connect.Response[apiv1.Void], error) {
-	if !IsAdmin(req) {
-		return nil, connect.NewError(403, fmt.Errorf("not authorized"))
+	if _, err := requirePerm(req, (*apiv1.Permissions).GetAdmin); err != nil {
+		return nil, err
 	}
 
 	permissions, err := readPermissionsFile()
 	if err != nil {
-		return nil, connect.NewError(500, err)
+		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
 	email := strings.ToLower(req.Msg.Email)
@@ -42,40 +37,40 @@ func (_ PermissionsAPI) UpdatePermissions(_ context.Context, req *connect.Reques
 
 	err = writePermissionsFile(permissions)
 	if err != nil {
-		return nil, connect.NewError(500, err)
+		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
 	return connect.NewResponse(&apiv1.Void{}), err
 }
 
 func (_ PermissionsAPI) DeletePermissions(_ context.Context, req *connect.Request[apiv1.DeletePermissionsRequest]) (*connect.Response[apiv1.Void], error) {
-	if !IsAdmin(req) {
-		return nil, connect.NewError(403, fmt.Errorf("not authorized"))
+	if _, err := requirePerm(req, (*apiv1.Permissions).GetAdmin); err != nil {
+		return nil, err
 	}
 
 	permissions, err := readPermissionsFile()
 	if err != nil {
-		return nil, connect.NewError(500, err)
+		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
 	delete(permissions, req.Msg.Email)
 
 	err = writePermissionsFile(permissions)
 	if err != nil {
-		return nil, connect.NewError(500, err)
+		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
 	return connect.NewResponse(&apiv1.Void{}), err
 }
 
 func (_ PermissionsAPI) ListPermissions(_ context.Context, req *connect.Request[apiv1.Void]) (*connect.Response[apiv1.PermissionsList], error) {
-	if !IsAdmin(req) {
-		return nil, connect.NewError(http.StatusUnauthorized, fmt.Errorf("not authorized"))
+	if _, err := requirePerm(req, (*apiv1.Permissions).GetAdmin); err != nil {
+		return nil, err
 	}
 
 	permissions, err := readPermissionsFile()
 	if err != nil {
-		return nil, connect.NewError(500, err)
+		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
 	res := connect.NewResponse(&apiv1.PermissionsList{
@@ -137,7 +132,7 @@ func PermissionsForEmail(email string) *apiv1.Permissions {
 			Admin:     false,
 		},
 		Transcription: &apiv1.TranscriptionPermission{
-			Admin:      false,
+			Admin:       false,
 			Mediabanken: false,
 		},
 		Export: &apiv1.ExportPermission{
@@ -154,9 +149,4 @@ func PermissionsForEmail(email string) *apiv1.Permissions {
 		Editorial:  &apiv1.EditorialPermission{},
 		LiveIngest: &apiv1.LiveIngestPermission{},
 	}
-}
-
-func IsAdmin[T any](req *connect.Request[T]) bool {
-	email := getEmail(req)
-	return PermissionsForEmail(email).Admin
 }

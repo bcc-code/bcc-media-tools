@@ -14,7 +14,7 @@ import (
 type subtitleStylePreviewHandler struct{}
 
 func (subtitleStylePreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !PermissionsForEmail(getEmailFromHttp(r)).CanVBExport() {
+	if !PermissionsForEmail(emailFrom(r.Header)).CanVBExport() {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}

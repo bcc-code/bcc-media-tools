@@ -41,8 +41,8 @@ type bmmYear struct {
 }
 
 func (a BMMApi) GetYears(_ context.Context, req *connect.Request[apiv1.GetYearsRequest]) (*connect.Response[apiv1.GetYearsResponse], error) {
-	if !PermissionsForEmail(getEmail(req)).CanUpload() {
-		return nil, connect.NewError(403, fmt.Errorf("not authorized"))
+	if _, err := requirePerm(req, (*apiv1.Permissions).CanUpload); err != nil {
+		return nil, err
 	}
 
 	if req.Msg.Environment == apiv1.BmmEnvironment_Integration {
@@ -110,8 +110,8 @@ func setBmmEnvironment(client *resty.Client, environment apiv1.BmmEnvironment) {
 }
 
 func (a BMMApi) GetAlbums(_ context.Context, req *connect.Request[apiv1.GetAlbumsRequest]) (*connect.Response[apiv1.AlbumsList], error) {
-	if !PermissionsForEmail(getEmail(req)).CanUpload() {
-		return nil, connect.NewError(403, fmt.Errorf("not authorized"))
+	if _, err := requirePerm(req, (*apiv1.Permissions).CanUpload); err != nil {
+		return nil, err
 	}
 
 	setBmmEnvironment(a.client, req.Msg.Environment)
@@ -143,9 +143,9 @@ func (a BMMApi) GetAlbums(_ context.Context, req *connect.Request[apiv1.GetAlbum
 }
 
 func (a BMMApi) GetAlbumTracks(_ context.Context, req *connect.Request[apiv1.GetAlbumTracksRequest]) (*connect.Response[apiv1.TracksList], error) {
-	permissions := PermissionsForEmail(getEmail(req))
-	if !permissions.CanUpload() {
-		return nil, connect.NewError(403, fmt.Errorf("not authorized"))
+	permissions, err := requirePerm(req, (*apiv1.Permissions).CanUpload)
+	if err != nil {
+		return nil, err
 	}
 
 	setBmmEnvironment(a.client, req.Msg.Environment)
@@ -178,9 +178,9 @@ func (a BMMApi) GetAlbumTracks(_ context.Context, req *connect.Request[apiv1.Get
 }
 
 func (a BMMApi) GetPodcastTracks(_ context.Context, req *connect.Request[apiv1.GetPodcastTracksRequest]) (*connect.Response[apiv1.TracksList], error) {
-	permissions := PermissionsForEmail(getEmail(req))
-	if !permissions.CanUpload() {
-		return nil, connect.NewError(403, fmt.Errorf("not authorized"))
+	permissions, err := requirePerm(req, (*apiv1.Permissions).CanUpload)
+	if err != nil {
+		return nil, err
 	}
 
 	setBmmEnvironment(a.client, req.Msg.Environment)

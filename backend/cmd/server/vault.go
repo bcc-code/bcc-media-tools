@@ -329,12 +329,8 @@ func (v VaultAPI) absolutize(u string) string {
 // VaultSearch runs a full-text item search against Vidispine, paginated to
 // VaultPageSize, optionally filtered by media type, with per-type counts.
 func (v VaultAPI) VaultSearch(_ context.Context, req *connect.Request[apiv1.VaultSearchRequest]) (*connect.Response[apiv1.VaultSearchResponse], error) {
-	email := getEmail(req)
-	if email == "" {
-		return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("missing email header"))
-	}
-	if !PermissionsForEmail(email).CanVault() {
-		return nil, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("not authorized"))
+	if _, err := requirePerm(req, (*apiv1.Permissions).CanVault); err != nil {
+		return nil, err
 	}
 
 	page := req.Msg.GetPage()
@@ -369,12 +365,8 @@ func (v VaultAPI) VaultSearch(_ context.Context, req *connect.Request[apiv1.Vaul
 
 // GetVaultItem returns a single item's metadata (plus file size) for the detail view.
 func (v VaultAPI) GetVaultItem(_ context.Context, req *connect.Request[apiv1.GetVaultItemRequest]) (*connect.Response[apiv1.GetVaultItemResponse], error) {
-	email := getEmail(req)
-	if email == "" {
-		return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("missing email header"))
-	}
-	if !PermissionsForEmail(email).CanVault() {
-		return nil, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("not authorized"))
+	if _, err := requirePerm(req, (*apiv1.Permissions).CanVault); err != nil {
+		return nil, err
 	}
 
 	vxID := req.Msg.GetVXID()
