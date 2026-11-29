@@ -209,15 +209,12 @@ func (e EditorialAPI) WatchEditorialSession(ctx context.Context, req *connect.Re
 // watch sends the session and its presence until ctx ends or the session is
 // deleted. send is the stream's Send. A closed tab ends it without error,
 // whatever it was doing at the time.
-func (e EditorialAPI) watch(ctx context.Context, sessionID, clientID, email string, canSync bool, send func(*apiv1.EditorialSessionEvent) error) error {
-	err := e.watchUntilDone(ctx, sessionID, clientID, email, canSync, send)
-	if ctx.Err() != nil {
-		return nil
-	}
-	return err
-}
-
-func (e EditorialAPI) watchUntilDone(ctx context.Context, sessionID, clientID, email string, canSync bool, send func(*apiv1.EditorialSessionEvent) error) error {
+func (e EditorialAPI) watch(ctx context.Context, sessionID, clientID, email string, canSync bool, send func(*apiv1.EditorialSessionEvent) error) (err error) {
+	defer func() {
+		if ctx.Err() != nil {
+			err = nil
+		}
+	}()
 	w := e.hub.join(sessionID, clientID, email, canSync)
 	defer e.hub.leave(w)
 

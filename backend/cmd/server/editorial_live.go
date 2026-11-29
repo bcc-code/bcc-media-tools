@@ -4,6 +4,7 @@ import (
 	apiv1 "bcc-media-tools/api/v1"
 	"bcc-media-tools/editorial"
 	"bcc-media-tools/playout"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -375,15 +376,7 @@ func shiftToRecording(rows []editorial.MarkerRow, clockStartMs int64, window rec
 // normalizeLiveMarkers keeps a live session in time order: each row ends where
 // the next starts, and the last stays open (0) while the meeting runs.
 func normalizeLiveMarkers(rows []editorial.MarkerRow) {
-	slices.SortStableFunc(rows, func(a, b editorial.MarkerRow) int {
-		switch {
-		case a.StartMs < b.StartMs:
-			return -1
-		case a.StartMs > b.StartMs:
-			return 1
-		}
-		return 0
-	})
+	slices.SortStableFunc(rows, func(a, b editorial.MarkerRow) int { return cmp.Compare(a.StartMs, b.StartMs) })
 	for i := range rows {
 		rows[i].SortOrder = int64(i)
 		if i+1 < len(rows) {
@@ -436,13 +429,7 @@ func applyCandidate(m *editorial.MarkerRow, c playoutCandidate, keepType bool) {
 func mergeVerses(current, incoming string) string {
 	seen := map[string]bool{}
 	var out []string
-	for _, v := range strings.Split(current, ",") {
-		if v = strings.TrimSpace(v); v != "" && !seen[strings.ToLower(v)] {
-			seen[strings.ToLower(v)] = true
-			out = append(out, v)
-		}
-	}
-	for _, v := range strings.Split(incoming, ",") {
+	for _, v := range strings.Split(current+","+incoming, ",") {
 		if v = strings.TrimSpace(v); v != "" && !seen[strings.ToLower(v)] {
 			seen[strings.ToLower(v)] = true
 			out = append(out, v)
@@ -515,7 +502,6 @@ func mergeLive(rows []editorial.MarkerRow, candidates []playoutCandidate, script
 
 		m := editorial.MarkerRow{Marker: editorial.Marker{
 			ID:            newID(),
-			SessionID:     sessionIDOf(rows),
 			StartMs:       offset,
 			Source:        editorial.SourceImport,
 			PlayoutKey:    c.Key,
@@ -576,11 +562,4 @@ func attachScriptures(rows []editorial.MarkerRow, scriptures []scripture, clockS
 		}
 		rows[i-1].BibleVerses = mergeVerses(rows[i-1].BibleVerses, sc.Label)
 	}
-}
-
-func sessionIDOf(rows []editorial.MarkerRow) string {
-	if len(rows) > 0 {
-		return rows[0].SessionID
-	}
-	return ""
 }
