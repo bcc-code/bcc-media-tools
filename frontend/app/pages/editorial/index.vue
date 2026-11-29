@@ -44,15 +44,11 @@ const creating = ref(false);
 
 // A live meeting is logged in real time, before its recording is in
 // Mediabanken; it needs the Playout event to sync names and songs from.
-const newKind = ref<"recording" | "live">("recording");
+const newKind = ref("recording");
 const kindItems = computed(() => [
     { label: t("editorial.kindRecording"), value: "recording" },
     { label: t("editorial.kindLive"), value: "live" },
 ]);
-const kindModel = computed<string>({
-    get: () => newKind.value,
-    set: (v) => (newKind.value = v === "live" ? "live" : "recording"),
-});
 const newEvent = ref<PlayoutEvent>();
 // When the meeting started: Playout content from then on is synced, so a
 // session opened late still picks up the beginning.
@@ -205,7 +201,7 @@ async function create() {
         <template #default="{ initialFocus }">
             <form class="flex flex-col gap-4" @submit.prevent="create">
                 <DesignSegmentGroup
-                    v-model="kindModel"
+                    v-model="newKind"
                     :items="kindItems"
                     class="border-border-1 border"
                 />
