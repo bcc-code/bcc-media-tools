@@ -129,7 +129,7 @@ const clockStartMs = computed(() =>
         : 0,
 );
 
-const mode = ref<"simple" | "edit">("simple");
+const mode = ref("simple");
 // Phones get the card layout, which is simple mode: the edit table doesn't fit.
 const isPhone = useIsPhone();
 const effectiveMode = computed(() =>
@@ -151,10 +151,6 @@ const modeItems = computed(() => [
     { label: t("editorial.viewSimple"), value: "simple" },
     { label: t("editorial.viewEdit"), value: "edit" },
 ]);
-const modeModel = computed<string>({
-    get: () => mode.value,
-    set: (v) => (mode.value = v === "edit" ? "edit" : "simple"),
-});
 
 const dirty = ref(false);
 let hydrated = false;
@@ -410,6 +406,29 @@ async function tracked<T>(fn: () => Promise<T>): Promise<T> {
     }
 }
 
+// One write: when it fails, revert puts back what the server has and the
+// failure is shown. Resolves whether it succeeded.
+async function write(
+    call: () => Promise<unknown>,
+    revert: () => unknown,
+): Promise<boolean> {
+    try {
+        await tracked(call);
+        return true;
+    } catch {
+        await revert();
+        toaster.create({ title: t("editorial.saveFailed"), type: "error" });
+        return false;
+    }
+}
+
+// The session as the server has it now, replacing this tab's state.
+async function reload() {
+    await applyServerSession(
+        await api.getEditorialSession({ id: sessionId.value }),
+    );
+}
+
 // ── Publish toggle ────────────────────────────────────────
 // Publish writes in progress, by marker id. A row's writes go one at a time
 // (a toggle made meanwhile is sent when the running one lands), so they can't
@@ -597,37 +616,33 @@ function titlePlaceholder(row: Row): string {
 async function persistName(row: Row) {
     const saved = serverMarker(row.id);
     if (batchEdit.value || !saved || row.name === saved.name) return;
-    try {
-        await tracked(() =>
+    const name = row.name;
+    const ok = await write(
+        () =>
             api.setEditorialName({
                 sessionId: sessionId.value,
                 markerId: row.id,
-                name: row.name,
+                name,
             }),
-        );
-        saved.name = row.name;
-    } catch {
-        row.name = saved.name;
-        toaster.create({ title: t("editorial.saveFailed"), type: "error" });
-    }
+        () => (row.name = saved.name),
+    );
+    if (ok) saved.name = name;
 }
 
 async function persistComment(row: Row) {
     const saved = serverMarker(row.id);
     if (batchEdit.value || !saved || row.comment === saved.comment) return;
-    try {
-        await tracked(() =>
+    const comment = row.comment;
+    const ok = await write(
+        () =>
             api.setEditorialComment({
                 sessionId: sessionId.value,
                 markerId: row.id,
-                comment: row.comment,
+                comment,
             }),
-        );
-        saved.comment = row.comment;
-    } catch {
-        row.comment = saved.comment;
-        toaster.create({ title: t("editorial.saveFailed"), type: "error" });
-    }
+        () => (row.comment = saved.comment),
+    );
+    if (ok) saved.comment = comment;
 }
 
 // ── Phone layout ──────────────────────────────────────────
@@ -716,8 +731,8 @@ async function persistDetails(row: Row, before: Details) {
     if (!changed) return;
     // A hand edit stops Playout from refreshing the row.
     row.playoutSynced = false;
-    try {
-        await tracked(() =>
+    await write(
+        () =>
             api.setEditorialDetails({
                 sessionId: sessionId.value,
                 markerId: row.id,
@@ -726,11 +741,8 @@ async function persistDetails(row: Row, before: Details) {
                 type: row.type,
                 bibleVerses: row.bibleVerses,
             }),
-        );
-    } catch {
-        Object.assign(row, before);
-        toaster.create({ title: t("editorial.saveFailed"), type: "error" });
-    }
+        () => Object.assign(row, before),
+    );
 }
 
 function onMobileTitle(key: string, name: string) {
@@ -766,13 +778,6 @@ function onMobileCommenting(key: string | null) {
 
 // Throw away this tab's unsaved edit-view changes and take the session as
 // it is now.
-async function discardAndReload() {
-    remoteChanged.value = false;
-    dirty.value = false;
-    await applyServerSession(
-        await api.getEditorialSession({ id: sessionId.value }),
-    );
-}
 
 function onMobilePublish(key: string, target: "bmm" | "bcc", value: boolean) {
     const row = rowByKey(key);
@@ -804,51 +809,40 @@ async function persistStart(row: Row) {
     }
     const startMs = startMsOf(row);
     if (startMs === Number(serverMarker(row.id)?.startMs ?? startMs)) return;
-    try {
-        await tracked(() =>
+    await write(
+        () =>
             api.setEditorialMarkerStart({
                 sessionId: sessionId.value,
                 markerId: row.id,
                 startMs: BigInt(startMs),
             }),
-        );
-    } catch {
-        row.start = row.shown.start;
-        toaster.create({ title: t("editorial.saveFailed"), type: "error" });
-    }
+        () => (row.start = row.shown.start),
+    );
 }
 
 async function persistTitle() {
     const saved = serverBase;
     if (!isLive.value || !saved || title.value === saved.title) return;
-    try {
-        await tracked(() =>
-            api.setEditorialTitle({ id: sessionId.value, title: title.value }),
-        );
-        saved.title = title.value;
-    } catch {
-        title.value = saved.title;
-        toaster.create({ title: t("editorial.saveFailed"), type: "error" });
-    }
+    const next = title.value;
+    const ok = await write(
+        () => api.setEditorialTitle({ id: sessionId.value, title: next }),
+        () => (title.value = saved.title),
+    );
+    if (ok) saved.title = next;
 }
 
 // Removes live rows at once; on failure the page takes the session as saved.
 async function deleteLiveRows(removed: Row[]) {
     const markerIds = removed.map((r) => r.id).filter(Boolean);
     if (!markerIds.length) return;
-    try {
-        await tracked(() =>
+    await write(
+        () =>
             api.deleteEditorialMarkers({
                 sessionId: sessionId.value,
                 markerIds,
             }),
-        );
-    } catch {
-        toaster.create({ title: t("editorial.saveFailed"), type: "error" });
-        await applyServerSession(
-            await api.getEditorialSession({ id: sessionId.value }),
-        );
-    }
+        reload,
+    );
 }
 
 // ── Edit-mode mutations ───────────────────────────────────
@@ -943,7 +937,6 @@ function removeSelected() {
     selectedKeys.value = new Set();
     rangeAnchor = null;
     if (isLive.value) void deleteLiveRows(removed);
-    else dirty.value = true;
 }
 
 // Drag-to-reorder. Only the grip handle is draggable so the row's inputs stay
@@ -979,19 +972,9 @@ function onDragEnd() {
 }
 
 // ── Backend actions ───────────────────────────────────────
-const importing = ref(false);
-const importingPlayout = ref(false);
-const saving = ref(false);
-const syncing = ref(false);
-const attaching = ref(false);
-const mutationInProgress = computed(
-    () =>
-        importing.value ||
-        importingPlayout.value ||
-        saving.value ||
-        syncing.value ||
-        attaching.value,
-);
+// What the page is doing that other changes wait for; "" when nothing.
+const busy = ref<"" | "import" | "save" | "sync" | "attach">("");
+const mutationInProgress = computed(() => busy.value !== "");
 
 // Replace local state with what the server saved, without counting it as an
 // unsaved edit.
@@ -1022,26 +1005,24 @@ const presence = ref<EditorialPresence[]>([]);
 // How far this computer's clock is from the server's. Shown to whoever marks;
 // not applied yet: Mark now still uses this computer's clock.
 const serverClock = useServerClock();
-const clockWarning = computed(() => {
+// A second or more off is a warning; less is shown as in sync.
+const clock = computed(() => {
     const offset = serverClock.offsetMs.value;
-    if (offset === undefined || Math.abs(offset) < 1000) return "";
+    if (offset === undefined) return { warning: "", inSync: "" };
+    const uncertainty = serverClock.uncertaintyMs.value ?? 0;
+    if (Math.abs(offset) < 1000) {
+        const ms = Math.round(Math.abs(offset) + uncertainty);
+        return { warning: "", inSync: t("editorial.clockInSync", { ms }) };
+    }
     const { ahead, seconds } = describeOffset(offset);
-    const plusMinus = ((serverClock.uncertaintyMs.value ?? 0) / 1000).toFixed(
-        2,
+    const warning = t(
+        ahead ? "editorial.clockAhead" : "editorial.clockBehind",
+        {
+            seconds,
+            plusMinus: (uncertainty / 1000).toFixed(2),
+        },
     );
-    return t(ahead ? "editorial.clockAhead" : "editorial.clockBehind", {
-        seconds,
-        plusMinus,
-    });
-});
-const clockInSync = computed(() => {
-    const offset = serverClock.offsetMs.value;
-    if (offset === undefined || Math.abs(offset) >= 1000) return "";
-    return t("editorial.clockInSync", {
-        ms: Math.round(
-            Math.abs(offset) + (serverClock.uncertaintyMs.value ?? 0),
-        ),
-    });
+    return { warning, inSync: "" };
 });
 // The tab that runs the Playout sync for everyone ("" when no live tab is
 // connected). Only it syncs; other live users can take over.
@@ -1051,7 +1032,6 @@ const liveConnected = ref(false);
 const remoteChanged = ref(false);
 let unmounted = false;
 let watchAbort: AbortController | undefined;
-let fallbackTimer: ReturnType<typeof setInterval> | undefined;
 // The session as this tab last took it from the server: what the live edit
 // view compares a row with to see what changed, and what tells a real change
 // from a repeat while a recording's edit view has unsaved edits.
@@ -1100,7 +1080,7 @@ type TypedField = (typeof TYPED_FIELDS)[number];
 async function mergeServerSession(s: EditorialSession) {
     takeApprovals(s);
     if (batchEdit.value && dirty.value) {
-        if (saving.value) heldSession = s;
+        if (busy.value === "save") heldSession = s;
         else if (!sameAsBase(s)) remoteChanged.value = true;
         return;
     }
@@ -1206,14 +1186,11 @@ async function pollFallback() {
     }
 }
 
-onMounted(() => {
-    void watchSession();
-    fallbackTimer = setInterval(pollFallback, 5000);
-});
+onMounted(() => void watchSession());
+useIntervalFn(pollFallback, 5000);
 onBeforeUnmount(() => {
     unmounted = true;
     watchAbort?.abort();
-    clearInterval(fallbackTimer);
 });
 
 // What this tab is doing, for the others. Only sent when it changes.
@@ -1418,8 +1395,6 @@ const SYNC_INTERVAL_MS = 2 * 60_000;
 const lastSyncedAt = ref<number>();
 const syncFailed = ref(false);
 const nowTick = ref(Date.now());
-let syncTimer: ReturnType<typeof setInterval> | undefined;
-let clockTimer: ReturnType<typeof setInterval> | undefined;
 
 const nextSyncIn = computed(() => {
     if (!lastSyncedAt.value) return 0;
@@ -1447,7 +1422,7 @@ const syncHolderLabel = computed(() => {
 
 async function syncNow() {
     if (!isLive.value || !holdsSync.value || mutationInProgress.value) return;
-    syncing.value = true;
+    busy.value = "sync";
     try {
         // Everyone else gets the result through the stream.
         const s = await api.syncEditorialSessionFromPlayout({
@@ -1462,24 +1437,25 @@ async function syncNow() {
             ConnectError.from(e).code !== Code.FailedPrecondition;
     } finally {
         lastSyncedAt.value = Date.now();
-        syncing.value = false;
+        busy.value = "";
     }
 }
 
+const syncTimer = useIntervalFn(syncNow, SYNC_INTERVAL_MS, {
+    immediate: false,
+});
+const clockTimer = useIntervalFn(() => (nowTick.value = Date.now()), 1000, {
+    immediate: false,
+});
 watch(isLive, (live) => {
-    clearInterval(syncTimer);
-    clearInterval(clockTimer);
+    syncTimer.pause();
+    clockTimer.pause();
     if (!live) return;
-    syncTimer = setInterval(syncNow, SYNC_INTERVAL_MS);
-    clockTimer = setInterval(() => (nowTick.value = Date.now()), 1000);
+    syncTimer.resume();
+    clockTimer.resume();
     void syncNow();
 });
-onMounted(() => window.addEventListener("keydown", onKeydown));
-onBeforeUnmount(() => {
-    clearInterval(syncTimer);
-    clearInterval(clockTimer);
-    window.removeEventListener("keydown", onKeydown);
-});
+useEventListener(window, "keydown", onKeydown);
 
 function formatCountdown(ms: number): string {
     const total = Math.ceil(ms / 1000);
@@ -1487,15 +1463,9 @@ function formatCountdown(ms: number): string {
 }
 
 // ── Send to Mediabanken (attach the recording) ────────────
-const attachOpen = ref(false);
-const windowDialogOpen = computed({
-    get: () => playoutPickerOpen.value || attachOpen.value,
-    set: (open: boolean) => {
-        if (open) return;
-        playoutPickerOpen.value = false;
-        attachOpen.value = false;
-    },
-});
+// The recording-window dialog, shared by the Playout import and "Send to
+// Mediabanken": which of the two it is showing, or null when closed.
+const windowDialog = ref<"attach" | "playout" | null>(null);
 const attachVxid = ref("");
 // The VXID the shown window belongs to.
 const attachLookedUp = ref("");
@@ -1506,7 +1476,7 @@ function openAttach() {
     attachLookedUp.value = "";
     recWindow.value = undefined;
     recAdjusting.value = false;
-    attachOpen.value = true;
+    windowDialog.value = "attach";
 }
 
 async function lookUpAttachWindow() {
@@ -1534,7 +1504,7 @@ async function attachRecording() {
     if (!vxid || mutationInProgress.value) return;
     const range = adjustedWindow();
     if (!range) return;
-    attaching.value = true;
+    busy.value = "attach";
     try {
         const s = await api.attachEditorialRecording({
             id: sessionId.value,
@@ -1544,7 +1514,7 @@ async function attachRecording() {
                 : undefined,
             recordingEnd: range.end ? timestampFromDate(range.end) : undefined,
         });
-        attachOpen.value = false;
+        windowDialog.value = null;
         await applyServerSession(s);
         toaster.create({ title: t("editorial.attached"), type: "success" });
     } catch (e) {
@@ -1554,7 +1524,7 @@ async function attachRecording() {
             type: "error",
         });
     } finally {
-        attaching.value = false;
+        busy.value = "";
     }
 }
 const deleteOpen = ref(false);
@@ -1622,7 +1592,6 @@ async function saveDetails() {
             playoutEventId: detailsEventId.value,
             clockStart: isLive.value ? detailsStart.value : undefined,
         });
-        previewUrl.value = previewSrc(s.previewUrl);
         await applyServerSession(s);
         detailsOpen.value = false;
         toaster.create({ title: t("editorial.saved"), type: "success" });
@@ -1662,7 +1631,6 @@ function commitImport(incoming: Row[], replace: boolean) {
         selectedKeys.value = new Set();
     }
     rows.value.push(...incoming);
-    dirty.value = true;
     toaster.create({
         title: t("editorial.importedCount", { n: incoming.length }),
         type: "success",
@@ -1675,7 +1643,6 @@ function resolveImportMerge(replace: boolean) {
     pendingImport.value = [];
 }
 
-const playoutPickerOpen = ref(false);
 const playoutEvents = ref<PlayoutEvent[]>([]);
 const loadingPlayoutEvents = ref(false);
 
@@ -1719,25 +1686,14 @@ const recWindowSummary = computed(() => {
 // Until the editor sets an end themselves, it follows the start so moving the
 // start doesn't silently shorten the window.
 const recEndEdited = ref(false);
-let syncingEnd = false;
-function setEndTime(value: string) {
-    syncingEnd = true;
-    recEndTime.value = value;
-    syncingEnd = false;
-}
-watch(
-    recEndTime,
-    () => {
-        if (!syncingEnd) recEndEdited.value = true;
-    },
-    { flush: "sync" },
-);
 watch([recDate, recStartTime], () => {
     const duration = Number(recWindow.value?.durationMs ?? 0n);
     if (recEndEdited.value || !duration) return;
     const start = osloToDate(recDate.value, recStartTime.value);
     if (start)
-        setEndTime(osloTime.format(new Date(start.getTime() + duration)));
+        recEndTime.value = osloTime.format(
+            new Date(start.getTime() + duration),
+        );
 });
 
 // Splits a window into the inputs, in Oslo time to match what's shown.
@@ -1746,7 +1702,7 @@ function fillRecInputs(w?: GetRecordingWindowResponse) {
     const end = w?.end ? timestampDate(w.end) : undefined;
     recDate.value = start ? osloDateInput(start) : "";
     recStartTime.value = start ? osloTime.format(start) : "";
-    setEndTime(end ? osloTime.format(end) : "");
+    recEndTime.value = end ? osloTime.format(end) : "";
     // A stored end that isn't just start + duration was chosen deliberately;
     // don't let the follow-the-start rule overwrite it.
     const duration = Number(w?.durationMs ?? 0n);
@@ -1929,7 +1885,7 @@ async function exportExcel() {
 
 async function openPlayoutPicker() {
     if (mutationInProgress.value) return;
-    playoutPickerOpen.value = true;
+    windowDialog.value = "playout";
     loadingPlayoutEvents.value = true;
     void loadRecordingWindow();
     try {
@@ -1937,7 +1893,7 @@ async function openPlayoutPicker() {
         playoutEvents.value = res.events;
     } catch {
         toaster.create({ title: t("editorial.importFailed"), type: "error" });
-        playoutPickerOpen.value = false;
+        windowDialog.value = null;
     } finally {
         loadingPlayoutEvents.value = false;
     }
@@ -1973,58 +1929,44 @@ function selectPlayoutEvent(eventId: string) {
     // re-derives it, keeping the untouched case at two clicks.
     const range = adjustedWindow();
     if (!range) return;
-    playoutPickerOpen.value = false;
+    windowDialog.value = null;
     void importPlayoutMarkers(eventId, range.start, range.end);
 }
 
-async function importMarkers() {
+// Runs an import and offers its markers. A failure shows the server's reason:
+// a bare "import failed" would leave the editor with no way to act on it.
+async function runImport(call: () => Promise<{ markers: EditorialMarker[] }>) {
     if (mutationInProgress.value) return;
-    importing.value = true;
+    busy.value = "import";
     try {
-        const res = await api.importEditorialMarkers({ id: sessionId.value });
-        applyImport(res.markers);
-    } catch {
-        toaster.create({ title: t("editorial.importFailed"), type: "error" });
-    } finally {
-        importing.value = false;
-    }
-}
-
-async function importPlayoutMarkers(
-    eventId: string,
-    recordingStart?: Date,
-    recordingEnd?: Date,
-) {
-    if (mutationInProgress.value) return;
-    importingPlayout.value = true;
-    try {
-        const res = await api.importEditorialMarkersFromPlayout({
-            id: sessionId.value,
-            eventId,
-            recordingStart: recordingStart
-                ? timestampFromDate(recordingStart)
-                : undefined,
-            recordingEnd: recordingEnd
-                ? timestampFromDate(recordingEnd)
-                : undefined,
-        });
-        applyImport(res.markers);
+        applyImport((await call()).markers);
     } catch (e) {
-        // Surface the server's specific reason, a bare "import failed" would
-        // leave the editor with no way to act on it.
         toaster.create({
             title: t("editorial.importFailed"),
             description: e instanceof Error ? e.message : undefined,
             type: "error",
         });
     } finally {
-        importingPlayout.value = false;
+        busy.value = "";
     }
 }
 
+const importMarkers = () =>
+    runImport(() => api.importEditorialMarkers({ id: sessionId.value }));
+
+const importPlayoutMarkers = (eventId: string, start?: Date, end?: Date) =>
+    runImport(() =>
+        api.importEditorialMarkersFromPlayout({
+            id: sessionId.value,
+            eventId,
+            recordingStart: start ? timestampFromDate(start) : undefined,
+            recordingEnd: end ? timestampFromDate(end) : undefined,
+        }),
+    );
+
 async function save() {
     if (mutationInProgress.value) return;
-    saving.value = true;
+    busy.value = "save";
     try {
         const s = await api.saveEditorialSession({
             id: sessionId.value,
@@ -2050,7 +1992,7 @@ async function save() {
     } catch {
         toaster.create({ title: t("editorial.saveFailed"), type: "error" });
     } finally {
-        saving.value = false;
+        busy.value = "";
         releaseHeldSession();
     }
 }
@@ -2208,7 +2150,7 @@ onBeforeRouteLeave(() => {
             >
                 <DesignSegmentGroup
                     v-if="canLive && !isPhone"
-                    v-model="modeModel"
+                    v-model="mode"
                     :items="modeItems"
                     class="border-border-1 border"
                 />
@@ -2273,7 +2215,7 @@ onBeforeRouteLeave(() => {
                                 liveConnected
                                     ? t('editorial.connectedHint')
                                     : t('editorial.reconnectingHint'),
-                                isLive && canLive ? clockInSync : '',
+                                isLive && canLive ? clock.inSync : '',
                             ]
                                 .filter(Boolean)
                                 .join(' · ')
@@ -2294,11 +2236,11 @@ onBeforeRouteLeave(() => {
                         }}
                     </span>
                     <span
-                        v-if="isLive && canLive && clockWarning"
+                        v-if="isLive && canLive && clock.warning"
                         class="text-caption-1 bg-semantic-warning/15 text-semantic-warning flex items-center gap-1.5 rounded-full px-2.5 py-1"
                     >
                         <Icon name="tabler:clock-exclamation" class="size-4" />
-                        {{ clockWarning }}
+                        {{ clock.warning }}
                     </span>
                     <template v-if="isLive && canLive && !holdsSync">
                         <span class="text-caption-1 text-text-hint">
@@ -2323,7 +2265,7 @@ onBeforeRouteLeave(() => {
                             "
                         >
                             <Icon
-                                v-if="syncing"
+                                v-if="busy === 'sync'"
                                 name="svg-spinners:ring-resize"
                                 class="size-4"
                             />
@@ -2332,7 +2274,7 @@ onBeforeRouteLeave(() => {
                                 name="tabler:alert-triangle"
                                 class="size-4"
                             />
-                            <template v-if="syncing">
+                            <template v-if="busy === 'sync'">
                                 {{ t("editorial.syncing") }}
                             </template>
                             <template v-else-if="syncFailed">
@@ -2391,8 +2333,8 @@ onBeforeRouteLeave(() => {
                         <DesignButton
                             v-if="batchEdit"
                             icon="tabler:device-floppy"
-                            :loading="saving"
-                            :disabled="importing || importingPlayout"
+                            :loading="busy === 'save'"
+                            :disabled="busy === 'import'"
                             @click="save"
                         >
                             {{ t("editorial.save") }}
@@ -2430,7 +2372,7 @@ onBeforeRouteLeave(() => {
                         <DesignButton
                             variant="secondary"
                             size="small"
-                            @click="discardAndReload"
+                            @click="reload"
                         >
                             {{ t("editorial.discardAndReload") }}
                         </DesignButton>
@@ -3357,16 +3299,17 @@ onBeforeRouteLeave(() => {
         recording's window on the wall clock, and both let the editor fix it.
     -->
     <DesignDialog
-        v-model:open="windowDialogOpen"
+        :open="windowDialog !== null"
         :title="
-            attachOpen
+            windowDialog === 'attach'
                 ? t('editorial.sendToMediabanken')
                 : t('editorial.selectPlayoutEvent')
         "
         size="lg"
+        @update:open="(open: boolean) => !open && (windowDialog = null)"
     >
         <div class="flex flex-col gap-3">
-            <template v-if="attachOpen">
+            <template v-if="windowDialog === 'attach'">
                 <p class="text-body-3 text-text-muted">
                     {{ t("editorial.attachDescription") }}
                 </p>
@@ -3395,7 +3338,7 @@ onBeforeRouteLeave(() => {
                 an event imports at once — the only moment to catch a bad one.
             -->
             <div
-                v-if="!attachOpen || attachLookedUp"
+                v-if="windowDialog !== 'attach' || attachLookedUp"
                 class="flex flex-col gap-2"
             >
                 <DesignSkeleton
@@ -3480,6 +3423,7 @@ onBeforeRouteLeave(() => {
                             <DesignInput
                                 v-model="recEndTime"
                                 placeholder="HH:MM"
+                                @update:model-value="recEndEdited = true"
                                 :invalid="
                                     !!recEndTime && !isClockTime(recEndTime)
                                 "
@@ -3489,7 +3433,7 @@ onBeforeRouteLeave(() => {
                         </div>
                         <p class="text-caption-1 text-text-hint">
                             {{
-                                attachOpen
+                                windowDialog === "attach"
                                     ? t("editorial.attachWindowHint")
                                     : t("editorial.recordingWindowHint")
                             }}
@@ -3498,7 +3442,7 @@ onBeforeRouteLeave(() => {
                 </template>
             </div>
 
-            <template v-if="attachOpen">
+            <template v-if="windowDialog === 'attach'">
                 <DesignBanner
                     v-if="markersOutsideRecording"
                     variant="warning"
@@ -3513,12 +3457,12 @@ onBeforeRouteLeave(() => {
                 <div class="flex justify-end gap-2">
                     <DesignButton
                         variant="secondary"
-                        @click="attachOpen = false"
+                        @click="windowDialog = null"
                     >
                         {{ t("editorial.cancel") }}
                     </DesignButton>
                     <DesignButton
-                        :loading="attaching"
+                        :loading="busy === 'attach'"
                         :disabled="
                             !attachLookedUp ||
                             attachLookedUp !== attachVxid.trim() ||
