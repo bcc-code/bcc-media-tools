@@ -165,8 +165,14 @@ func (e EditorialAPI) SearchMembers(ctx context.Context, req *connect.Request[ap
 // withDetails sets age on date and church: from known, or else from the linked
 // contributors kept in e.people. Search results aren't kept.
 func (e EditorialAPI) withDetails(ctx context.Context, res *apiv1.SearchMembersResponse, known map[string]members.Person, date time.Time) *connect.Response[apiv1.SearchMembersResponse] {
+	e.setDetails(ctx, res.Members, known, date)
+	return connect.NewResponse(res)
+}
+
+// setDetails sets each person's age on date and church, as withDetails.
+func (e EditorialAPI) setDetails(ctx context.Context, list []*apiv1.Member, known map[string]members.Person, date time.Time) {
 	var ids []string
-	for _, m := range res.Members {
+	for _, m := range list {
 		if _, ok := known[m.MemberUid]; !ok {
 			ids = append(ids, m.MemberUid)
 		}
@@ -174,11 +180,10 @@ func (e EditorialAPI) withDetails(ctx context.Context, res *apiv1.SearchMembersR
 	for id, p := range e.lookUpMembers(ctx, ids) {
 		known[id] = p
 	}
-	for _, m := range res.Members {
+	for _, m := range list {
 		if p, ok := known[m.MemberUid]; ok {
 			m.Age = int32(p.Age(date))
 			m.Church = p.Church
 		}
 	}
-	return connect.NewResponse(res)
 }

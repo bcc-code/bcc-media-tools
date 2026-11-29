@@ -29,6 +29,10 @@ type fakeMembers struct {
 	byID map[string]members.Person
 	mu   sync.Mutex
 	gets map[string]int
+	// Search finds these for a query, when set
+	byQuery map[string][]members.Person
+	// Search's queries
+	queries []string
 }
 
 func (f *fakeMembers) getCount(id string) int {
@@ -37,8 +41,14 @@ func (f *fakeMembers) getCount(id string) int {
 	return f.gets[id]
 }
 
-func (f *fakeMembers) Search(_ context.Context, _ string, limit int) ([]members.Person, error) {
+func (f *fakeMembers) Search(_ context.Context, query string, limit int) ([]members.Person, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.limit = limit
+	f.queries = append(f.queries, query)
+	if f.byQuery != nil {
+		return f.byQuery[query], f.err
+	}
 	if f.err != nil {
 		return nil, f.err
 	}

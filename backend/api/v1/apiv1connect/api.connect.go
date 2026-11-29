@@ -193,6 +193,9 @@ const (
 	// APIServiceSearchMembersProcedure is the fully-qualified name of the APIService's SearchMembers
 	// RPC.
 	APIServiceSearchMembersProcedure = "/api.v1.APIService/SearchMembers"
+	// APIServiceSuggestMembersProcedure is the fully-qualified name of the APIService's SuggestMembers
+	// RPC.
+	APIServiceSuggestMembersProcedure = "/api.v1.APIService/SuggestMembers"
 )
 
 // APIServiceClient is a client for the api.v1.APIService service.
@@ -273,6 +276,7 @@ type APIServiceClient interface {
 	GetServerTime(context.Context, *connect.Request[v1.Void]) (*connect.Response[v1.ServerTime], error)
 	ExportEditorialChapters(context.Context, *connect.Request[v1.ExportEditorialChaptersRequest]) (*connect.Response[v1.ExportEditorialChaptersResponse], error)
 	SearchMembers(context.Context, *connect.Request[v1.SearchMembersRequest]) (*connect.Response[v1.SearchMembersResponse], error)
+	SuggestMembers(context.Context, *connect.Request[v1.SuggestMembersRequest]) (*connect.Response[v1.SuggestMembersResponse], error)
 }
 
 // NewAPIServiceClient constructs a client for the api.v1.APIService service. By default, it uses
@@ -622,6 +626,12 @@ func NewAPIServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(aPIServiceMethods.ByName("SearchMembers")),
 			connect.WithClientOptions(opts...),
 		),
+		suggestMembers: connect.NewClient[v1.SuggestMembersRequest, v1.SuggestMembersResponse](
+			httpClient,
+			baseURL+APIServiceSuggestMembersProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("SuggestMembers")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -683,6 +693,7 @@ type aPIServiceClient struct {
 	getServerTime                     *connect.Client[v1.Void, v1.ServerTime]
 	exportEditorialChapters           *connect.Client[v1.ExportEditorialChaptersRequest, v1.ExportEditorialChaptersResponse]
 	searchMembers                     *connect.Client[v1.SearchMembersRequest, v1.SearchMembersResponse]
+	suggestMembers                    *connect.Client[v1.SuggestMembersRequest, v1.SuggestMembersResponse]
 }
 
 // GetPermissions calls api.v1.APIService.GetPermissions.
@@ -965,6 +976,11 @@ func (c *aPIServiceClient) SearchMembers(ctx context.Context, req *connect.Reque
 	return c.searchMembers.CallUnary(ctx, req)
 }
 
+// SuggestMembers calls api.v1.APIService.SuggestMembers.
+func (c *aPIServiceClient) SuggestMembers(ctx context.Context, req *connect.Request[v1.SuggestMembersRequest]) (*connect.Response[v1.SuggestMembersResponse], error) {
+	return c.suggestMembers.CallUnary(ctx, req)
+}
+
 // APIServiceHandler is an implementation of the api.v1.APIService service.
 type APIServiceHandler interface {
 	// Permissions
@@ -1043,6 +1059,7 @@ type APIServiceHandler interface {
 	GetServerTime(context.Context, *connect.Request[v1.Void]) (*connect.Response[v1.ServerTime], error)
 	ExportEditorialChapters(context.Context, *connect.Request[v1.ExportEditorialChaptersRequest]) (*connect.Response[v1.ExportEditorialChaptersResponse], error)
 	SearchMembers(context.Context, *connect.Request[v1.SearchMembersRequest]) (*connect.Response[v1.SearchMembersResponse], error)
+	SuggestMembers(context.Context, *connect.Request[v1.SuggestMembersRequest]) (*connect.Response[v1.SuggestMembersResponse], error)
 }
 
 // NewAPIServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -1388,6 +1405,12 @@ func NewAPIServiceHandler(svc APIServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(aPIServiceMethods.ByName("SearchMembers")),
 		connect.WithHandlerOptions(opts...),
 	)
+	aPIServiceSuggestMembersHandler := connect.NewUnaryHandler(
+		APIServiceSuggestMembersProcedure,
+		svc.SuggestMembers,
+		connect.WithSchema(aPIServiceMethods.ByName("SuggestMembers")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/api.v1.APIService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case APIServiceGetPermissionsProcedure:
@@ -1502,6 +1525,8 @@ func NewAPIServiceHandler(svc APIServiceHandler, opts ...connect.HandlerOption) 
 			aPIServiceExportEditorialChaptersHandler.ServeHTTP(w, r)
 		case APIServiceSearchMembersProcedure:
 			aPIServiceSearchMembersHandler.ServeHTTP(w, r)
+		case APIServiceSuggestMembersProcedure:
+			aPIServiceSuggestMembersHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1733,4 +1758,8 @@ func (UnimplementedAPIServiceHandler) ExportEditorialChapters(context.Context, *
 
 func (UnimplementedAPIServiceHandler) SearchMembers(context.Context, *connect.Request[v1.SearchMembersRequest]) (*connect.Response[v1.SearchMembersResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.SearchMembers is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) SuggestMembers(context.Context, *connect.Request[v1.SuggestMembersRequest]) (*connect.Response[v1.SuggestMembersResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.SuggestMembers is not implemented"))
 }

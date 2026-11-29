@@ -4,7 +4,15 @@
 // the frequent contributors. Without the members permission there are no
 // suggestions. Enter or a comma (or leaving the field) adds what was typed as
 // a name of its own, linked to no one.
-import { Combobox, createListCollection, useCombobox } from "@ark-ui/vue";
+// A name linked to no one that BCC Members likely knows (often a Playout
+// speaker) gets a dashed chip whose button offers those people; picking one
+// links the chip in place.
+import {
+    Combobox,
+    Popover,
+    createListCollection,
+    useCombobox,
+} from "@ark-ui/vue";
 import type { Member } from "~~/src/gen/api/v1/api_pb";
 
 export interface Contributor {
@@ -146,6 +154,48 @@ function remove(i: number) {
     update(model.value.filter((_, j) => j !== i));
 }
 
+// provided by the editor page; none elsewhere
+const suggestions = inject(memberSuggestionsKey, undefined);
+const suggestOpen = ref<number | null>(null);
+
+function suggested(c: Contributor): Member[] {
+    if (c.memberUid || !canLookUpMembers.value || !suggestions) return [];
+    return suggestions.get(c.name);
+}
+
+function likelyHint(c: Contributor): string {
+    const best = suggested(c)[0];
+    if (!best) return "";
+    return t("editorial.contributor.likely", {
+        name: [best.displayName, memberDetails(best)]
+            .filter(Boolean)
+            .join(" · "),
+    });
+}
+
+// Links the chip at i to m, where it is.
+function pickSuggestion(i: number, m: Member) {
+    suggestOpen.value = null;
+    update(
+        model.value.map((c, j) =>
+            j === i
+                ? {
+                      name: m.displayName,
+                      memberUid: m.memberUid,
+                      u26: isU26(m.age),
+                      age: m.age,
+                      church: m.church,
+                  }
+                : c,
+        ),
+    );
+}
+
+function keepUnlinked(c: Contributor) {
+    suggestOpen.value = null;
+    suggestions?.dismiss(c.name);
+}
+
 function onKeydown(e: KeyboardEvent) {
     if (e.key === "Enter" && combobox.value.highlightedValue == null) {
         e.preventDefault();
@@ -179,9 +229,99 @@ function onBlur() {
             <span
                 v-for="(c, i) in model"
                 :key="`${i}-${c.name}`"
-                class="bg-surface-indent text-text-default inline-flex max-w-full items-center gap-1 rounded-lg py-0.5 pr-0.5 pl-2"
-                :class="large ? 'text-body-2' : 'text-body-3'"
+                class="bg-surface-indent text-text-default inline-flex max-w-full items-center gap-1 rounded-lg border py-0.5 pr-0.5"
+                :class="[
+                    large ? 'text-body-2' : 'text-body-3',
+                    suggested(c).length
+                        ? 'border-text-muted border-dashed pl-0.5'
+                        : 'border-transparent pl-2',
+                ]"
             >
+                <Popover.Root
+                    v-if="suggested(c).length"
+                    lazy-mount
+                    unmount-on-exit
+                    :open="suggestOpen === i"
+                    :positioning="{ placement: 'bottom-start', gutter: 4 }"
+                    @open-change="(d) => (suggestOpen = d.open ? i : null)"
+                >
+                    <DesignTooltip :content="likelyHint(c)">
+                        <Popover.Trigger as-child>
+                            <button
+                                type="button"
+                                class="bg-surface-raise text-text-default hover:bg-surface-indent ds-focus-ring inline-flex size-6 shrink-0 items-center justify-center rounded-md"
+                                :aria-label="
+                                    t('editorial.contributor.linkTo', {
+                                        name: c.name,
+                                    })
+                                "
+                            >
+                                <Icon
+                                    name="tabler:user-plus"
+                                    class="size-3.5"
+                                />
+                            </button>
+                        </Popover.Trigger>
+                    </DesignTooltip>
+                    <Teleport to="#teleports">
+                        <Popover.Positioner class="z-60">
+                            <Popover.Content
+                                class="gradient-border bg-surface-raise shadow-floating w-max max-w-[min(24rem,calc(100vw-2rem))] min-w-72 rounded-xl p-1 focus:outline-none"
+                            >
+                                <p
+                                    class="text-caption-1 text-text-hint px-3 pt-2 pb-1.5"
+                                >
+                                    {{
+                                        t("editorial.contributor.linkTo", {
+                                            name: c.name,
+                                        })
+                                    }}
+                                </p>
+                                <button
+                                    v-for="(m, k) in suggested(c)"
+                                    :key="m.memberUid"
+                                    type="button"
+                                    class="text-body-3 text-text-default hover:bg-surface-indent ds-focus-ring flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left"
+                                    @click="pickSuggestion(i, m)"
+                                >
+                                    <Icon
+                                        name="tabler:user"
+                                        class="text-text-muted size-4 shrink-0"
+                                    />
+                                    <span class="truncate">{{
+                                        m.displayName
+                                    }}</span>
+                                    <span
+                                        v-if="k === 0"
+                                        class="border-border-1 text-caption-1 text-text-default shrink-0 rounded-md border px-1.5"
+                                        >{{
+                                            t("editorial.contributor.bestMatch")
+                                        }}</span
+                                    >
+                                    <span
+                                        class="text-caption-1 text-text-muted ml-auto pl-2 whitespace-nowrap"
+                                        >{{ memberDetails(m) }}</span
+                                    >
+                                    <EditorialU26Badge v-if="isU26(m.age)" />
+                                </button>
+                                <div class="bg-border-1 mx-2 my-1 h-px" />
+                                <button
+                                    type="button"
+                                    class="text-caption-1 text-text-muted hover:bg-surface-indent ds-focus-ring flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left"
+                                    @click="keepUnlinked(c)"
+                                >
+                                    <Icon
+                                        name="tabler:x"
+                                        class="size-4 shrink-0"
+                                    />
+                                    {{
+                                        t("editorial.contributor.keepUnlinked")
+                                    }}
+                                </button>
+                            </Popover.Content>
+                        </Popover.Positioner>
+                    </Teleport>
+                </Popover.Root>
                 <DesignTooltip
                     v-if="c.memberUid"
                     :content="

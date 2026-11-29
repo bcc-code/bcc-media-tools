@@ -45,6 +45,8 @@ type EditorialAPI struct {
 	members members.Searcher
 	// Names the frequent contributors.
 	frequent *frequentContributors
+	// Members' likely people for unlinked names, kept a while.
+	suggestions *memberSuggestions
 	// Ages and churches of linked contributors; nil knows none.
 	people *members.Cache
 	// Recording dates by VXID, as Vidispine gave them.
@@ -57,7 +59,7 @@ type playoutClient interface {
 }
 
 func NewEditorialAPI(db *sql.DB, vs vidispine.Client, cantemoClient *cantemo.Client, playoutClient playoutClient) *EditorialAPI {
-	return &EditorialAPI{db: db, queries: editorial.New(db), vidispine: vs, cantemo: cantemoClient, playout: playoutClient, hub: newEditorialHub(), frequent: &frequentContributors{}, assetDates: &sync.Map{}}
+	return &EditorialAPI{db: db, queries: editorial.New(db), vidispine: vs, cantemo: cantemoClient, playout: playoutClient, hub: newEditorialHub(), frequent: &frequentContributors{}, suggestions: newMemberSuggestions(), assetDates: &sync.Map{}}
 }
 
 // requireEditorial authenticates the caller and checks they have at least the

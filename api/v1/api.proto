@@ -851,6 +851,25 @@ message SearchMembersResponse {
   repeated Member members = 1;
 }
 
+message SuggestMembersRequest {
+  // contributor names not linked to anyone, as Playout or an editor gave them
+  repeated string names = 1;
+  // ages as of this session's recording; empty is today
+  string session_id = 2;
+}
+
+// Likely people for one name, best first.
+message MemberSuggestion {
+  string name = 1;
+  repeated Member members = 2;
+}
+
+// Only names with a likely person, in the order asked. Nothing is linked: an
+// editor picks.
+message SuggestMembersResponse {
+  repeated MemberSuggestion suggestions = 1;
+}
+
 service APIService {
 	// Permissions
 	rpc GetPermissions (Void) returns (Permissions) {}
@@ -938,4 +957,5 @@ service APIService {
   rpc GetServerTime(Void) returns (ServerTime) {}
   rpc ExportEditorialChapters(ExportEditorialChaptersRequest) returns (ExportEditorialChaptersResponse) {}
   rpc SearchMembers(SearchMembersRequest) returns (SearchMembersResponse) {}
+  rpc SuggestMembers(SuggestMembersRequest) returns (SuggestMembersResponse) {}
 }
