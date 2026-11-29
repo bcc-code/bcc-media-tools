@@ -77,6 +77,8 @@ describe("ContributorInput member suggestions", () => {
             (b) => !b.attributes("aria-label")!.startsWith("Remove"),
         );
         expect(trigger).toBeDefined();
+        // the popover is placed by its trigger, which it finds by id
+        expect(trigger!.attributes("id")).toMatch(/^popover:.*:trigger$/);
 
         await trigger!.trigger("click");
         await nextTick();

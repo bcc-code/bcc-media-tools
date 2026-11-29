@@ -245,23 +245,29 @@ function onBlur() {
                     :positioning="{ placement: 'bottom-start', gutter: 4 }"
                     @open-change="(d) => (suggestOpen = d.open ? i : null)"
                 >
+                    <!-- The tooltip gets a span of its own: on the same
+                         button its id replaces the popover trigger's, and the
+                         popover, finding no trigger, opens at the page's top
+                         left corner. -->
                     <DesignTooltip :content="likelyHint(c)">
-                        <Popover.Trigger as-child>
-                            <button
-                                type="button"
-                                class="bg-surface-raise text-text-default hover:bg-surface-indent ds-focus-ring inline-flex size-6 shrink-0 items-center justify-center rounded-md"
-                                :aria-label="
-                                    t('editorial.contributor.linkTo', {
-                                        name: c.name,
-                                    })
-                                "
-                            >
-                                <Icon
-                                    name="tabler:user-plus"
-                                    class="size-3.5"
-                                />
-                            </button>
-                        </Popover.Trigger>
+                        <span class="inline-flex shrink-0">
+                            <Popover.Trigger as-child>
+                                <button
+                                    type="button"
+                                    class="bg-surface-raise text-text-default hover:bg-surface-indent ds-focus-ring inline-flex size-6 shrink-0 items-center justify-center rounded-md"
+                                    :aria-label="
+                                        t('editorial.contributor.linkTo', {
+                                            name: c.name,
+                                        })
+                                    "
+                                >
+                                    <Icon
+                                        name="tabler:user-plus"
+                                        class="size-3.5"
+                                    />
+                                </button>
+                            </Popover.Trigger>
+                        </span>
                     </DesignTooltip>
                     <Teleport to="#teleports">
                         <Popover.Positioner class="z-60">
