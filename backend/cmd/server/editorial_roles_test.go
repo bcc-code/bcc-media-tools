@@ -18,11 +18,20 @@ import (
 // permission JSON.
 func actAs(t *testing.T, editorialJSON string) {
 	t.Helper()
+	writeTestPerms(t, "someone@bcc.media", editorialJSON)
+}
+
+// writeTestPerms authenticates as email with the given editorial permission
+// JSON, restoring PermissionsFile when the test ends.
+func writeTestPerms(t *testing.T, email, editorialJSON string) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "permissions.json")
-	body := `{"someone@bcc.media":{"bmm":{},"editorial":` + editorialJSON + `}}`
+	body := `{"` + email + `":{"bmm":{},"editorial":` + editorialJSON + `}}`
 	require.NoError(t, os.WriteFile(path, []byte(body), 0644))
+	old := PermissionsFile
 	PermissionsFile = path
-	t.Setenv("DEBUG_AUTH_EMAIL", "someone@bcc.media")
+	t.Cleanup(func() { PermissionsFile = old })
+	t.Setenv("DEBUG_AUTH_EMAIL", email)
 }
 
 func TestEditorialRoleOrder(t *testing.T) {

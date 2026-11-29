@@ -4,7 +4,6 @@ import (
 	apiv1 "bcc-media-tools/api/v1"
 	"bcc-media-tools/editorial"
 	"context"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -23,13 +22,7 @@ func newTestEditorialAPI(t *testing.T) *EditorialAPI {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 
-	permsPath := filepath.Join(dir, "permissions.json")
-	require.NoError(t, os.WriteFile(permsPath, []byte(`{"editor@bcc.media":{"bmm":{},"editorial":{"admin":true,"members":true}}}`), 0644))
-	oldPerms := PermissionsFile
-	PermissionsFile = permsPath
-	t.Cleanup(func() { PermissionsFile = oldPerms })
-	t.Setenv("DEBUG_AUTH_EMAIL", "editor@bcc.media")
-
+	writeTestPerms(t, "editor@bcc.media", `{"admin":true,"members":true}`)
 	return NewEditorialAPI(db, nil, nil, nil, nil, nil)
 }
 

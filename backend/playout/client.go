@@ -111,18 +111,18 @@ func (c *Client) request(ctx context.Context) *resty.Request {
 		SetPathParam("tenant", c.tenantID)
 }
 
-// get sends req and decodes the JSON body into out. Not SetResult: it skips
-// decoding when the Content-Type isn't JSON.
-func (c *Client) get(req *resty.Request, path, action, what string, out any) error {
+// get sends req and decodes the JSON body into out; what names it in errors.
+// Not SetResult: it skips decoding when the Content-Type isn't JSON.
+func (c *Client) get(req *resty.Request, path, what string, out any) error {
 	if _, err := url.Parse(c.baseURL); err != nil {
 		return fmt.Errorf("build playout %s URL: %w", what, err)
 	}
 	resp, err := req.Get(c.baseURL + path)
 	if err != nil {
-		return fmt.Errorf("%s: %w", action, err)
+		return fmt.Errorf("get playout %s: %w", what, err)
 	}
 	if !resp.IsSuccess() {
-		return fmt.Errorf("%s: unexpected status %s", action, resp.Status())
+		return fmt.Errorf("get playout %s: unexpected status %s", what, resp.Status())
 	}
 	if err := json.Unmarshal(resp.Body(), out); err != nil {
 		return fmt.Errorf("decode playout %s: %w", what, err)
@@ -145,7 +145,7 @@ func (c *Client) GetManifest(ctx context.Context, eventID string, types ...strin
 		req.SetQueryParam("type", strings.Join(types, ","))
 	}
 	var manifest Manifest
-	if err := c.get(req, "/manifest/{tenant}/{event}", "get playout manifest", "manifest", &manifest); err != nil {
+	if err := c.get(req, "/manifest/{tenant}/{event}", "manifest", &manifest); err != nil {
 		return nil, err
 	}
 	return &manifest, nil
@@ -175,7 +175,7 @@ func (c *Client) ListEvents(ctx context.Context) ([]Event, error) {
 			"pageSize": strconv.Itoa(eventsPageSize),
 		})
 		var body eventsResponse
-		if err := c.get(req, "/{tenant}/events", "list playout events", "events", &body); err != nil {
+		if err := c.get(req, "/{tenant}/events", "events", &body); err != nil {
 			return nil, err
 		}
 

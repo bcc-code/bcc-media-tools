@@ -461,7 +461,7 @@ func humanDate(s string) string {
 	if s == "" {
 		return ""
 	}
-	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05.000-0700"} {
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05.000-0700"} {
 		if t, err := time.Parse(layout, s); err == nil {
 			return t.Format("Jan 2 2006, 3:04 pm")
 		}

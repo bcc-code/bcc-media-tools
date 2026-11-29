@@ -124,7 +124,7 @@ func (e EditorialAPI) CreateEditorialSession(ctx context.Context, req *connect.R
 		return nil, err
 	}
 	now := time.Now().UnixMilli()
-	sess := editorial.Session{
+	sess := editorial.CreateSessionParams{
 		ID:        uuid.NewString(),
 		Vxid:      req.Msg.GetVXID(),
 		Title:     req.Msg.GetTitle(),
@@ -149,21 +149,14 @@ func (e EditorialAPI) CreateEditorialSession(ctx context.Context, req *connect.R
 	} else if sess.Vxid == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing VXID"))
 	}
-	if err := e.queries.CreateSession(ctx, editorial.CreateSessionParams{
-		ID:             sess.ID,
-		Vxid:           sess.Vxid,
-		Title:          sess.Title,
-		Status:         sess.Status,
-		CreatedBy:      sess.CreatedBy,
-		CreatedAt:      sess.CreatedAt,
-		UpdatedAt:      sess.UpdatedAt,
-		Kind:           sess.Kind,
-		PlayoutEventID: sess.PlayoutEventID,
-		ClockStartMs:   sess.ClockStartMs,
-	}); err != nil {
+	if err := e.queries.CreateSession(ctx, sess); err != nil {
 		return nil, editorialErr(fmt.Errorf("editorial: create session: %w", err))
 	}
-	return connect.NewResponse(editorialSessionToProto(sess, nil)), nil
+	out, err := e.loadSession(ctx, sess.ID, email)
+	if err != nil {
+		return nil, editorialErr(err)
+	}
+	return connect.NewResponse(out), nil
 }
 
 func (e EditorialAPI) GetEditorialSession(ctx context.Context, req *connect.Request[apiv1.GetEditorialSessionRequest]) (*connect.Response[apiv1.EditorialSession], error) {

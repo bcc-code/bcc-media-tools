@@ -140,52 +140,25 @@ func mapApiTranscriptionToModel(api *apiv1.Transcription) ingestworkflows.Transc
 	if api == nil {
 		return ingestworkflows.Transcription{}
 	}
-	segments := make([]ingestworkflows.Segment, len(api.Segments))
-	for i, s := range api.Segments {
-		segments[i] = ingestworkflows.Segment{
-			Start:            s.Start,
-			End:              s.End,
-			Text:             s.Text,
-			ID:               i,
-			Seek:             int(s.Seek),
-			Tokens:           toIntSlice(s.Tokens),
-			Temperature:      s.Temperature,
-			AvgLogprob:       s.AvgLogprob,
-			CompressionRatio: s.CompressionRatio,
-			NoSpeechProb:     s.NoSpeechProb,
-			Confidence:       s.Confidence,
-			Words:            mapApiWordsToModel(s.Words),
-		}
-	}
 	return ingestworkflows.Transcription{
-		Text:     api.Text,
-		Segments: segments,
+		Text: api.Text,
+		Segments: lo.Map(api.Segments, func(s *apiv1.Segments, i int) ingestworkflows.Segment {
+			return ingestworkflows.Segment{
+				Start:            s.Start,
+				End:              s.End,
+				Text:             s.Text,
+				ID:               i,
+				Seek:             int(s.Seek),
+				Tokens:           lo.Map(s.Tokens, func(t int32, _ int) int { return int(t) }),
+				Temperature:      s.Temperature,
+				AvgLogprob:       s.AvgLogprob,
+				CompressionRatio: s.CompressionRatio,
+				NoSpeechProb:     s.NoSpeechProb,
+				Confidence:       s.Confidence,
+				Words: lo.Map(s.Words, func(w *apiv1.Words, _ int) ingestworkflows.Word {
+					return ingestworkflows.Word{Start: w.Start, End: w.End, Text: w.Text, Confidence: w.Confidence}
+				}),
+			}
+		}),
 	}
-}
-
-func mapApiWordsToModel(words []*apiv1.Words) []ingestworkflows.Word {
-	if words == nil {
-		return nil
-	}
-	result := make([]ingestworkflows.Word, len(words))
-	for i, w := range words {
-		result[i] = ingestworkflows.Word{
-			Start:      w.Start,
-			End:        w.End,
-			Text:       w.Text,
-			Confidence: w.Confidence,
-		}
-	}
-	return result
-}
-
-func toIntSlice(tokens []int32) []int {
-	if tokens == nil {
-		return nil
-	}
-	result := make([]int, len(tokens))
-	for i, t := range tokens {
-		result[i] = int(t)
-	}
-	return result
 }

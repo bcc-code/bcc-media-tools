@@ -179,57 +179,47 @@ func (e ExportAPI) GetExportConfig(ctx context.Context, req *connect.Request[api
 		return nil, err
 	}
 
+	// The asset-independent config: all a bulk export (no asset selected)
+	// gets, as the settings applied to every pasted VX-id.
+	resp := &apiv1.GetExportConfigResponse{
+		Destinations: allowedDestinations(perms),
+		AudioSources: vidispine.ExportAudioSources.Values(),
+		Languages:    exportLanguages(),
+		Resolutions:  resolutionsToProto(defaultResolutions()),
+		Overlays:     overlayFilenames(),
+	}
 	vxID := req.Msg.GetVXID()
 	if vxID == "" {
-		// Bulk export: no asset selected. Return only the asset-independent
-		// config (the settings the user applies to every pasted VX-id), gated
-		// by the dedicated bulk permission. No Vidispine lookups.
 		if !perms.CanBulkExport() {
 			return nil, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("not authorized for bulk export"))
 		}
-		return connect.NewResponse(&apiv1.GetExportConfigResponse{
-			Destinations: allowedDestinations(perms),
-			AudioSources: vidispine.ExportAudioSources.Values(),
-			Languages:    exportLanguages(),
-			Resolutions: lo.Map(defaultResolutions(), func(r vsapi.Resolution, _ int) *apiv1.ExportResolution {
-				return &apiv1.ExportResolution{Width: int32(r.Width), Height: int32(r.Height)}
-			}),
-			Overlays: overlayFilenames(),
-		}), nil
+		return connect.NewResponse(resp), nil
 	}
 
 	meta, err := e.vidispine.GetMetadata(vxID)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-
-	title := assetTitle(meta)
-
 	resolutions, err := e.vidispine.GetResolutions(vxID)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	if len(resolutions) == 0 {
-		resolutions = defaultResolutions()
+	if len(resolutions) > 0 {
+		resp.Resolutions = resolutionsToProto(resolutions)
 	}
-
-	resp := &apiv1.GetExportConfigResponse{
-		VXID:                vxID,
-		Title:               title,
-		Destinations:        allowedDestinations(perms),
-		AudioSources:        vidispine.ExportAudioSources.Values(),
-		SelectedAudioSource: meta.Get(vscommon.FieldExportAudioSource, ""),
-		Languages:           exportLanguages(),
-		SelectedLanguages:   meta.GetArray(vscommon.FieldLangsToExport),
-		Resolutions: lo.Map(resolutions, func(r vsapi.Resolution, _ int) *apiv1.ExportResolution {
-			return &apiv1.ExportResolution{Width: int32(r.Width), Height: int32(r.Height)}
-		}),
-		Overlays:               overlayFilenames(),
-		Subclips:               e.getSubclips(vxID),
-		CanExportTimedMetadata: perms.CanExportTimedMetadata(),
-	}
-
+	resp.VXID = vxID
+	resp.Title = assetTitle(meta)
+	resp.SelectedAudioSource = meta.Get(vscommon.FieldExportAudioSource, "")
+	resp.SelectedLanguages = meta.GetArray(vscommon.FieldLangsToExport)
+	resp.Subclips = e.getSubclips(vxID)
+	resp.CanExportTimedMetadata = perms.CanExportTimedMetadata()
 	return connect.NewResponse(resp), nil
+}
+
+func resolutionsToProto(list []vsapi.Resolution) []*apiv1.ExportResolution {
+	return lo.Map(list, func(r vsapi.Resolution, _ int) *apiv1.ExportResolution {
+		return &apiv1.ExportResolution{Width: int32(r.Width), Height: int32(r.Height)}
+	})
 }
 
 // getSubclips replicates the trigger_ui subclip extraction. Subclips are
@@ -454,50 +444,39 @@ func (e ExportAPI) GetVBExportConfig(ctx context.Context, req *connect.Request[a
 		return nil, err
 	}
 
+	// The asset-independent config is all a bulk export (no asset selected)
+	// gets. Subtitle shapes are per-asset, so bulk burn-in only has "None".
+	resp := &apiv1.GetVBExportConfigResponse{
+		Destinations:   allowedVBDestinations(perms),
+		SubtitleShapes: []string{"None"},
+		SubtitleStyles: subtitleStyleFilenames(),
+	}
 	vxID := req.Msg.GetVXID()
 	if vxID == "" {
-		// Bulk export: no asset selected. Return only the asset-independent
-		// config, gated by the dedicated bulk permission. Subtitle shapes are
-		// per-asset, so only "None" is offered for bulk burn-in.
 		if !perms.CanBulkVBExport() {
 			return nil, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("not authorized for bulk export"))
 		}
-		return connect.NewResponse(&apiv1.GetVBExportConfigResponse{
-			Destinations:   allowedVBDestinations(perms),
-			SubtitleShapes: []string{"None"},
-			SubtitleStyles: subtitleStyleFilenames(),
-		}), nil
+		return connect.NewResponse(resp), nil
 	}
 
 	meta, err := e.vidispine.GetMetadata(vxID)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-
-	title := assetTitle(meta)
-
-	// Subtitle shapes available for burn-in: tags like "sub_xxx_srt".
-	subtitleShapes := []string{"None"}
 	shapes, err := e.vidispine.GetShapes(vxID)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
+	// Subtitle shapes available for burn-in: tags like "sub_xxx_srt".
 	for _, shape := range shapes.Shape {
 		for _, tag := range shape.Tag {
 			if strings.HasPrefix(tag, "sub_") && strings.HasSuffix(tag, "_srt") {
-				subtitleShapes = append(subtitleShapes, tag)
+				resp.SubtitleShapes = append(resp.SubtitleShapes, tag)
 			}
 		}
 	}
-
-	resp := &apiv1.GetVBExportConfigResponse{
-		VXID:           vxID,
-		Title:          title,
-		Destinations:   allowedVBDestinations(perms),
-		SubtitleShapes: subtitleShapes,
-		SubtitleStyles: subtitleStyleFilenames(),
-	}
-
+	resp.VXID = vxID
+	resp.Title = assetTitle(meta)
 	return connect.NewResponse(resp), nil
 }
 

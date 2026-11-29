@@ -15,10 +15,6 @@ import (
 	"go.temporal.io/sdk/client"
 )
 
-func enableCors(w *http.ResponseWriter) {
-	(*w).Header().Set("Access-Control-Allow-Origin", "*")
-}
-
 type uploadHandler struct {
 	TemporalClient client.Client
 	TempPath       string
@@ -29,7 +25,7 @@ type uploadHandler struct {
 // The low level approach is used here inorder to handle the multipart form data
 // in a streaming fashion. This is useful for large files.
 func (u uploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	enableCors(&w)
+	w.Header().Set("Access-Control-Allow-Origin", "*")
 
 	if r.Method == http.MethodOptions {
 		return
