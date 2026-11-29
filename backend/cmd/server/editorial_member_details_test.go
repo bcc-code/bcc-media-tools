@@ -169,7 +169,7 @@ func TestMemberDetailsAsOfRecording(t *testing.T) {
 func TestRecordingDate(t *testing.T) {
 	api := newTestEditorialAPI(t)
 	day := func(s string) int64 {
-		d, err := time.ParseInLocation("2006-01-02 15:04", s, meetingsTZ())
+		d, err := time.ParseInLocation("2006-01-02 15:04", s, oslo)
 		require.NoError(t, err)
 		return d.UnixMilli()
 	}

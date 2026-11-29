@@ -243,38 +243,51 @@ func (e ExportAPI) GetExportConfig(ctx context.Context, req *connect.Request[api
 // best-effort: failures are logged and result in an empty list (the whole asset
 // can still be exported).
 func (e ExportAPI) getSubclips(vxID string) []*apiv1.ExportSubclip {
-	exportData, err := vidispine.GetDataForExport(e.vidispine, vxID, nil, nil, "", false)
+	chapters, err := vidispineChapters(e.vidispine, vxID)
 	if err != nil {
-		log.L.Warn().Err(err).Str("vxid", vxID).Msg("could not get export data for subclips")
+		log.L.Warn().Err(err).Str("vxid", vxID).Msg("could not get subclips")
 		return nil
 	}
+	sort.Slice(chapters, func(i, j int) bool { return chapters[i].Start < chapters[j].Start })
+	return lo.Map(chapters, func(c vsChapter, _ int) *apiv1.ExportSubclip {
+		return &apiv1.ExportSubclip{Title: c.Title}
+	})
+}
 
-	rawChapters, err := vidispine.GetChapterMetaForClips(e.vidispine, exportData.Clips)
+// vsChapter is one of an asset's chapters in Vidispine; Start and End are in
+// seconds.
+type vsChapter struct {
+	Title, Type string
+	Start, End  float64
+}
+
+// vidispineChapters reads an asset's chapters as trigger_ui does: the asset's
+// clips, then their chapter metadata.
+func vidispineChapters(vs vidispine.Client, vxID string) ([]vsChapter, error) {
+	exportData, err := vidispine.GetDataForExport(vs, vxID, nil, nil, "", false)
 	if err != nil {
-		log.L.Warn().Err(err).Str("vxid", vxID).Msg("could not get chapter metadata")
-		return nil
+		return nil, fmt.Errorf("get export data: %w", err)
 	}
-
-	type subclip struct {
-		title string
-		start float64
+	raw, err := vidispine.GetChapterMetaForClips(vs, exportData.Clips)
+	if err != nil {
+		return nil, fmt.Errorf("get chapter metadata: %w", err)
 	}
-	var tmp []subclip
-	for _, c := range rawChapters {
-		if len(c.Meta.Terse["title"]) == 0 {
+	var out []vsChapter
+	for _, c := range raw {
+		title := c.Meta.Terse["title"]
+		if len(title) == 0 {
 			continue
 		}
-		ts, _ := vscommon.TCToSeconds(c.Meta.Terse["title"][0].Start)
-		tmp = append(tmp, subclip{
-			title: c.Meta.Get(vscommon.FieldTitle, ""),
-			start: ts,
+		start, _ := vscommon.TCToSeconds(title[0].Start)
+		end, _ := vscommon.TCToSeconds(title[0].End)
+		out = append(out, vsChapter{
+			Title: c.Meta.Get(vscommon.FieldTitle, ""),
+			Type:  c.Meta.Get(vscommon.FieldSubclipType, ""),
+			Start: start,
+			End:   end,
 		})
 	}
-	sort.Slice(tmp, func(i, j int) bool { return tmp[i].start < tmp[j].start })
-
-	return lo.Map(tmp, func(s subclip, _ int) *apiv1.ExportSubclip {
-		return &apiv1.ExportSubclip{Title: s.title}
-	})
+	return out, nil
 }
 
 func (e ExportAPI) StartExport(ctx context.Context, req *connect.Request[apiv1.StartExportRequest]) (*connect.Response[apiv1.StartExportResponse], error) {

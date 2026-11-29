@@ -20,6 +20,16 @@ import (
 // needed — a fixed offset would be wrong for half the year.
 const recordingTZ = "Europe/Oslo"
 
+// oslo is recordingTZ, also where birthdays start. The tz data is embedded,
+// so loading it cannot fail.
+var oslo = func() *time.Location {
+	loc, err := time.LoadLocation(recordingTZ)
+	if err != nil {
+		panic(err)
+	}
+	return loc
+}()
+
 // recordingWindow is the wall-clock span a Vidispine item covers, in UTC.
 type recordingWindow struct {
 	Start time.Time
@@ -42,28 +52,13 @@ var defaultStartTimecodes = map[float64]bool{0: true, 3600: true, 36000: true}
 
 // timecodeToSeconds converts a Vidispine timecode ("<samples>@<timebase>") to
 // seconds. vscommon.TCToSeconds only handles "@PAL", but Mediabanken also
-// holds "@50"/"@48000" material, so timebase is resolved here: "PAL" is
-// 25 fps, anything numeric is samples per second as given.
-func timecodeToSeconds(tc string) (float64, error) {
-	samplesPart, timebase, found := strings.Cut(tc, "@")
-	if !found {
-		return 0, fmt.Errorf("timecode %q has no timebase", tc)
-	}
-	samples, err := strconv.ParseFloat(samplesPart, 64)
+// holds "@50"/"@48000" material; parseTimecode handles both.
+func timecodeToSeconds(s string) (float64, error) {
+	tc, err := parseTimecode(s)
 	if err != nil {
-		return 0, fmt.Errorf("timecode %q: %w", tc, err)
+		return 0, err
 	}
-
-	denominator := 25.0 // PAL
-	if timebase != "PAL" {
-		if denominator, err = strconv.ParseFloat(timebase, 64); err != nil {
-			return 0, fmt.Errorf("timecode %q: unsupported timebase %q", tc, timebase)
-		}
-	}
-	if denominator <= 0 {
-		return 0, fmt.Errorf("timecode %q: timebase must be positive", tc)
-	}
-	return samples / denominator, nil
+	return float64(tc.Samples) / tc.Rate, nil
 }
 
 // durationFromMetadata reads the asset's length in seconds.
@@ -110,12 +105,7 @@ func recordingDateFromMetadata(meta *vsapi.MetadataResult, loc *time.Location) (
 // the ingest timestamp, start from the start timecode, length from the
 // duration.
 func recordingWindowFromMetadata(meta *vsapi.MetadataResult) (recordingWindow, error) {
-	loc, err := time.LoadLocation(recordingTZ)
-	if err != nil {
-		return recordingWindow{}, fmt.Errorf("load %s: %w", recordingTZ, err)
-	}
-
-	year, month, day, err := recordingDateFromMetadata(meta, loc)
+	year, month, day, err := recordingDateFromMetadata(meta, oslo)
 	if err != nil {
 		return recordingWindow{}, err
 	}
@@ -141,7 +131,7 @@ func recordingWindowFromMetadata(meta *vsapi.MetadataResult) (recordingWindow, e
 	// zone, keeping this correct on the two DST-transition days.
 	sec := int(startSeconds)
 	nsec := int((startSeconds - float64(sec)) * float64(time.Second))
-	start := time.Date(year, month, day, 0, 0, sec, nsec, loc)
+	start := time.Date(year, month, day, 0, 0, sec, nsec, oslo)
 
 	return recordingWindow{
 		Start: start.UTC(),
