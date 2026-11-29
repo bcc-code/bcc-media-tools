@@ -3,7 +3,6 @@ package main
 import (
 	apiv1 "bcc-media-tools/api/v1"
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"sync"
@@ -106,12 +105,8 @@ func (h *editorialHub) leave(w *watcher) {
 	h.presenceChanged(w.sessionID)
 }
 
-// changed tells everyone watching the session to send it again. Safe on a
-// nil hub (tests build EditorialAPI without one).
+// changed tells everyone watching the session to send it again.
 func (h *editorialHub) changed(sessionID string) {
-	if h == nil {
-		return
-	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for w := range h.sessions[sessionID] {
@@ -176,9 +171,6 @@ func (h *editorialHub) syncClient(sessionID string) string {
 // the lock, or no open tab does (nobody is watching, or the stream is down
 // for everyone).
 func (h *editorialHub) maySync(sessionID, clientID string) bool {
-	if h == nil {
-		return true
-	}
 	owner := h.syncClient(sessionID)
 	return owner == "" || owner == clientID
 }
@@ -207,9 +199,6 @@ func (e EditorialAPI) WatchEditorialSession(ctx context.Context, req *connect.Re
 	if err != nil {
 		return err
 	}
-	if e.hub == nil {
-		return connect.NewError(connect.CodeUnavailable, fmt.Errorf("live updates are not available"))
-	}
 	if req.Msg.GetId() == "" || req.Msg.GetClientId() == "" {
 		return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing id or client_id"))
 	}
@@ -236,15 +225,11 @@ func (e EditorialAPI) watchUntilDone(ctx context.Context, sessionID, clientID, e
 	// was deleted and the stream should end.
 	sendSession := func() (done bool, err error) {
 		sess, err := e.loadSession(ctx, sessionID, email)
-		if errors.Is(err, errEditorialNotFound) {
+		if isNotFound(err) {
 			return true, send(&apiv1.EditorialSessionEvent{Deleted: true})
 		}
 		if err != nil {
 			return false, connect.NewError(connect.CodeInternal, err)
-		}
-		// So open pages switch video when an admin changes the asset.
-		if sess.VXID != "" {
-			sess.PreviewUrl = editorialPreviewPath(sess.Id, sess.VXID)
 		}
 		return false, send(&apiv1.EditorialSessionEvent{Session: sess, Presence: e.hub.presence(sessionID), SyncClientId: e.hub.syncClient(sessionID)})
 	}
@@ -282,9 +267,6 @@ func (e EditorialAPI) SetEditorialPresence(ctx context.Context, req *connect.Req
 	if !presenceActivities[req.Msg.GetActivity()] {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("unknown activity %q", req.Msg.GetActivity()))
 	}
-	if e.hub == nil {
-		return connect.NewResponse(&apiv1.Void{}), nil
-	}
 	// A tab whose stream isn't connected has no presence to update; that's
 	// not an error the user can act on.
 	e.hub.setPresence(req.Msg.GetSessionId(), req.Msg.GetClientId(), email, req.Msg.GetActivity(), req.Msg.GetMarkerId())
@@ -296,7 +278,7 @@ func (e EditorialAPI) TakeEditorialSync(ctx context.Context, req *connect.Reques
 	if err != nil {
 		return nil, err
 	}
-	if e.hub == nil || !e.hub.takeSync(req.Msg.GetSessionId(), req.Msg.GetClientId(), email) {
+	if !e.hub.takeSync(req.Msg.GetSessionId(), req.Msg.GetClientId(), email) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("this tab isn't connected to the session"))
 	}
 	return connect.NewResponse(&apiv1.Void{}), nil

@@ -72,7 +72,7 @@ func TestEditorialCreateAndGetSession(t *testing.T) {
 func TestEditorialGetSessionNotFound(t *testing.T) {
 	api := newTestEditorialAPI(t)
 	_, err := api.loadSession(context.Background(), "does-not-exist", "")
-	assert.ErrorIs(t, err, errEditorialNotFound)
+	assert.True(t, isNotFound(err), err)
 }
 
 func TestEditorialListSessions(t *testing.T) {
@@ -310,7 +310,7 @@ func TestEditorialDeleteSessionCascadesMarkers(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = api.loadSession(ctx, sess.Id, "")
-	assert.ErrorIs(t, err, errEditorialNotFound)
+	assert.True(t, isNotFound(err), err)
 
 	// Marker rows are gone too (ON DELETE CASCADE).
 	markers, err := api.queries.ListMarkersForSession(ctx, sess.Id)

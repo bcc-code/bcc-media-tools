@@ -50,17 +50,10 @@ func requireEditorial(req connect.AnyRequest, role apiv1.EditorialRole) (string,
 	return email, nil
 }
 
-// requireMembers is requireEditorial(editor) plus the members permission:
-// what looking people up in BCC Members needs.
-func requireMembers(req connect.AnyRequest) (string, error) {
-	email, err := requireEditorial(req, apiv1.EditorialEditor)
-	if err != nil {
-		return "", err
-	}
-	if !PermissionsForEmail(email).CanLookUpMembers() {
-		return "", connect.NewError(connect.CodePermissionDenied, fmt.Errorf("not authorized: needs the members permission"))
-	}
-	return email, nil
+// canSeeMembers: looking people up in BCC Members, and the details it gives,
+// need the editor role and the members permission.
+func canSeeMembers(p *apiv1.Permissions) bool {
+	return p.EditorialRole() >= apiv1.EditorialEditor && p.CanLookUpMembers()
 }
 
 var editorialRoleNames = map[apiv1.EditorialRole]string{

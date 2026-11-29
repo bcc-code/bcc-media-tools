@@ -94,7 +94,7 @@ func (f *frequentContributors) get(ctx context.Context, m members.Searcher) []me
 
 // SearchMembers suggests contributors
 func (e EditorialAPI) SearchMembers(ctx context.Context, req *connect.Request[apiv1.SearchMembersRequest]) (*connect.Response[apiv1.SearchMembersResponse], error) {
-	if _, err := requireMembers(req); err != nil {
+	if _, err := requirePerm(req, canSeeMembers); err != nil {
 		return nil, err
 	}
 	query := strings.TrimSpace(req.Msg.GetQuery())
@@ -103,14 +103,6 @@ func (e EditorialAPI) SearchMembers(ctx context.Context, req *connect.Request[ap
 		limit = defaultMemberResults
 	}
 	limit = min(limit, maxMemberResults)
-
-	// ages as of the session's recording, when there is one
-	date := today()
-	if id := req.Msg.GetSessionId(); id != "" {
-		if sess, err := e.queries.GetSession(ctx, id); err == nil {
-			date = e.recordingDate(sess)
-		}
-	}
 
 	res := &apiv1.SearchMembersResponse{}
 	// people as Members just sent them; the linked ones are looked up
@@ -130,41 +122,44 @@ func (e EditorialAPI) SearchMembers(ctx context.Context, req *connect.Request[ap
 				add(p.UID, p.DisplayName)
 			}
 		}
-		return e.withDetails(ctx, res, known, date), nil
-	}
-
-	linked, err := e.queries.SearchLinkedContributors(ctx, query)
-	if err != nil {
-		return nil, editorialErr(err)
-	}
-	for _, c := range linked {
-		add(c.MemberUID, c.Name)
-	}
-	if e.members == nil || utf8.RuneCountInString(query) < 2 || len(res.Members) == limit {
-		return e.withDetails(ctx, res, known, date), nil
-	}
-	people, err := e.members.Search(ctx, query, limit)
-	if err != nil {
-		log.L.Warn().Err(err).Msg("member search failed")
-		return e.withDetails(ctx, res, known, date), nil
-	}
-	for _, p := range people {
-		if !seen[p.UID] {
-			known[p.UID] = p
+	} else {
+		linked, err := e.queries.SearchLinkedContributors(ctx, query)
+		if err != nil {
+			return nil, editorialErr(err)
 		}
-		add(p.UID, p.DisplayName)
+		for _, c := range linked {
+			add(c.MemberUID, c.Name)
+		}
+		if e.members != nil && utf8.RuneCountInString(query) >= 2 && len(res.Members) < limit {
+			people, err := e.members.Search(ctx, query, limit)
+			if err != nil {
+				log.L.Warn().Err(err).Msg("member search failed")
+			}
+			for _, p := range people {
+				if !seen[p.UID] {
+					known[p.UID] = p
+				}
+				add(p.UID, p.DisplayName)
+			}
+		}
 	}
-	return e.withDetails(ctx, res, known, date), nil
+	// ages as of the session's recording, when there is one
+	e.setDetails(ctx, res.Members, known, e.sessionDate(ctx, req.Msg.GetSessionId()))
+	return connect.NewResponse(res), nil
 }
 
-// withDetails sets age on date and church: from known, or else from the linked
-// contributors kept in e.people. Search results aren't kept.
-func (e EditorialAPI) withDetails(ctx context.Context, res *apiv1.SearchMembersResponse, known map[string]members.Person, date time.Time) *connect.Response[apiv1.SearchMembersResponse] {
-	e.setDetails(ctx, res.Members, known, date)
-	return connect.NewResponse(res)
+// sessionDate is the session's recording date, or today without one.
+func (e EditorialAPI) sessionDate(ctx context.Context, id string) time.Time {
+	if id != "" {
+		if sess, err := e.queries.GetSession(ctx, id); err == nil {
+			return e.recordingDate(sess)
+		}
+	}
+	return today()
 }
 
-// setDetails sets each person's age on date and church, as withDetails.
+// setDetails sets each person's age on date and church: from known, or else
+// from the linked contributors kept in e.people. Search results aren't kept.
 func (e EditorialAPI) setDetails(ctx context.Context, list []*apiv1.Member, known map[string]members.Person, date time.Time) {
 	var ids []string
 	for _, m := range list {
