@@ -46,7 +46,7 @@ func (h *vaultWaveformHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 
 	cacheKey := vxID + "|" + strconv.Itoa(width) + "x" + strconv.Itoa(height) + "|" + bgColor + "|" + fgColor
 	if data, ok := h.cache.Get(cacheKey); ok {
-		writeWaveform(w, data, "HIT")
+		writeCached(w, data, "image/png", 86400, "HIT")
 		return
 	}
 
@@ -58,7 +58,7 @@ func (h *vaultWaveformHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	}
 
 	h.cache.Add(cacheKey, data)
-	writeWaveform(w, data, "MISS")
+	writeCached(w, data, "image/png", 86400, "MISS")
 }
 
 func sanitizeColor(s string) string {
@@ -68,26 +68,12 @@ func sanitizeColor(s string) string {
 	return "#" + s
 }
 
-func writeWaveform(w http.ResponseWriter, data []byte, cacheStatus string) {
-	w.Header().Set("Content-Type", "image/png")
-	w.Header().Set("Cache-Control", "private, max-age=86400")
-	w.Header().Set("X-Cache", cacheStatus)
-	_, _ = w.Write(data)
-}
-
-func clampInt(s string, def, min, max int) int {
-	if s == "" {
-		return def
-	}
+// clampInt reads s as an int within [lo, hi]; def when it is missing or not a
+// number.
+func clampInt(s string, def, lo, hi int) int {
 	n, err := strconv.Atoi(s)
 	if err != nil {
 		return def
 	}
-	if n < min {
-		return min
-	}
-	if n > max {
-		return max
-	}
-	return n
+	return min(max(n, lo), hi)
 }

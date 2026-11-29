@@ -147,8 +147,8 @@ func main() {
 	mux.Handle("/vault/image", newVaultImageHandler(cantemoClient, cantemoToken))
 	mux.Handle("/vault/waveform", newVaultWaveformHandler(&api.VaultAPI))
 
-	mux.Handle("/subtitle-style-preview", subtitleStylePreviewHandler{})
-	mux.Handle("/overlay-preview", overlayPreviewHandler{})
+	mux.Handle("/subtitle-style-preview", subtitleStylePreviewHandler)
+	mux.Handle("/overlay-preview", overlayPreviewHandler)
 
 	mux.Handle("/", http.HandlerFunc(serveFiles))
 

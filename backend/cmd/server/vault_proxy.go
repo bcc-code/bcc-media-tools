@@ -1,8 +1,8 @@
 package main
 
 import (
-	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/bcc-code/bcc-media-flows/services/cantemo"
 	"github.com/bcc-code/mediabank-bridge/log"
@@ -48,7 +48,7 @@ func (h *vaultThumbnailHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 	f := r.URL.Query().Get("f")
 	cacheKey := vxID + "|" + f
 	if c, ok := h.cache.Get(cacheKey); ok {
-		writeThumbnail(w, c, "HIT")
+		writeCached(w, c.data, c.contentType, 3600, "HIT")
 		return
 	}
 
@@ -61,19 +61,19 @@ func (h *vaultThumbnailHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 
 	c := cachedThumbnail{data: data, contentType: contentType}
 	h.cache.Add(cacheKey, c)
-	writeThumbnail(w, c, "MISS")
+	writeCached(w, c.data, c.contentType, 3600, "MISS")
 }
 
-func writeThumbnail(w http.ResponseWriter, c cachedThumbnail, cacheStatus string) {
-	w.Header().Set("Content-Type", c.contentType)
-	w.Header().Set("Cache-Control", "private, max-age=3600")
+// writeCached writes a cached media response; cacheStatus is HIT or MISS.
+func writeCached(w http.ResponseWriter, data []byte, contentType string, maxAge int, cacheStatus string) {
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "private, max-age="+strconv.Itoa(maxAge))
 	w.Header().Set("X-Cache", cacheStatus)
-	_, _ = w.Write(c.data)
+	_, _ = w.Write(data)
 }
 
-// vaultPreviewHandler proxies an item's preview shape through the server so no
-// upstream (Cantemo) URL is exposed to the browser. It forwards the Range
-// header so the <video> element can seek. GET /vault/preview?vxid=VX-123.
+// vaultPreviewHandler proxies an item's preview (proxyPreview).
+// GET /vault/preview?vxid=VX-123.
 type vaultPreviewHandler struct {
 	cantemo      *cantemo.Client
 	cantemoToken string
@@ -91,38 +91,5 @@ func (h vaultPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	previewURL, err := h.cantemo.GetPreviewUrl(vxID)
-	if err != nil || previewURL == "" {
-		log.L.Debug().Err(err).Str("vxid", vxID).Msg("vault: preview not available")
-		http.Error(w, "no preview", http.StatusNotFound)
-		return
-	}
-
-	upstream, err := http.NewRequestWithContext(r.Context(), http.MethodGet, previewURL, nil)
-	if err != nil {
-		http.Error(w, "bad upstream", http.StatusInternalServerError)
-		return
-	}
-	if rng := r.Header.Get("Range"); rng != "" {
-		upstream.Header.Set("Range", rng)
-	}
-	if h.cantemoToken != "" {
-		upstream.Header.Set("Auth-Token", h.cantemoToken)
-	}
-
-	resp, err := http.DefaultClient.Do(upstream)
-	if err != nil {
-		log.L.Debug().Err(err).Str("vxid", vxID).Msg("vault: preview upstream failed")
-		http.Error(w, "preview upstream failed", http.StatusBadGateway)
-		return
-	}
-	defer resp.Body.Close()
-
-	for _, hdr := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"} {
-		if val := resp.Header.Get(hdr); val != "" {
-			w.Header().Set(hdr, val)
-		}
-	}
-	w.WriteHeader(resp.StatusCode)
-	_, _ = io.Copy(w, resp.Body)
+	proxyPreview(w, r, h.cantemo, h.cantemoToken, vxID, "vault")
 }

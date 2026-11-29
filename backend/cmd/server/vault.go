@@ -134,62 +134,24 @@ func (v VaultAPI) searchVidispine(text string, mediaTypes []string, first, numbe
 	return result, nil
 }
 
-// countItems returns just the hit count for a query (number=0, no metadata).
-func (v VaultAPI) countItems(text string, mediaTypes []string) (int32, error) {
-	body, err := buildItemSearchXML(text, mediaTypes)
-	if err != nil {
-		return 0, err
-	}
-	result := &vaultSearchResult{}
-	resp, err := v.rest.R().
-		SetHeader("Content-Type", "application/xml").
-		SetResult(result).
-		SetQueryParams(map[string]string{"number": "0"}).
-		SetBody(body).
-		Put("/item")
-	if err != nil {
-		return 0, err
-	}
-	if resp.IsError() {
-		return 0, fmt.Errorf("vidispine count failed (status %d)", resp.StatusCode())
-	}
-	return int32(result.Hits), nil
-}
-
 // mediaTypeCounts produces the filter-sidebar counts. Vidispine faceting did
 // not return usable values for this instance, so counts are derived from
-// cheap concurrent number=0 count queries — one per media type.
+// cheap concurrent number=0 searches — one per media type.
 func (v VaultAPI) mediaTypeCounts(text string) []*apiv1.VaultFacet {
-	type result struct {
-		key string
-		n   int32
-	}
-	ch := make(chan result, len(vaultMediaCategories))
-
+	out := make([]*apiv1.VaultFacet, len(vaultMediaCategories))
 	var wg sync.WaitGroup
-	for _, k := range vaultMediaCategories {
-		wg.Add(1)
-		go func(k string) {
-			defer wg.Done()
-			n, err := v.countItems(text, []string{k})
+	for i, cat := range vaultMediaCategories {
+		out[i] = &apiv1.VaultFacet{MediaType: cat}
+		wg.Go(func() {
+			res, err := v.searchVidispine(text, []string{cat}, 1, 0)
 			if err != nil {
-				log.L.Debug().Err(err).Str("mediaType", k).Msg("vault: count query failed")
+				log.L.Debug().Err(err).Str("mediaType", cat).Msg("vault: count query failed")
+				return
 			}
-			ch <- result{k, n}
-		}(k)
+			out[i].Count = int32(res.Hits)
+		})
 	}
 	wg.Wait()
-	close(ch)
-
-	counts := map[string]int32{}
-	for r := range ch {
-		counts[r.key] = r.n
-	}
-
-	out := make([]*apiv1.VaultFacet, 0, len(vaultMediaCategories))
-	for _, cat := range vaultMediaCategories {
-		out = append(out, &apiv1.VaultFacet{MediaType: cat, Count: counts[cat]})
-	}
 	return out
 }
 
@@ -249,12 +211,7 @@ func (v VaultAPI) fetchThumbnail(vxID, frac string) ([]byte, string, error) {
 	idx := len(frames.URI) / 2
 	if frac != "" {
 		if f, perr := strconv.ParseFloat(frac, 64); perr == nil {
-			if f < 0 {
-				f = 0
-			} else if f > 1 {
-				f = 1
-			}
-			idx = int(f*float64(len(frames.URI)-1) + 0.5)
+			idx = int(min(max(f, 0), 1)*float64(len(frames.URI)-1) + 0.5)
 		}
 	}
 
