@@ -12,7 +12,7 @@ import (
 type overlayPreviewHandler struct{}
 
 func (overlayPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !PermissionsForEmail(getEmailFromHttp(r)).CanExport() {
+	if !PermissionsForEmail(emailFrom(r.Header)).CanExport() {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}

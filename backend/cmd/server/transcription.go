@@ -70,7 +70,7 @@ func (t TranscriptionAPI) inTranscriptionCollection(vxid string) bool {
 }
 
 func (t TranscriptionAPI) GetTranscription(ctx context.Context, req *connect.Request[apiv1.GetTranscriptionReqest]) (*connect.Response[apiv1.Transcription], error) {
-	if err := t.authorize(getEmail(req), req.Msg.VXID); err != nil {
+	if err := t.authorize(emailFrom(req.Header()), req.Msg.VXID); err != nil {
 		return nil, err
 	}
 
@@ -125,7 +125,7 @@ func mapTranscriptionToAPI(transcription *cantemo.Transcription) *apiv1.Transcri
 }
 
 func (t TranscriptionAPI) SubmitTranscription(ctx context.Context, req *connect.Request[apiv1.SubmitTranscriptionRequest]) (*connect.Response[apiv1.Void], error) {
-	if err := t.authorize(getEmail(req), req.Msg.VXID); err != nil {
+	if err := t.authorize(emailFrom(req.Header()), req.Msg.VXID); err != nil {
 		return nil, err
 	}
 

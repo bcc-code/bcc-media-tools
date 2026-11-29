@@ -23,17 +23,15 @@ func NewCantemoAPI(temporalClient client.Client) *CantemoAPI {
 // TriggerCantemoAction starts one of the fire-and-forget workflows exposed by the
 // Cantemo action panel. Each action is gated by its own permission.
 func (c CantemoAPI) TriggerCantemoAction(ctx context.Context, req *connect.Request[apiv1.TriggerCantemoActionRequest]) (*connect.Response[apiv1.Void], error) {
-	email := getEmail(req)
-	if email == "" {
-		return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("missing email header"))
+	perms, err := requirePerm(req, nil)
+	if err != nil {
+		return nil, err
 	}
 
 	vxID := req.Msg.GetVXID()
 	if vxID == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing VXID"))
 	}
-
-	perms := PermissionsForEmail(email)
 
 	workflowOptions := client.StartWorkflowOptions{
 		TaskQueue: getQueue(),
@@ -73,7 +71,7 @@ func (c CantemoAPI) TriggerCantemoAction(ctx context.Context, req *connect.Reque
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("unknown action %v", req.Msg.GetAction()))
 	}
 
-	_, err := c.temporalClient.ExecuteWorkflow(ctx, workflowOptions, workflow, params)
+	_, err = c.temporalClient.ExecuteWorkflow(ctx, workflowOptions, workflow, params)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}

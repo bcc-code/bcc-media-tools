@@ -21,35 +21,12 @@ import (
 
 	connectcors "connectrpc.com/cors"
 
-	"connectrpc.com/connect"
 	"github.com/rs/cors"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
 )
 
-// EmailHeader is added by the Proxy server
-//
-// The server handles all authentication, so we can trust that the email is authenticated,
-// and we can use it to look up permissions.
-const EmailHeader = "x-token-user-email"
-
 var staticFilePath = "/static/"
-
-func getEmailFromHttp(r *http.Request) string {
-	if e := os.Getenv("DEBUG_AUTH_EMAIL"); e != "" {
-		return e
-	}
-
-	return r.Header.Get(EmailHeader)
-}
-
-func getEmail[T any](req *connect.Request[T]) string {
-	if e := os.Getenv("DEBUG_AUTH_EMAIL"); e != "" {
-		return e
-	}
-
-	return req.Header().Get(EmailHeader)
-}
 
 type ApiServer struct {
 	PermissionsAPI

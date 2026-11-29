@@ -45,7 +45,7 @@ func (u uploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Check permissions
 	// Note that this permission check is different as it does not use GRPC
-	p := PermissionsForEmail(getEmailFromHttp(r))
+	p := PermissionsForEmail(emailFrom(r.Header))
 
 	if !p.CanUpload() {
 		http.Error(w, "permission denied", http.StatusForbidden)
@@ -142,7 +142,7 @@ func (u uploadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Title:                     formData["title"],
 		Language:                  convertBMMLanguageCodeToMB(formData["file_language"]),
 		TrackID:                   trackID,
-		UploadedBy:                getEmailFromHttp(r),
+		UploadedBy:                emailFrom(r.Header),
 		FilePath:                  filePath,
 		BmmTargetEnvironment:      targetEnvironment,
 		ForceReplaceTranscription: forceReplaceTranscription,
