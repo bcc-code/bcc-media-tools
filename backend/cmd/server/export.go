@@ -29,13 +29,6 @@ type ExportAPI struct {
 	vidispine      vidispine.Client
 }
 
-func NewExportAPI(vs vidispine.Client, temporalClient client.Client) *ExportAPI {
-	return &ExportAPI{
-		temporalClient: temporalClient,
-		vidispine:      vs,
-	}
-}
-
 // defaultResolutions mirrors trigger_ui: used when Vidispine returns no
 // resolutions for the asset.
 func defaultResolutions() []vsapi.Resolution {
@@ -342,13 +335,7 @@ func (e ExportAPI) StartExport(ctx context.Context, req *connect.Request[apiv1.S
 		Resolutions:   resolutions,
 	}
 
-	queue := getQueue()
-	baseOpts := client.StartWorkflowOptions{TaskQueue: queue}
-	if os.Getenv("DEBUG") == "" {
-		baseOpts.SearchAttributes = map[string]any{
-			"CustomStringField": vxID,
-		}
-	}
+	baseOpts := workflowOptions(vxID)
 
 	// One workflow per subclip, or a single workflow for the whole asset.
 	subclips := msg.GetSubclips()
@@ -411,16 +398,8 @@ func (e ExportAPI) ExportTimedMetadata(ctx context.Context, req *connect.Request
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing VXID"))
 	}
 
-	queue := getQueue()
-	opts := client.StartWorkflowOptions{
-		TaskQueue: queue,
-		ID:        uuid.NewString(),
-	}
-	if os.Getenv("DEBUG") == "" {
-		opts.SearchAttributes = map[string]any{
-			"CustomStringField": vxID,
-		}
-	}
+	opts := workflowOptions(vxID)
+	opts.ID = uuid.NewString()
 
 	_, err := e.temporalClient.ExecuteWorkflow(ctx, opts, exportworkflows.ExportTimedMetadata, exportworkflows.ExportTimedMetadataParams{
 		VXID: vxID,
@@ -561,15 +540,8 @@ func (e ExportAPI) StartVBExport(ctx context.Context, req *connect.Request[apiv1
 		SubtitleStyle:    msg.GetSubtitleStyle(),
 	}
 
-	opts := client.StartWorkflowOptions{
-		TaskQueue: getQueue(),
-		ID:        uuid.NewString(),
-	}
-	if os.Getenv("DEBUG") == "" {
-		opts.SearchAttributes = map[string]any{
-			"CustomStringField": vxID,
-		}
-	}
+	opts := workflowOptions(vxID)
+	opts.ID = uuid.NewString()
 
 	run, err := e.temporalClient.ExecuteWorkflow(ctx, opts, vbexportworkflows.VBExport, params)
 	if err != nil {

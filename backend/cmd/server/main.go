@@ -4,7 +4,6 @@ import (
 	"bcc-media-tools/api/v1/apiv1connect"
 	"bcc-media-tools/bmm"
 	"bcc-media-tools/editorial"
-	"bcc-media-tools/members"
 	"fmt"
 	"net/http"
 	"os"
@@ -51,13 +50,6 @@ func withCORS(connectHandler http.Handler) http.Handler {
 	return c.Handler(connectHandler)
 }
 
-func NewTemporalClient(host, namespace string) (client.Client, error) {
-	return client.Dial(client.Options{
-		HostPort:  host,
-		Namespace: namespace,
-	})
-}
-
 func main() {
 	_ = godotenv.Load()
 
@@ -67,22 +59,10 @@ func main() {
 		fmt.Printf("DEBUG_AUTH_EMAIL: %s\n", os.Getenv("DEBUG_AUTH_EMAIL"))
 	}
 
-	bmmToken, err := bmm.NewBMMToken(
-		os.Getenv("BMM_AUTH0_BASE_URL"),
-		os.Getenv("BMM_CLIENT_ID"),
-		os.Getenv("BMM_CLIENT_SECRET"),
-		os.Getenv("BMM_AUDIENCE"),
-	)
-
-	if err != nil {
-		panic(err)
-	}
-
-	temporalClient, err := NewTemporalClient(
-		os.Getenv("TEMPORAL_HOST_PORT"),
-		os.Getenv("TEMPORAL_NAMESPACE"),
-	)
-
+	temporalClient, err := client.Dial(client.Options{
+		HostPort:  os.Getenv("TEMPORAL_HOST_PORT"),
+		Namespace: os.Getenv("TEMPORAL_NAMESPACE"),
+	})
 	if err != nil {
 		panic(err)
 	}
@@ -93,33 +73,22 @@ func main() {
 		log.L.Debug().Str("temp_path", tempPath).Msg("TEMP_PATH not set, using random path")
 	}
 
-	vidispineClient := vsapi.NewClient(vidispineConfig{
-		baseURL:  os.Getenv("VIDISPINE_BASE_URL"),
-		username: os.Getenv("VIDISPINE_USERNAME"),
-		password: os.Getenv("VIDISPINE_PASSWORD"),
-	})
+	vsURL, vsUser, vsPassword := os.Getenv("VIDISPINE_BASE_URL"), os.Getenv("VIDISPINE_USERNAME"), os.Getenv("VIDISPINE_PASSWORD")
+	vidispineClient := vsapi.NewClient(vidispineConfig{baseURL: vsURL, username: vsUser, password: vsPassword})
+	vidispineRest := newVidispineRest(vsURL, vsUser, vsPassword)
 
-	permissionsApi := PermissionsAPI{}
-	bmmApi := NewBMMApi(os.Getenv("BMM_BASE_URL"), bmmToken)
-	transcriptionAPI := NewTranscriptionAPI(os.Getenv("CANTEMO_URL"), os.Getenv("CANTEMO_TOKEN"), temporalClient)
-
-	// Shared Cantemo client for tool previews and the VAULT proxy handlers.
-	cantemoClient := cantemo.NewClient(cantemoConfig{url: os.Getenv("CANTEMO_URL"), token: os.Getenv("CANTEMO_TOKEN")})
+	cantemoToken := os.Getenv("CANTEMO_TOKEN")
+	cantemoClient := cantemo.NewClient(cantemoConfig{url: os.Getenv("CANTEMO_URL"), token: cantemoToken})
 	playoutClient := playout.NewClient(
 		os.Getenv("PLAYOUT_API_URL"),
 		os.Getenv("PLAYOUT_API_KEY"),
 		os.Getenv("PLAYOUT_TENANT_ID"),
 	)
-
-	shortsAPI := NewShortsAPI(temporalClient, cantemoClient)
-	exportAPI := NewExportAPI(vidispineClient, temporalClient)
-	cantemoAPI := NewCantemoAPI(temporalClient)
-	liveIngestAPI := NewLiveIngestAPI(temporalClient)
-	vaultAPI := NewVaultAPI(
-		vidispineClient,
-		os.Getenv("VIDISPINE_BASE_URL"),
-		os.Getenv("VIDISPINE_USERNAME"),
-		os.Getenv("VIDISPINE_PASSWORD"),
+	bmmTokens := bmm.TokenSource(
+		os.Getenv("BMM_AUTH0_BASE_URL"),
+		os.Getenv("BMM_CLIENT_ID"),
+		os.Getenv("BMM_CLIENT_SECRET"),
+		os.Getenv("BMM_AUDIENCE"),
 	)
 
 	editorialDBPath := os.Getenv("EDITORIAL_DB_PATH")
@@ -131,26 +100,17 @@ func main() {
 		panic(err)
 	}
 	defer editorialDB.Close()
-	editorialAPI := NewEditorialAPI(editorialDB, vidispineClient, cantemoClient, playoutClient)
-	editorialAPI.members = newMembersSearcher()
-	editorialAPI.people = members.NewCache(editorialAPI.members)
-	editorialAPI.frequent = newFrequentContributors()
-	editorialAPI.vsMetadata = newVidispineMetadata(
-		os.Getenv("VIDISPINE_BASE_URL"),
-		os.Getenv("VIDISPINE_USERNAME"),
-		os.Getenv("VIDISPINE_PASSWORD"),
-	)
 
 	api := &ApiServer{
-		PermissionsAPI:   permissionsApi,
-		BMMApi:           *bmmApi,
-		TranscriptionAPI: *transcriptionAPI,
-		ShortsAPI:        *shortsAPI,
-		ExportAPI:        *exportAPI,
-		CantemoAPI:       *cantemoAPI,
-		VaultAPI:         *vaultAPI,
-		EditorialAPI:     *editorialAPI,
-		LiveIngestAPI:    *liveIngestAPI,
+		BMMApi:           *NewBMMApi(os.Getenv("BMM_BASE_URL"), bmmTokens),
+		TranscriptionAPI: TranscriptionAPI{cantemoClient: cantemoClient, temporalClient: temporalClient},
+		ShortsAPI:        ShortsAPI{temporalClient: temporalClient, cantemoClient: cantemoClient},
+		ExportAPI:        ExportAPI{temporalClient: temporalClient, vidispine: vidispineClient},
+		CantemoAPI:       CantemoAPI{temporalClient: temporalClient},
+		VaultAPI:         VaultAPI{vidispine: vidispineClient, rest: vidispineRest},
+		EditorialAPI: *NewEditorialAPI(editorialDB, vidispineClient, cantemoClient, playoutClient,
+			newMembersSearcher(), restVidispineMetadata{rest: vidispineRest}),
+		LiveIngestAPI: LiveIngestAPI{temporalClient: temporalClient},
 	}
 
 	if os.Getenv("STATIC_FILE_PATH") != "" {
@@ -170,22 +130,22 @@ func main() {
 
 	// Media proxies (auth'd, server-side fetch — never expose upstream URLs).
 	mux.Handle("/transcription/preview", transcriptionPreviewHandler{
-		transcription: transcriptionAPI,
-		cantemoToken:  os.Getenv("CANTEMO_TOKEN"),
+		transcription: &api.TranscriptionAPI,
+		cantemoToken:  cantemoToken,
 	})
 
 	mux.Handle("/editorial/preview", editorialPreviewHandler{
-		editorial:    editorialAPI,
-		cantemoToken: os.Getenv("CANTEMO_TOKEN"),
+		editorial:    &api.EditorialAPI,
+		cantemoToken: cantemoToken,
 	})
 
-	mux.Handle("/vault/thumbnail", newVaultThumbnailHandler(vaultAPI))
+	mux.Handle("/vault/thumbnail", newVaultThumbnailHandler(&api.VaultAPI))
 	mux.Handle("/vault/preview", vaultPreviewHandler{
 		cantemo:      cantemoClient,
-		cantemoToken: os.Getenv("CANTEMO_TOKEN"),
+		cantemoToken: cantemoToken,
 	})
-	mux.Handle("/vault/image", newVaultImageHandler(cantemoClient, os.Getenv("CANTEMO_TOKEN")))
-	mux.Handle("/vault/waveform", newVaultWaveformHandler(vaultAPI))
+	mux.Handle("/vault/image", newVaultImageHandler(cantemoClient, cantemoToken))
+	mux.Handle("/vault/waveform", newVaultWaveformHandler(&api.VaultAPI))
 
 	mux.Handle("/subtitle-style-preview", subtitleStylePreviewHandler{})
 	mux.Handle("/overlay-preview", overlayPreviewHandler{})

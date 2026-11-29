@@ -47,20 +47,21 @@ var (
 type VaultAPI struct {
 	// vidispine is the shared library client, used for per-item metadata/shapes.
 	vidispine *vsapi.Client
-	// rest is a dedicated basic-auth client for the search + thumbnail calls,
-	// kept here so the request/response shapes can be tuned against the live
-	// Vidispine instance without a library release cycle.
-	baseURL string
-	rest    *resty.Client
+	// rest is for the search + thumbnail calls (newVidispineRest).
+	rest *resty.Client
 }
 
-func NewVaultAPI(vidispine *vsapi.Client, baseURL, username, password string) *VaultAPI {
-	rest := resty.New()
-	rest.SetBasicAuth(username, password)
-	rest.SetBaseURL(baseURL)
-	rest.SetHeader("Accept", "application/json")
-	rest.SetDisableWarn(true)
-	return &VaultAPI{vidispine: vidispine, baseURL: baseURL, rest: rest}
+// newVidispineRest is a basic-auth client for the Vidispine calls made
+// without the library (Vault search and thumbnails, editorial chapters), so
+// their request/response shapes can be tuned against the live instance
+// without a library release cycle.
+func newVidispineRest(baseURL, username, password string) *resty.Client {
+	return resty.New().
+		SetBaseURL(strings.TrimRight(baseURL, "/")).
+		SetBasicAuth(username, password).
+		SetHeader("Accept", "application/json").
+		SetTimeout(60 * time.Second).
+		SetDisableWarn(true)
 }
 
 // --- Vidispine item search (PUT /item with an ItemSearchDocument) ---
@@ -318,7 +319,7 @@ func (v VaultAPI) absolutize(u string) string {
 	if strings.HasPrefix(u, "http") {
 		return u
 	}
-	if b, err := url.Parse(v.baseURL); err == nil {
+	if b, err := url.Parse(v.rest.BaseURL); err == nil {
 		return b.Scheme + "://" + b.Host + u
 	}
 	return u

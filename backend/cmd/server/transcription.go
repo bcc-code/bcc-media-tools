@@ -17,13 +17,6 @@ type TranscriptionAPI struct {
 	temporalClient client.Client
 }
 
-func NewTranscriptionAPI(baseURL, token string, temporalClient client.Client) *TranscriptionAPI {
-	return &TranscriptionAPI{
-		cantemoClient:  cantemo.NewClient(cantemoConfig{url: baseURL, token: token}),
-		temporalClient: temporalClient,
-	}
-}
-
 // transcriptionAccess decides who may read or write a transcription.
 //
 // sharedForEditing is a func so the ACL lookup is skipped for admins, who do not
@@ -130,12 +123,7 @@ func (t TranscriptionAPI) SubmitTranscription(ctx context.Context, req *connect.
 	}
 
 	// Trigger flow
-	queue := getQueue()
-	workflowOptions := client.StartWorkflowOptions{
-		TaskQueue: queue,
-	}
-
-	_, err := t.temporalClient.ExecuteWorkflow(ctx, workflowOptions, ingestworkflows.ImportSubtitles, ingestworkflows.ImportSubtitlesInput{
+	_, err := t.temporalClient.ExecuteWorkflow(ctx, workflowOptions(""), ingestworkflows.ImportSubtitles, ingestworkflows.ImportSubtitlesInput{
 		VXID:      req.Msg.VXID,
 		Subtitles: mapApiTranscriptionToModel(req.Msg.Transcription),
 		Language:  "no", // Hardcoded to norwegian for now

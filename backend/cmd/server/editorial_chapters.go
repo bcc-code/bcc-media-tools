@@ -55,16 +55,6 @@ type vidispineMetadata interface {
 
 type restVidispineMetadata struct{ rest *resty.Client }
 
-// newVidispineMetadata talks to Vidispine directly, like the Vault tool.
-func newVidispineMetadata(baseURL, username, password string) vidispineMetadata {
-	rest := resty.New().
-		SetBaseURL(strings.TrimRight(baseURL, "/")).
-		SetBasicAuth(username, password).
-		SetTimeout(60 * time.Second).
-		SetDisableWarn(true)
-	return restVidispineMetadata{rest: rest}
-}
-
 func (v restVidispineMetadata) GetItemMetadata(ctx context.Context, vxID string) ([]byte, error) {
 	resp, err := v.rest.R().SetContext(ctx).
 		SetHeader("Accept", "application/xml").

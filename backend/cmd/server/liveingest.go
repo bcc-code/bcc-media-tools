@@ -23,12 +23,6 @@ type LiveIngestAPI struct {
 	temporalClient client.Client
 }
 
-func NewLiveIngestAPI(temporalClient client.Client) *LiveIngestAPI {
-	return &LiveIngestAPI{
-		temporalClient: temporalClient,
-	}
-}
-
 // FinishLiveIngest finds the currently-running live ingest workflow(s) and sends
 // the "transfer_finished" signal so the ingest stops copying and completes.
 func (l LiveIngestAPI) FinishLiveIngest(ctx context.Context, req *connect.Request[apiv1.FinishLiveIngestRequest]) (*connect.Response[apiv1.FinishLiveIngestResponse], error) {
