@@ -219,6 +219,91 @@ describe("saving", () => {
     });
 });
 
+describe("title", () => {
+    it("saves a new title, trimmed, without an undo step", async () => {
+        const rc = setup();
+        rc.setTitle("  Søndag, kutt  ");
+        expect(rc.title.value).toBe("Søndag, kutt");
+        expect(rc.canUndo.value).toBe(false);
+        await settled();
+        const req = rc.saveRoughCut.mock.calls[0]![0] as SaveRequest & {
+            title: string;
+        };
+        expect(req.title).toBe("Søndag, kutt");
+    });
+
+    it("saves nothing when the title is the same", async () => {
+        const rc = setup();
+        rc.setTitle("Søndag ");
+        await settled();
+        expect(rc.saveRoughCut).not.toHaveBeenCalled();
+    });
+});
+
+describe("flush", () => {
+    it("saves pending edits at once and reports saved", async () => {
+        const rc = setup();
+        rc.setTitle("Nytt");
+        expect(await rc.flush()).toBe(true);
+        expect(rc.saveRoughCut).toHaveBeenCalledTimes(1);
+        expect(rc.version.value).toBe(4n);
+        expect(rc.dirty.value).toBe(false);
+    });
+
+    it("waits for a save on its way and the edits made meanwhile", async () => {
+        const releases: (() => void)[] = [];
+        const rc = setup(
+            (req) =>
+                new Promise((resolve) => {
+                    releases.push(() => resolve({ version: req.version + 1n }));
+                }),
+        );
+        rc.apply(splitClip(rc.segments.value, 0, 50));
+        await settled();
+        expect(rc.saving.value).toBe(true);
+        rc.setTitle("Nytt");
+        let done: boolean | undefined;
+        void rc.flush().then((ok) => (done = ok));
+        releases.shift()!();
+        await settled();
+        expect(done).toBeUndefined();
+        expect(rc.saveRoughCut).toHaveBeenCalledTimes(2);
+        releases.shift()!();
+        await settled();
+        expect(done).toBe(true);
+        expect(rc.version.value).toBe(5n);
+    });
+
+    it("tries a failed save again, and reports a failure", async () => {
+        let fail = true;
+        const rc = setup(async (req) => {
+            if (fail) throw new ConnectError("down", Code.Unavailable);
+            return { version: req.version + 1n };
+        });
+        rc.setTitle("Nytt");
+        expect(await rc.flush()).toBe(false);
+        expect(rc.saveError.value).toBe("failed");
+        fail = false;
+        expect(await rc.flush()).toBe(true);
+        expect(rc.saveError.value).toBe("");
+    });
+
+    it("reports a stale draft", async () => {
+        const rc = setup(async () => {
+            throw new ConnectError("stale", Code.Aborted);
+        });
+        rc.setTitle("Nytt");
+        expect(await rc.flush()).toBe(false);
+        expect(rc.saveError.value).toBe("stale");
+    });
+
+    it("is saved already when nothing changed", async () => {
+        const rc = setup();
+        expect(await rc.flush()).toBe(true);
+        expect(rc.saveRoughCut).not.toHaveBeenCalled();
+    });
+});
+
 describe("drafts saved elsewhere", () => {
     function remote(version: bigint, ...segments: RoughCutSegment[]) {
         return create(RoughCutSchema, {

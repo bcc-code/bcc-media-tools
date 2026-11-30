@@ -8,7 +8,10 @@
 // straight on in the same file play through without a switch. The switch
 // happens within about a frame of the cut; the saved cut list is exact.
 import type { RoughCutAsset } from "~~/src/gen/api/v1/api_pb";
-import { isTypingTarget } from "~/composables/useVideoKeyboardControls";
+import {
+    isInDialog,
+    isTypingTarget,
+} from "~/composables/useVideoKeyboardControls";
 import {
     programContinues,
     programLocate,
@@ -53,8 +56,9 @@ const speeds = computed(() =>
     ["0.5", "1", "1.5", "2"].map((v) => ({ value: v, label: `${v}×` })),
 );
 const modes = computed(() => [
-    { value: "source", label: t("roughCut.player.source") },
+    // Program first: the editor opens on it whenever the cut has clips.
     { value: "program", label: t("roughCut.player.program") },
+    { value: "source", label: t("roughCut.player.source") },
 ]);
 
 // ---- Source ----------------------------------------------------------------
@@ -381,17 +385,24 @@ function seek(sec: number) {
     else void seekProgram(Math.min(sec, props.program.duration));
 }
 
+// Source shows the meeting's own timecode (its start timecode added, as
+// Mediabanken shows it): the playhead and where the recording ends. Program
+// counts from zero: the playhead and the cut's length.
+const startFrames = computed(() =>
+    mode.value === "source" ? Number(props.source?.startFrames ?? 0n) : 0,
+);
 const timecode = computed(() => {
     if (!fps.value) return framesToTimecode(0, 0);
-    const start =
-        mode.value === "source" ? Number(props.source?.startFrames ?? 0n) : 0;
     return framesToTimecode(
-        start + secondsToFrames(time.value, fps.value),
+        startFrames.value + secondsToFrames(time.value, fps.value),
         fps.value,
     );
 });
 const durationTimecode = computed(() =>
-    framesToTimecode(secondsToFrames(duration.value, fps.value), fps.value),
+    framesToTimecode(
+        startFrames.value + secondsToFrames(duration.value, fps.value),
+        fps.value,
+    ),
 );
 
 function stepFrames(n: number) {
@@ -466,6 +477,8 @@ const marks = computed(() => {
 
 function shortcutTarget(event: KeyboardEvent) {
     if (event.altKey || event.ctrlKey || event.metaKey) return "ignore";
+    // A dialog over the editor gets its own keys (Space presses its buttons).
+    if (isInDialog(event)) return "ignore";
     if (isTypingTarget(event)) return "typing";
     const el = event.target;
     if (
@@ -737,8 +750,20 @@ defineExpose({ seekProgram, seekSource, pause });
             </div>
 
             <p class="text-body-3 text-text-default font-mono tabular-nums">
-                {{ timecode }}
-                <span class="text-text-hint"> / {{ durationTimecode }}</span>
+                <DesignTooltip :content="t(`roughCut.player.time.${mode}.at`)">
+                    <span tabindex="0" class="ds-focus-ring rounded">
+                        {{ timecode }}
+                    </span>
+                </DesignTooltip>
+                <span class="text-text-hint"> / </span>
+                <DesignTooltip :content="t(`roughCut.player.time.${mode}.end`)">
+                    <span
+                        tabindex="0"
+                        class="text-text-hint ds-focus-ring rounded"
+                    >
+                        {{ durationTimecode }}
+                    </span>
+                </DesignTooltip>
             </p>
 
             <div class="ml-auto flex items-center gap-2">

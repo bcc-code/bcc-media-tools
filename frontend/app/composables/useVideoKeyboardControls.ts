@@ -20,13 +20,23 @@ export function isTypingTarget(event: KeyboardEvent): boolean {
     return ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }
 
+/** The key was pressed inside a dialog (focus is trapped there while it is
+ * open), so the page behind it must not act on it. */
+export function isInDialog(event: KeyboardEvent): boolean {
+    const target = event.target;
+    return (
+        target instanceof Element &&
+        !!target.closest("[role=dialog],[role=alertdialog]")
+    );
+}
+
 function onVideoKey(
     keys: string | string[],
     handler: (() => void) | undefined,
 ) {
     if (!handler) return;
     onKeyStroke(keys, (event) => {
-        if (isTypingTarget(event)) return;
+        if (isTypingTarget(event) || isInDialog(event)) return;
         handler();
     });
 }

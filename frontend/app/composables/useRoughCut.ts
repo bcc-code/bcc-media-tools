@@ -57,6 +57,8 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
     const saving = ref(false);
     const saveError = ref<RoughCutSaveError>("");
     let timer: ReturnType<typeof setTimeout> | undefined;
+    /** the save request on its way, if any (settles, never rejects) */
+    let inflight: Promise<unknown> | undefined;
 
     /** Starts editing a draft as loaded: no history, nothing to save. */
     function reset(draft: RoughCut) {
@@ -120,6 +122,14 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
         keepSelection();
         changed();
         return true;
+    }
+
+    /** Renames the draft; saved like an edit, but not an undo step. */
+    function setTitle(next: string) {
+        const t = next.trim();
+        if (t === title.value) return;
+        title.value = t;
+        changed();
     }
 
     function changed() {
@@ -186,15 +196,17 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
         // Over the newest version heard of, so this save wins over one made
         // elsewhere meanwhile.
         const sent = latest > version.value ? latest : version.value;
+        const req = api.saveRoughCut({
+            id: draftId,
+            version: sent,
+            title: title.value,
+            introVxid: introVxid.value,
+            outroVxid: outroVxid.value,
+            segments: segments.value,
+        });
+        inflight = req.catch(() => undefined);
         try {
-            const res = await api.saveRoughCut({
-                id: draftId,
-                version: sent,
-                title: title.value,
-                introVxid: introVxid.value,
-                outroVxid: outroVxid.value,
-                segments: segments.value,
-            });
+            const res = await req;
             version.value = res.version;
             saveError.value = "";
         } catch (err) {
@@ -207,9 +219,24 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
             else saveError.value = aborted ? "stale" : "failed";
         } finally {
             saving.value = false;
+            inflight = undefined;
         }
         if (dirty.value && saveError.value === "") await save();
         else takePending();
+    }
+
+    /**
+     * Saves everything now and waits until it is saved (a save on its way,
+     * and the edits made meanwhile, included); a failed save is tried again.
+     * Returns whether the draft is saved: version is then the one to save
+     * to Mediabanken with.
+     */
+    async function flush(): Promise<boolean> {
+        while (inflight) await inflight;
+        if (saveError.value === "failed") saveError.value = "";
+        await save();
+        while (inflight) await inflight;
+        return !dirty.value && saveError.value === "";
     }
 
     /** Tries a failed save again. */
@@ -240,7 +267,8 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
         segments: computed(() => segments.value),
         selected,
         version: readonly(version),
-        title,
+        title: readonly(title),
+        setTitle,
         introVxid,
         outroVxid,
         apply,
@@ -252,6 +280,7 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
         saving: readonly(saving),
         saveError: readonly(saveError),
         save,
+        flush,
         retry,
     };
 }

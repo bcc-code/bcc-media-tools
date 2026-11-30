@@ -166,3 +166,32 @@ function lcm(a: number, b: number): number {
     while (y) [x, y] = [y, x % y];
     return (a * b) / x;
 }
+
+/** One part of a cut as Export joins it: an item, its frame rate and how
+ * long it is in the cut. */
+export interface RenderPart {
+    vxid: string;
+    fps: number;
+    sec: number;
+}
+
+/**
+ * The frame rate Export renders a cut at, and the frame rates in it.
+ *
+ * Export (bcc-media-flows `MergeVideo`) joins the parts (intro, clips, outro;
+ * one per sequence segment) at the rate of the longest one, the first on a
+ * tie: 50 if that is over 40 fps, else 25; the other parts are converted.
+ * VOD keeps that rate; playout (25) and Isilon ProRes (50) set their own.
+ * fps is 0 for an empty cut.
+ */
+export function renderFrameRate(parts: RenderPart[]): {
+    fps: number;
+    rates: number[];
+    longest?: RenderPart;
+} {
+    const rates = [...new Set(parts.map((p) => p.fps))].sort((a, b) => a - b);
+    let longest: RenderPart | undefined;
+    for (const p of parts) if (!longest || p.sec > longest.sec) longest = p;
+    if (!longest) return { fps: 0, rates };
+    return { fps: longest.fps > 40 ? 50 : 25, rates, longest };
+}

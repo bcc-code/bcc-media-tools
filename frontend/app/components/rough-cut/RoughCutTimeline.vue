@@ -4,7 +4,10 @@
 // zoom, undo/redo. Edits are emitted as a new list of clips (see
 // utils/roughCutTimeline.ts); the page applies them and rebuilds the program.
 import type { RoughCutSegment } from "~~/src/gen/api/v1/api_pb";
-import { isTypingTarget } from "~/composables/useVideoKeyboardControls";
+import {
+    isInDialog,
+    isTypingTarget,
+} from "~/composables/useVideoKeyboardControls";
 import {
     secondsToFrames,
     type Playhead,
@@ -411,6 +414,11 @@ function trimFrame(d: Extract<Drag, { kind: "trim" }>, sec: number): number {
     );
 }
 
+// Below this width a clip has no room for its padding, border, text and trim
+// handles; drawn with them it would be wider than its time and cover the next
+// clip. It is drawn as a bar of its true width instead (zoom in to trim it).
+const NARROW_PX = 16;
+
 /** Where an item is drawn: as it is, or as the trim being dragged. */
 function itemBox(index: number) {
     const e = props.program.entries[index]!;
@@ -421,11 +429,12 @@ function itemBox(index: number) {
         if (d.edge === "in") start += (d.frame - e.inFrame) / e.fps;
         else end = e.startSec + (d.frame - e.inFrame) / e.fps;
     }
-    return {
-        left: x(start),
-        width: Math.max((end - start) * pxPerSec.value, 2),
-    };
+    const width = Math.max((end - start) * pxPerSec.value, 2);
+    return { left: x(start), width, narrow: width < NARROW_PX };
 }
+
+/** Every item's box, worked out once per change (zoom, clips, a drag). */
+const boxes = computed(() => props.program.entries.map((_, i) => itemBox(i)));
 
 const trimLabel = computed(() => {
     const d = drag.value;
@@ -472,7 +481,7 @@ function remove() {
 // No edits from the keyboard while a drag is on: the drag holds clip
 // indexes that an edit would shift.
 function shortcutOk(e: KeyboardEvent) {
-    return !e.repeat && !isTypingTarget(e) && !drag.value;
+    return !e.repeat && !isTypingTarget(e) && !isInDialog(e) && !drag.value;
 }
 onKeyStroke(["s", "S"], (e) => {
     if (e.altKey || e.ctrlKey || e.metaKey || !shortcutOk(e)) return;
@@ -486,7 +495,8 @@ onKeyStroke(["Delete", "Backspace"], (e) => {
     remove();
 });
 onKeyStroke(["z", "Z", "y", "Y"], (e) => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey || isTypingTarget(e)) return;
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    if (isTypingTarget(e) || isInDialog(e)) return;
     if (drag.value) return;
     e.preventDefault();
     if (e.key.toLowerCase() === "y" || e.shiftKey) emit("redo");
@@ -657,8 +667,11 @@ onKeyStroke("Escape", () => {
                         v-for="item in items"
                         :key="item.key"
                         :data-entry="item.index"
-                        class="group absolute inset-y-0 flex flex-col justify-between overflow-hidden rounded-md border px-1.5 py-1"
+                        class="group absolute inset-y-0 flex flex-col justify-between overflow-hidden"
                         :class="[
+                            boxes[item.index]!.narrow
+                                ? 'rounded-sm'
+                                : 'rounded-md border px-1.5 py-1',
                             item.entry.kind === 'clip'
                                 ? 'bg-primary-contrast/25 border-primary-contrast/50 cursor-grab'
                                 : 'bg-text-hint/20 border-text-hint/40 cursor-pointer',
@@ -677,35 +690,39 @@ onKeyStroke("Escape", () => {
                                 : '',
                         ]"
                         :style="{
-                            left: `${itemBox(item.index).left}px`,
-                            width: `${itemBox(item.index).width}px`,
+                            left: `${boxes[item.index]!.left}px`,
+                            width: `${boxes[item.index]!.width}px`,
                         }"
                         :title="`${item.title} · ${item.length}`"
                     >
-                        <span class="text-caption-1 text-text-default truncate">
+                        <template v-if="!boxes[item.index]!.narrow">
                             <span
-                                v-if="item.entry.kind === 'clip'"
-                                class="text-text-hint"
-                                >{{ item.entry.clipIndex + 1 }}</span
+                                class="text-caption-1 text-text-default truncate"
                             >
-                            {{ item.title }}
-                        </span>
-                        <span
-                            class="text-caption-2 text-text-hint truncate font-mono tabular-nums"
-                        >
-                            {{ item.length }}
-                        </span>
-                        <template v-if="item.entry.kind === 'clip'">
-                            <div
-                                data-edge="in"
-                                class="hover:bg-primary-contrast/60 absolute inset-y-0 left-0 w-2 cursor-ew-resize"
-                                :title="t('roughCut.timeline.trimIn')"
-                            />
-                            <div
-                                data-edge="out"
-                                class="hover:bg-primary-contrast/60 absolute inset-y-0 right-0 w-2 cursor-ew-resize"
-                                :title="t('roughCut.timeline.trimOut')"
-                            />
+                                <span
+                                    v-if="item.entry.kind === 'clip'"
+                                    class="text-text-hint"
+                                    >{{ item.entry.clipIndex + 1 }}</span
+                                >
+                                {{ item.title }}
+                            </span>
+                            <span
+                                class="text-caption-2 text-text-hint truncate font-mono tabular-nums"
+                            >
+                                {{ item.length }}
+                            </span>
+                            <template v-if="item.entry.kind === 'clip'">
+                                <div
+                                    data-edge="in"
+                                    class="hover:bg-primary-contrast/60 absolute inset-y-0 left-0 w-2 cursor-ew-resize"
+                                    :title="t('roughCut.timeline.trimIn')"
+                                />
+                                <div
+                                    data-edge="out"
+                                    class="hover:bg-primary-contrast/60 absolute inset-y-0 right-0 w-2 cursor-ew-resize"
+                                    :title="t('roughCut.timeline.trimOut')"
+                                />
+                            </template>
                         </template>
                     </div>
                 </div>

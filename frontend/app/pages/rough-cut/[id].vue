@@ -2,8 +2,9 @@
 // The Rough Cut Editor. Loads the draft, its meeting and the other items in
 // the cut; the player and timeline edit and play it. The page watches the
 // draft while it is open: who else has it open, and saves made elsewhere
-// (the last save wins). The chapters and intro/outro panels are filled in by
-// later tickets (docs/rough-cut-editor-plan.md §4 and §5).
+// (the last save wins). Save to Mediabanken opens RoughCutSaveDialog. The
+// chapters and intro/outro panels are filled in by later tickets
+// (docs/rough-cut-editor-plan.md §4 and §5).
 import { Code, ConnectError } from "@connectrpc/connect";
 import type {
     RoughCut,
@@ -34,11 +35,12 @@ const player = useTemplateRef<{ seekProgram: (sec: number) => unknown }>(
 );
 
 const cut = useRoughCut({ onTake: toastTaken });
+const { canUseVault } = usePermissions();
 
 useHead({
     title: computed(() =>
         draft.value
-            ? `${draft.value.title || t("roughCut.untitled")} · ${t("roughCut.title")}`
+            ? `${cut.title.value || t("roughCut.untitled")} · ${t("roughCut.title")}`
             : t("roughCut.title"),
     ),
 });
@@ -307,6 +309,16 @@ function reload() {
     window.location.reload();
 }
 
+// ── Save to Mediabanken ───────────────────────────────────
+const saveOpen = ref(false);
+const saveSummary = useRoughCutSaveSummary({
+    cut,
+    assetOf,
+    failedAssets,
+    othersEditing,
+    cantCut: computed(() => errorText.value || unsupported.value),
+    length: cutLength,
+});
 const panel =
     "bg-surface-raise gradient-border flex min-h-32 flex-col gap-2 rounded-2xl p-4";
 </script>
@@ -335,11 +347,11 @@ const panel =
 
         <template v-else>
             <div
-                class="border-border-1 flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-4 py-3"
+                class="border-border-1 flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-4 py-3 md:flex-nowrap"
             >
-                <div class="min-w-0">
+                <div class="min-w-0 md:shrink">
                     <h1 class="text-title-1 text-text-default truncate">
-                        {{ draft.title || t("roughCut.untitled") }}
+                        {{ cut.title.value || t("roughCut.untitled") }}
                     </h1>
                     <p class="text-caption-1 text-text-hint truncate">
                         {{
@@ -347,11 +359,12 @@ const panel =
                                 title: asset?.title || draft.sourceVxid,
                             })
                         }}
-                        · {{ draft.sourceVxid }}
+                        ·
+                        <RoughCutCopyVxid :vxid="draft.sourceVxid" />
                     </p>
                 </div>
                 <div
-                    class="text-body-3 text-text-muted flex items-center gap-3"
+                    class="text-body-3 text-text-muted flex shrink-0 items-center gap-3"
                 >
                     <DesignBadge v-if="fps" variant="neutral">
                         {{ t("roughCut.editor.fps", { fps }) }}
@@ -370,7 +383,7 @@ const panel =
                     </span>
                 </div>
                 <div
-                    class="text-caption-1 text-text-hint ml-auto flex flex-col items-end"
+                    class="text-caption-1 text-text-hint ml-auto flex shrink-0 flex-col items-end"
                 >
                     <div class="flex items-center gap-3">
                         <DesignTooltip
@@ -406,15 +419,40 @@ const panel =
                         </p>
                     </div>
                     <p>
-                        {{
-                            draft.savedVxid
-                                ? t("roughCut.editor.savedAs", {
-                                      vxid: draft.savedVxid,
-                                  })
-                                : t("roughCut.editor.notSaved")
-                        }}
+                        <template v-if="draft.savedVxid">
+                            <i18n-t
+                                keypath="roughCut.editor.savedAs"
+                                scope="global"
+                            >
+                                <template #vxid>
+                                    <RoughCutCopyVxid :vxid="draft.savedVxid" />
+                                </template>
+                            </i18n-t>
+                            <NuxtLink
+                                v-if="canUseVault"
+                                :to="`/vault/${draft.savedVxid}`"
+                                target="_blank"
+                                class="hover:text-text-default ds-focus-ring ml-1 inline-flex rounded align-middle"
+                                :title="t('roughCut.saveDialog.openInVault')"
+                                :aria-label="
+                                    t('roughCut.saveDialog.openInVault')
+                                "
+                            >
+                                <Icon name="tabler:external-link" />
+                            </NuxtLink>
+                        </template>
+                        <template v-else>
+                            {{ t("roughCut.editor.notSaved") }}
+                        </template>
                     </p>
                 </div>
+                <DesignButton
+                    class="shrink-0"
+                    icon="tabler:cloud-upload"
+                    size="small"
+                    :label="t('roughCut.saveDialog.open')"
+                    @click="saveOpen = true"
+                />
             </div>
 
             <div v-if="errorText || unsupported" class="px-4 pt-3">
@@ -512,6 +550,13 @@ const panel =
                     />
                 </section>
             </div>
+            <RoughCutSaveDialog
+                v-model:open="saveOpen"
+                :cut="cut"
+                :draft="draft"
+                :summary="saveSummary"
+                @saved="onSaved"
+            />
         </template>
     </div>
 </template>

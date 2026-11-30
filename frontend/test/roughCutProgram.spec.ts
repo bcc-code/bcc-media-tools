@@ -4,6 +4,7 @@ import {
     programContinues,
     programLocate,
     programTimeOf,
+    renderFrameRate,
     secondsToFrames,
     type ProgramClip,
 } from "~/utils/roughCutProgram";
@@ -148,5 +149,39 @@ describe("secondsToFrames", () => {
         expect(secondsToFrames(0.13, 25)).toBe(3);
         expect(secondsToFrames(-1, 25)).toBe(0);
         expect(secondsToFrames(1, 0)).toBe(0);
+    });
+});
+
+describe("renderFrameRate", () => {
+    const part = (vxid: string, fps: number, sec: number) => ({
+        vxid,
+        fps,
+        sec,
+    });
+
+    it("takes the rate of the longest part", () => {
+        const r = renderFrameRate([
+            part("VX-I", 50, 638),
+            part("VX-M", 25, 3),
+            part("VX-M", 25, 27),
+        ]);
+        expect(r.fps).toBe(50);
+        expect(r.rates).toEqual([25, 50]);
+        expect(r.longest?.vxid).toBe("VX-I");
+    });
+
+    it("takes the first longest part on a tie", () => {
+        expect(
+            renderFrameRate([part("A", 25, 10), part("B", 50, 10)]).fps,
+        ).toBe(25);
+    });
+
+    it("rounds to 25 or 50", () => {
+        expect(renderFrameRate([part("A", 30, 1)]).fps).toBe(25);
+        expect(renderFrameRate([part("A", 60, 1)]).fps).toBe(50);
+    });
+
+    it("is 0 for an empty cut", () => {
+        expect(renderFrameRate([])).toEqual({ fps: 0, rates: [] });
     });
 });

@@ -532,7 +532,7 @@
             "introOutro": "Intro og outro",
             "timeline": "Tidslinje",
             "comingSoon": "Kommer i en senere versjon av editoren.",
-            "bookendFailed": "Kunne ikke laste {vxids}, så den er utelatt fra programmet.",
+            "bookendFailed": "Kunne ikke laste {vxids}, så den er utelatt fra klippen.",
             "save": {
                 "failed": "Kunne ikke lagre den siste endringen.",
                 "stale": "Utkastet er endret et annet sted, så endringene her blir ikke lagret. Last inn på nytt for å se siste versjon.",
@@ -551,7 +551,7 @@
         },
         "player": {
             "source": "Kilde",
-            "program": "Program",
+            "program": "Klippen",
             "loading": "Laster video …",
             "cantPlay": "{vxid} kan ikke spilles av. Den har kanskje ingen proxy ennå.",
             "empty": "Klippen er tom. Legg til klipp for å se dem her.",
@@ -573,7 +573,17 @@
             "mute": "Slå av lyd (M)",
             "unmute": "Slå på lyd (M)",
             "noSource": "Ingen video å vise.",
-            "retry": "Prøv igjen"
+            "retry": "Prøv igjen",
+            "time": {
+                "source": {
+                    "at": "Tidskode i videoen",
+                    "end": "Tidskode ved slutten av videoen"
+                },
+                "program": {
+                    "at": "Posisjon i klippen",
+                    "end": "Lengden på klippen"
+                }
+            }
         },
         "timeline": {
             "split": "Del ved spillehodet (S)",
@@ -602,6 +612,45 @@
             "updatedBy": "Endret av {name}, {date}",
             "editingNow": "{names} redigerer nå | {names} redigerer nå",
             "loadFailed": "Kunne ikke laste utkastene"
+        },
+        "saveDialog": {
+            "open": "Lagre i Mediabanken",
+            "title": "Lagre i Mediabanken",
+            "name": "Tittel",
+            "nameMissing": "Gi klippen en tittel.",
+            "length": "Lengde",
+            "frameRate": "Bildefrekvens",
+            "convertedHint": "resten gjøres om",
+            "clips": "Klipp",
+            "videos": "fra 1 video | fra {n} videoer",
+            "none": "Ingen",
+            "creates": "Lagrer klippen som et nytt element i Mediabanken.",
+            "replaces": "Lagre erstatter klippen {vxid} i Mediabanken; Lagre som ny lager et nytt element.",
+            "noProcessing": "Ingenting blir rendret ennå.",
+            "cancel": "Avbryt",
+            "save": "Lagre",
+            "saveFirst": "Lagre i Mediabanken",
+            "saveAsNew": "Lagre som ny",
+            "empty": "Klippen er tom. Legg til minst ett klipp før du lagrer.",
+            "stale": "Utkastet er endret et annet sted. Last inn på nytt før du lagrer.",
+            "bookendFailed": "Kunne ikke laste {vxids}. Sjekk intro og outro før du lagrer.",
+            "clipsFailed": "Kunne ikke laste {vxids}, som brukes i klippen. Lagringen kan feile.",
+            "mixedFps": "Klippene har ulik bildefrekvens ({rates} fps). Eksporten rendrer klippen i {fps} fps, bildefrekvensen til det lengste klippet ({title}), og gjør om resten.",
+            "othersEditing": "{names} redigerer også dette utkastet. Du lagrer klippen slik den vises her. | {names} redigerer også dette utkastet. Du lagrer klippen slik den vises her.",
+            "draftFailed": "Kunne ikke lagre utkastet, så ingenting ble lagret i Mediabanken. Prøv igjen.",
+            "changed": "Utkastet ble endret mens du lagret (av noen andre). Sjekk klippen og lagre igjen.",
+            "gone": "Klippen {vxid} finnes ikke lenger i Mediabanken. Bruk Lagre som ny.",
+            "failed": "Kunne ikke lagre i Mediabanken",
+            "doneTitle": "Lagret i Mediabanken",
+            "done": "«{title}» er lagret som {vxid}",
+            "exportHint": "Bruk Eksporter-handlingen på klippen for å rendre den.",
+            "openInVault": "Åpne i Vault",
+            "close": "Lukk"
+        },
+        "copy": {
+            "copy": "Kopier VXID",
+            "copied": "Kopiert",
+            "failed": "Kunne ikke kopiere. Merk VXID-en og kopier den selv."
         }
     }
 }

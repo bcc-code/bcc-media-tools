@@ -1,6 +1,6 @@
 # Rough Cut Editor — Implementation Plan
 
-> Status: **Building** (backend save, opening a meeting, the player, the timeline and drafts done) · Owner: Edvin Covaci · Target: internal/backoffice
+> Status: **Building** (backend save, opening a meeting, the player, the timeline, drafts and the save dialog done) · Owner: Edvin Covaci · Target: internal/backoffice
 >
 > **Source of truth for building the Rough Cut Editor (RCE).** What it does for
 > users: the ClickUp doc [RCE - First version](https://app.clickup.com/9004075864/docs/8cayjur-708495).
@@ -219,7 +219,7 @@ Components in `components/rough-cut/`:
 | `RoughCutSequenceInfo` | Title, FPS and duration of the cut |
 | `RoughCutTimeline` | Ruler, chapter lane, V1; split, trim handles, drag reorder, zoom, snap (**done**, see Phase 3). A1 waveform later |
 | `RoughCutIntroOutro` | Two radio lists incl. "None"; "+" opens search with "Add as intro/outro"; remove entries |
-| `RoughCutSaveDialog` | Summary (title, length, FPS, clips, intro/outro, warnings) → Save / Save as new → link to the cut |
+| `RoughCutSaveDialog` | Summary (title, length, FPS, clips, intro/outro, warnings) → Save / Save as new → link to the cut; the summary comes from `useRoughCutSaveSummary` (**done**, see Phase 5) |
 
 State in a `useRoughCut` composable (**done**): clips, selection, undo/redo
 (the list each edit replaced, up to 100), dirty flag, a quiet save
@@ -248,7 +248,7 @@ with blocked-by links. Mapping to the phases below:
 | [Add clips from other videos](https://app.clickup.com/t/124kk1zfwu4) | 4 | Timeline |
 | [Intro and outro lists](https://app.clickup.com/t/124kk1zfwu5) | 4 | Timeline |
 | [Drafts](https://app.clickup.com/t/124kk1zfwu6) (**done** 2026-11-30) | 5 | Save a cut, Open a meeting |
-| [Save to Mediabanken dialog](https://app.clickup.com/t/124kk1zfwu7) | 5 | Save a cut, Timeline |
+| [Save to Mediabanken dialog](https://app.clickup.com/t/124kk1zfwu7) (**done** 2026-11-30) | 5 | Save a cut, Timeline |
 | [Test with editors on a real meeting](https://app.clickup.com/t/124kk1zfwu8) | 5 | Chapters, Add clips, Intro/outro, Drafts, Save dialog |
 
 ### Phase 0 — Spikes and confirmations (done)
@@ -329,11 +329,19 @@ Done in [Open a meeting in the editor](https://app.clickup.com/t/124kk1zfwu0):
 Done in [Player](https://app.clickup.com/t/124kk1zfwu1)
 (`components/rough-cut/RoughCutPlayer.vue`):
 
-- One player with a Source / Program switch. The editor opens on Program when
-  the cut has clips, else on Source.
+- One player with a Cut / Source switch (nb "Klippen / Kilde"). The editor
+  opens on Cut when the cut has clips, else on Source. Changed in the Save
+  dialog ticket: it was "Source / Program". Cut comes first because it is the
+  usual view (the Source-left order of editing apps matters less with one
+  player than with two monitors), and "Program" is editing-app jargon while
+  the rest of the editor says "cut". The code still calls it `program`. In
+  Norwegian the cut is "klippen" (en klipp), a clip "klippet" (et klipp).
 - **Source** plays the meeting. Its timecode includes the item's start
-  timecode, as Mediabanken shows it (e.g. `14:45:11:03`); Program starts at
-  `00:00:00:00`. The FPS badge turns into a warning when the item's frame rate
+  timecode, as Mediabanken shows it (e.g. `14:45:11:03`), and so does the
+  time after the slash: where the recording ends (`16:38:01:09`), not its
+  length (changed in the Save dialog ticket; "14:59 / 01:52" read as if the
+  playhead were past the end). Program starts at `00:00:00:00`, with the
+  cut's length after the slash. The FPS badge turns into a warning when the item's frame rate
   differs from the cut's.
 - **Program** plays intro, clips and outro (`buildProgram`). Two `<video>`
   elements take turns: one plays, the other loads the next clip and seeks to
@@ -396,6 +404,11 @@ Done in [Timeline](https://app.clickup.com/t/124kk1zfwu2)
   chapter; shows the new length while dragging; applied on release), drag a
   clip to reorder (a marker shows where it lands). A split keeps the clip's
   chapter on both parts; a clip shows its chapter's title, else its item's.
+- **Very short clips:** a clip narrower than 16 px at the current zoom is
+  drawn as a plain bar of its true width (no border, padding, text or trim
+  handles); with them it was at least ~14 px wide and covered the start of
+  the next clip. It can still be selected and dragged, and its tooltip shows
+  title and length; zoom in to trim it (found in the Save dialog ticket).
 - **Undo/redo:** ⌘/Ctrl+Z, ⇧⌘/Ctrl+Z, Ctrl+Y, and toolbar buttons; one step
   per edit. Escape cancels a drag or clears the selection.
 - **Zoom:** a slider (fit … 150 px per second, logarithmic), ⌘/Ctrl + wheel
@@ -480,9 +493,73 @@ Done in [Drafts](https://app.clickup.com/t/124kk1zfwu6):
   Presence of two *different* people is covered by the Go tests only (locally
   every request is the `DEBUG_AUTH_EMAIL` user).
 
+Done in [Save to Mediabanken dialog](https://app.clickup.com/t/124kk1zfwu7)
+(`components/rough-cut/RoughCutSaveDialog.vue`):
+
+- **Save to Mediabanken** button in the editor header opens a summary: the
+  title (editable, required; it is the draft's title, saved like an edit and
+  shown in the header at once), length, frame rate, clips ("4 clips · from 1
+  video"), intro and outro (title, or None), and what Save does ("replaces
+  VX-… in Mediabanken" or "saves as a new item"; "Nothing is rendered yet").
+- **Buttons:** never saved → one "Save to Mediabanken"; saved before → "Save"
+  (the same item) and "Save as new". Enter saves.
+- **Saving:** the draft is saved first (`useRoughCut.flush`: waits for a save
+  on its way and saves edits made meanwhile, tries a failed save again), so the
+  version sent to `SaveRoughCutToMediabanken` is the one with the user's last
+  edits. Drafts from other tabs wait while it saves (`useRoughCut.hold`), so
+  the draft written is this tab's with the title typed here (last save wins);
+  one that lands during the request makes it fail as changed. The dialog
+  can't be closed while saving (`DesignDialog` / `DesignSheet` got a
+  `dismissable` prop: no Escape, outside click or close button). The
+  editor's keyboard shortcuts ignore keys pressed inside a dialog
+  (`isInDialog`), so S, Delete or Space there can't edit or play the cut.
+- The final frame rate is `renderFrameRate` in `utils/roughCutProgram.ts`
+  (unit-tested), shown only once every item in the cut has loaded.
+- **Frame rate** in the summary is the rate Export renders at, not the
+  meeting's: Export (bcc-media-flows `MergeVideo`) trims each clip by seconds
+  and joins them at the rate of the **longest** clip (the first on a tie; 50
+  if it is over 40 fps, else 25), dropping or repeating frames in the others.
+  VOD keeps that rate; playout (25i) and Isilon ProRes (50) set their own.
+  With mixed rates the row adds "others converted". Worked out in the page
+  (`renderRate`), from the rule in bcc-media-flows; not checked with a real
+  render yet.
+- **Can't save** (buttons disabled, with the reason): empty cut, the meeting
+  can't be cut or loaded, the draft was changed elsewhere and this tab has no
+  stream ("Reload first").
+- **Warnings** (saving still works): intro/outro or a clip's item couldn't be
+  loaded; clips with different frame rates (scope item 8), with the rate
+  Export renders at and why ("…renders the cut at 50 fps, the rate of its
+  longest clip (…), and converts the rest."). It doesn't mention the
+  export formats' own rates (playout 25i, Isilon ProRes 50): those apply to
+  every cut and are chosen in the Export action;
+  someone else is editing the draft ("you save the cut as it is shown here").
+- **Errors:** `ABORTED` → "the draft changed while saving, check and save
+  again" (the stream brings the newer draft); `FAILED_PRECONDITION` (the cut
+  was deleted in Mediabanken) → message, and only Save as new is offered.
+- **Done:** "'_title_' is saved as VX-…", where the VXID is a button that
+  copies it (copy icon beside it, a check for 2 s once copied; for everyone), a hint to use Export on the cut, and **Open in Vault**
+  (`/vault/VX-…`, new tab; decided for this ticket) for users with the Vault
+  permission. The header's "Saved to Mediabanken as VX-…" has a Vault icon
+  link beside it.
+- **Copyable VXIDs** (`RoughCutCopyVxid`): every VXID the editor shows
+  (the meeting in the header, the saved cut in the header, in "Save replaces
+  the cut VX-…" and in the confirmation) copies itself on click, with the
+  same copy → check icon.
+  Vault shows a cut as an empty file (no video, size or length), the same as
+  the old editor's `VX-519568`: a sequence has no video until it is exported.
+- Tests: vitest (`useRoughCut.spec.ts`: title saved without an undo step,
+  flush waits for an in-flight save, retries, reports failed and stale).
+- Checked in the browser on the sandbox (`VX-519332` draft with intro, 4
+  clips and outro, 25 fps meeting + 50 fps intro/outro): the summary and the
+  frame-rate warning; rename + first save created `VX-519712` (header and tab
+  title updated); Save wrote the same item; Save as new created `VX-519713`
+  and the draft moved to it; Vault showed the cut with the new title; after
+  deleting the items, Save showed the "no longer in Mediabanken" message with
+  only Save as new. Test items and their relations deleted afterwards. The
+  empty-cut and `ABORTED` messages were not triggered in the browser.
+
 Still to do in Phase 5:
 
-- Save dialog → `SaveRoughCutToMediabanken` → link to the cut.
 - Test with real editors on a real meeting (save, then the existing Export
   action); fix timeline UX.
 
@@ -529,6 +606,13 @@ Nothing blocks Phase 1.
 
 **To ask in the editor test**
 ([Test with editors on a real meeting](https://app.clickup.com/t/124kk1zfwu8))
+
+- **An Export button in the save confirmation.** After Save to Mediabanken
+  the next step is always the Export action on the cut (decision 14), but
+  the confirmation only offers Open in Vault and Copy VXID, so editors go
+  through Vault (or Mediabanken) to start it. Ask whether they want an
+  **Export** button there that opens `/export/?id=VX-…` (for users with the
+  Export permission). Left out of v1 to keep the current flow.
 
 - **Trimming the intro or outro.** In v1 they are whole videos, locked on
   the timeline (decision 5); the draft stores only their VXIDs and saving

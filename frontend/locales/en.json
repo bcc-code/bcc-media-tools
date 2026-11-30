@@ -532,7 +532,7 @@
             "introOutro": "Intro and outro",
             "timeline": "Timeline",
             "comingSoon": "Coming in a later version of the editor.",
-            "bookendFailed": "Couldn't load {vxids}, so it's left out of the program.",
+            "bookendFailed": "Couldn't load {vxids}, so it's left out of the cut.",
             "save": {
                 "failed": "Couldn't save your last change.",
                 "stale": "This draft was changed somewhere else, so your changes here aren't saved. Reload to see the latest version.",
@@ -551,7 +551,7 @@
         },
         "player": {
             "source": "Source",
-            "program": "Program",
+            "program": "Cut",
             "loading": "Loading video…",
             "cantPlay": "{vxid} can't be played. It may have no proxy yet.",
             "empty": "The cut is empty. Add clips to see them here.",
@@ -573,7 +573,17 @@
             "mute": "Mute (M)",
             "unmute": "Unmute (M)",
             "noSource": "No video to show.",
-            "retry": "Try again"
+            "retry": "Try again",
+            "time": {
+                "source": {
+                    "at": "Video timecode",
+                    "end": "Video timecode at the end"
+                },
+                "program": {
+                    "at": "Position in the cut",
+                    "end": "Length of the cut"
+                }
+            }
         },
         "timeline": {
             "split": "Split at playhead (S)",
@@ -602,6 +612,45 @@
             "updatedBy": "Edited by {name}, {date}",
             "editingNow": "{names} is editing now | {names} are editing now",
             "loadFailed": "Could not load the drafts"
+        },
+        "saveDialog": {
+            "open": "Save to Mediabanken",
+            "title": "Save to Mediabanken",
+            "name": "Title",
+            "nameMissing": "Give the cut a title.",
+            "length": "Length",
+            "frameRate": "Frame rate",
+            "convertedHint": "others converted",
+            "clips": "Clips",
+            "videos": "from 1 video | from {n} videos",
+            "none": "None",
+            "creates": "Saves the cut as a new item in Mediabanken.",
+            "replaces": "Save replaces the cut {vxid} in Mediabanken; Save as new makes another item.",
+            "noProcessing": "Nothing is rendered yet.",
+            "cancel": "Cancel",
+            "save": "Save",
+            "saveFirst": "Save to Mediabanken",
+            "saveAsNew": "Save as new",
+            "empty": "The cut is empty. Add at least one clip before saving.",
+            "stale": "This draft was changed somewhere else. Reload before saving.",
+            "bookendFailed": "Couldn't load {vxids}. Check the intro and outro before saving.",
+            "clipsFailed": "Couldn't load {vxids}, used in the cut. Saving may fail.",
+            "mixedFps": "The clips have different frame rates ({rates} fps). Export renders the cut at {fps} fps, the rate of its longest clip ({title}), and converts the rest.",
+            "othersEditing": "{names} is editing this draft too. You save the cut as it is shown here. | {names} are editing this draft too. You save the cut as it is shown here.",
+            "draftFailed": "Couldn't save the draft, so nothing was saved to Mediabanken. Try again.",
+            "changed": "The draft changed while saving (someone else's edit). Check the cut and save again.",
+            "gone": "The cut {vxid} is no longer in Mediabanken. Use Save as new.",
+            "failed": "Couldn't save to Mediabanken",
+            "doneTitle": "Saved to Mediabanken",
+            "done": "“{title}” is saved as {vxid}",
+            "exportHint": "To render it, use the Export action on the cut.",
+            "openInVault": "Open in Vault",
+            "close": "Close"
+        },
+        "copy": {
+            "copy": "Copy VXID",
+            "copied": "Copied",
+            "failed": "Couldn't copy. Select the VXID and copy it by hand."
         }
     }
 }
