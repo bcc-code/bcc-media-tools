@@ -1,6 +1,6 @@
 # Rough Cut Editor — Implementation Plan
 
-> Status: **Building** (backend save, opening a meeting and the player done) · Owner: Edvin Covaci · Target: internal/backoffice
+> Status: **Building** (backend save, opening a meeting, the player and the timeline done) · Owner: Edvin Covaci · Target: internal/backoffice
 >
 > **Source of truth for building the Rough Cut Editor (RCE).** What it does for
 > users: the ClickUp doc [RCE - First version](https://app.clickup.com/9004075864/docs/8cayjur-708495).
@@ -161,7 +161,7 @@ Queries in `query.sql`, then `make sqlc`.
 | `CreateRoughCut(source_vxid)` | New draft from a Mediabanken asset (**done**) |
 | `ListRoughCuts(source_vxid?)` / `GetRoughCut(id)` | Drafts list (optionally for one meeting, for "already has a cut") and load (**done**) |
 | `SaveRoughCut(draft, version)` | Save segments, intro, outro; a stale version fails with `ABORTED` (**done**) |
-| `GetRoughCutAsset(vxid)` | Title, frame rate, length, start timecode, whether the item is a cut, and why it can't be cut (`no_video`, `frame_rate`) (**done**; chapters come with the Chapters ticket) |
+| `GetRoughCutAsset(vxid)` | Title, frame rate, length, start timecode, whether the item is a cut, why it can't be cut (`no_video`, `frame_rate`), and its chapters (**done**) |
 | `ListMediabankenCuts(source_vxid)` | Cuts in Mediabanken that use the item (this editor's and the old one's), with title, creator, date and the draft that saves to it, if any (**done**) |
 | `ContinueMediabankenCut(vxid, source_vxid?)` | The draft that saves to a Mediabanken cut, or a new one read from its sequence (decision 17) (**done**) |
 | `ListIntroOutro` / `AddIntroOutro` / `RemoveIntroOutro` | The common intro and outro lists |
@@ -215,16 +215,18 @@ Components in `components/rough-cut/`:
 | `RoughCutChapterList` | `DesignCheckbox` rows, partial state "2:17 of 2:40" |
 | `RoughCutPlayer` | Source / Program via `DesignSegmentGroup`; two `<video>` elements that preload and swap at cuts; playback speed control (`playbackRate`); shows the asset's FPS (**done**, see Phase 2) |
 | `RoughCutSequenceInfo` | Title, FPS and duration of the cut |
-| `RoughCutTimeline` | Chapter lane, V1, A1 (waveform); split, trim handles, drag reorder, zoom, snap |
+| `RoughCutTimeline` | Ruler, chapter lane, V1; split, trim handles, drag reorder, zoom, snap (**done**, see Phase 3). A1 waveform later |
 | `RoughCutIntroOutro` | Two radio lists incl. "None"; "+" opens search with "Add as intro/outro"; remove entries |
 | `RoughCutSaveDialog` | Summary (title, length, FPS, clips, intro/outro, warnings) → Save / Save as new → link to the cut |
 
-State in a `useRoughCut` composable: segments, selection, playhead, undo/redo
-stack (snapshot per edit), dirty flag, autosave (debounced `SaveRoughCut`,
-following the editorial tool's "save at once" approach).
+State in a `useRoughCut` composable (**done**): clips, selection, undo/redo
+(the list each edit replaced, up to 100), dirty flag, and a quiet save
+(`SaveRoughCut` 0.8 s after the last edit). The playhead is the player's
+`v-model:programTime`.
 Pure time and timeline maths in `utils/roughCutTime.ts`,
-`utils/roughCutProgram.ts` (intro + clips + outro as one program, **done**) and
-`utils/roughCutTimeline.ts` so they can be unit-tested without a browser.
+`utils/roughCutProgram.ts` (intro + clips + outro as one program) and
+`utils/roughCutTimeline.ts` (edits, chapter spans, snap), all **done** and
+unit-tested without a browser.
 
 i18n keys in `locales/en.json` and `locales/nb.json`.
 
@@ -239,7 +241,7 @@ with blocked-by links. Mapping to the phases below:
 | [Save a cut to Mediabanken (backend)](https://app.clickup.com/t/124kk1zfwty) (**done** 2026-11-27) | 1 | Check saving |
 | [Open a meeting in the editor](https://app.clickup.com/t/124kk1zfwu0) (**done** 2026-11-27) | 2 | Save a cut |
 | [Player](https://app.clickup.com/t/124kk1zfwu1) (**done** 2026-11-27) | 2 | Check saving |
-| [Timeline](https://app.clickup.com/t/124kk1zfwu2) | 3 | Player |
+| [Timeline](https://app.clickup.com/t/124kk1zfwu2) (**done** 2026-11-27) | 3 | Player |
 | [Chapters](https://app.clickup.com/t/124kk1zfwu3) | 4 | Timeline |
 | [Add clips from other videos](https://app.clickup.com/t/124kk1zfwu4) | 4 | Timeline |
 | [Intro and outro lists](https://app.clickup.com/t/124kk1zfwu5) | 4 | Timeline |
@@ -365,10 +367,61 @@ Done in [Player](https://app.clickup.com/t/124kk1zfwu1)
 
 ### Phase 3 — Timeline
 
-- Render segments, chapter lane, ruler, playhead, zoom.
-- Split, delete/restore, trim handles, drag reorder, snap.
-- Undo/redo, keyboard shortcuts (Space, I, O, S, Del).
-- A1 waveform (nice-to-have, server-side image).
+Done in [Timeline](https://app.clickup.com/t/124kk1zfwu2)
+(`components/rough-cut/RoughCutTimeline.vue`, `utils/roughCutTimeline.ts`,
+`composables/useRoughCut.ts`):
+
+- One video track with no gaps: intro, clips and outro (intro and outro are
+  locked), a ruler, the playhead and a chapter lane above the clips.
+- **Chapters:** `GetRoughCutAsset` now returns the item's chapters: its
+  Cantemo subclips (`Subclips` group) that have a title, as Export does. In
+  frames from the start of the file (start timecode taken off), cut to the
+  item's length, in time order, id = the subclip's uuid (for `chapter_id`
+  in the Chapters ticket). Only the `Subclips` group is fetched
+  (`?group=Subclips`): a meeting's full metadata is megabytes of subtitle
+  timespans (2.3 MB for `VX-519332`, 52 KB with the filter). A failed read is
+  logged and the editor opens without chapters. The lane shows, over each meeting clip, the part of
+  each chapter it covers; a chapter in clips that carry straight on in the
+  source (a split clip) is one label, a chapter the cut skips part of gets a
+  label per part, with square ends where it is cut off.
+- **Edits:** split at the playhead (S), delete the selected clip
+  (Del/Backspace), trim by dragging a clip's edge (the rest moves up; kept
+  within the source and at least one frame, and only shortened while the
+  source's length is unknown; the first and last clip can be pulled past the
+  cut's ends; snaps to the playhead, clip
+  edges, and the start and end of every chapter of the meeting, also ones
+  outside the clip as it is now, so a clip can be trimmed exactly to a
+  chapter; shows the new length while dragging; applied on release), drag a
+  clip to reorder (a marker shows where it lands). A split keeps the clip's
+  chapter on both parts; a clip shows its chapter's title, else its item's.
+- **Undo/redo:** ⌘/Ctrl+Z, ⇧⌘/Ctrl+Z, Ctrl+Y, and toolbar buttons; one step
+  per edit. Escape cancels a drag or clears the selection.
+- **Zoom:** a slider (fit … 150 px per second, logarithmic), ⌘/Ctrl + wheel
+  around the cursor, and Fit. Opens fitted and stays fitted while clips
+  change; scrolls to keep the playhead in view while it moves.
+- Clicking the ruler or a clip moves the playhead (and switches the player to
+  Program); dragging on the ruler scrubs. The playhead snaps to chapter
+  starts and ends that are in the cut (not to edges where a clip cuts a
+  chapter off), so split at the playhead (the usual way to cut, as in
+  Premiere, Resolve and Final Cut) lands exactly on a chapter boundary.
+- **Saving:** edits are saved to the draft quietly (decided for this ticket).
+  A failed save shows a banner with Try again; a stale version (`ABORTED`)
+  stops saving and asks to reload. Closing the tab with unsaved edits asks
+  first. The saved indicator and presence stay with the Drafts ticket.
+- The editor loads every item used in the cut (not only intro/outro) for
+  clip titles and trim limits.
+- Not in this ticket: I/O marks (Add clips), the A1 waveform (later, if
+  editors ask for it).
+- Checked in the browser on the sandbox (draft with intro, 4–5 clips at 25
+  and 50 fps, outro): split, delete, undo/redo, trim with ripple, reorder,
+  zoom and follow-the-playhead work, and the edits are there after a reload.
+  Chapters checked against `VX-465120` (three subclips; Go test
+  `TestRoughCutChaptersAgainstVidispine`, `-tags integration`); the lane was
+  checked in the browser with test chapters.
+- **Surprises:** few sandbox items have chapters; `VX-465120` (25 fps, start
+  `900000@PAL`) has three, plus a `Reference` (Bible verse) group that is not
+  a chapter. Subclip timespans can be in any timebase (`@PAL`, `@1000000`),
+  so they are rounded to the nearest frame.
 
 ### Phase 4 — Chapters, search, intro/outro
 
@@ -387,8 +440,8 @@ Done in [Player](https://app.clickup.com/t/124kk1zfwu1)
 
 - **Go:** unit tests for time maths and sequence building; handler tests with a
   fake `MediaSource` (pattern: `editorial_test.go`).
-- **Frontend:** vitest for `roughCutTime` / `roughCutProgram` (**done**) / `roughCutTimeline` (split, trim,
-  reorder, chapter ↔ segment mapping, undo) and `useRoughCut`.
+- **Frontend:** vitest for `roughCutTime`, `roughCutProgram`, `roughCutTimeline` (split, trim,
+  reorder, chapter spans, snap) and `useRoughCut` (undo/redo, saving) (**done**).
 - **End to end (manual):** cut a real meeting, save, run Export, compare the rendered file
   to the timeline.
 
@@ -423,6 +476,18 @@ Nothing blocks Phase 1.
   worker, so this is done in
   [Test with editors on a real meeting](https://app.clickup.com/t/124kk1zfwu8)
   (the export data step is already checked, §9).
+
+**To ask in the editor test**
+([Test with editors on a real meeting](https://app.clickup.com/t/124kk1zfwu8))
+
+- **Trimming the intro or outro.** In v1 they are whole videos, locked on
+  the timeline (decision 5); the draft stores only their VXIDs and saving
+  adds them whole. Check whether editors need to shorten them (e.g. black or
+  silence at the end of an outro). If so, store an in/out point on the
+  intro/outro **list entry**, set once by whoever manages the list, not per
+  cut, so every cut using it stays the same. Until then: choose "None" and
+  add the video as an ordinary clip (Add clips), or add a prepared shorter
+  version to the list.
 
 ## 9. Sandbox findings (Phase 0)
 

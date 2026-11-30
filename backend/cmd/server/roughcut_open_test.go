@@ -23,6 +23,9 @@ type fakeItems struct {
 	seqs  map[string]*sequenceDocument
 	// failInfo makes ItemInfo fail for these items (not a 404).
 	failInfo map[string]error
+	chapters map[string][]subclip
+	// failChapters makes Chapters fail for these items.
+	failChapters map[string]error
 	// sequenceReads counts ReadSequence calls.
 	sequenceReads int
 }
@@ -35,10 +38,19 @@ func newFakeItems() *fakeItems {
 			"VX-NTSC":  {Title: "29.97"},
 			"VX-AUDIO": {Title: "Sound"},
 		},
-		cuts:     map[string][]string{},
-		seqs:     map[string]*sequenceDocument{},
-		failInfo: map[string]error{},
+		cuts:         map[string][]string{},
+		seqs:         map[string]*sequenceDocument{},
+		failInfo:     map[string]error{},
+		chapters:     map[string][]subclip{},
+		failChapters: map[string]error{},
 	}
+}
+
+func (f *fakeItems) Chapters(_ context.Context, vxID string) ([]subclip, error) {
+	if err := f.failChapters[vxID]; err != nil {
+		return nil, err
+	}
+	return f.chapters[vxID], nil
 }
 
 func (f *fakeItems) ItemInfo(_ context.Context, vxID string) (itemInfo, error) {
@@ -144,6 +156,95 @@ func TestRoughCutAsset(t *testing.T) {
 	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
 	_, err = get("")
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+}
+
+func TestRoughCutAssetChapters(t *testing.T) {
+	ctx := context.Background()
+	api := newTestRoughCutAPI(t, newFakeWriter(), nil)
+	items := api.items.(*fakeItems)
+	// VX-MEET starts at 10:00:00:00 (900000@50) and is 169256 frames at 25 fps.
+	items.chapters["VX-MEET"] = []subclip{
+		{UUID: "b", Title: "Tale", Start: "902500@50", End: "903000@50"},
+		{UUID: "a", Title: "Sang", Start: "900500@50", End: "901000@50"},
+	}
+	get := func() *apiv1.RoughCutAsset {
+		res, err := api.GetRoughCutAsset(ctx, connect.NewRequest(&apiv1.GetRoughCutAssetRequest{VXID: "VX-MEET"}))
+		require.NoError(t, err)
+		return res.Msg
+	}
+
+	chapters := get().Chapters
+	require.Len(t, chapters, 2)
+	assert.Equal(t, "a", chapters[0].Id)
+	assert.Equal(t, "Sang", chapters[0].Title)
+	assert.Equal(t, int64(250), chapters[0].InFrames, "start timecode taken off, at 25 fps")
+	assert.Equal(t, int64(500), chapters[0].OutFrames)
+	assert.Equal(t, "b", chapters[1].Id)
+
+	// A failed read still opens the item, without chapters.
+	items.failChapters["VX-MEET"] = errors.New("boom")
+	assert.Empty(t, get().Chapters)
+}
+
+func TestParseSubclipChapters(t *testing.T) {
+	body, err := os.ReadFile("../../testdata/roughcut/metadata-VX-465120.xml")
+	require.NoError(t, err)
+	subclips, err := parseSubclipChapters(body)
+	require.NoError(t, err)
+	// Three subclips; the Reference group (a Bible verse) is not a chapter.
+	require.Len(t, subclips, 3)
+	assert.Equal(t, subclip{
+		UUID:  "2df4bfc9-0a29-486e-bbff-680608c5ac12",
+		Title: "Jakob gift med Rakel",
+		Start: "910158@PAL",
+		End:   "912872@PAL",
+	}, subclips[0])
+
+	// The item starts at 900000@PAL (10:00:00:00) and is 652.28 s long.
+	chapters := roughCutChapters(subclips, 25, 900000, 16307)
+	require.Len(t, chapters, 3)
+	assert.Equal(t, "Fortelling - Jakob og Esau", chapters[0].Title)
+	assert.Equal(t, int64(3742), chapters[0].InFrames)
+	assert.Equal(t, int64(9779), chapters[0].OutFrames)
+	assert.Equal(t, "Jakob gift med Rakel", chapters[1].Title)
+	assert.Equal(t, "jakob bryter med Gud", chapters[2].Title)
+	assert.Equal(t, int64(15707), chapters[2].OutFrames)
+}
+
+func TestParseSubclipChaptersSkipsUntitled(t *testing.T) {
+	body := []byte(`<MetadataListDocument xmlns="http://xml.vidispine.com/schema/vidispine"><item id="VX-1"><metadata>
+<timespan start="-INF" end="+INF"><field><name>title</name><value>Item</value></field></timespan>
+<timespan start="100@PAL" end="200@PAL"><group uuid="u1"><name>Subclips</name><field><name>title</name><value> </value></field></group></timespan>
+<timespan start="300@PAL" end="400@PAL"><group uuid="u2"><name>Subclips</name><field><name>title</name><value>Bønn</value></field></group></timespan>
+</metadata></item></MetadataListDocument>`)
+	subclips, err := parseSubclipChapters(body)
+	require.NoError(t, err)
+	require.Len(t, subclips, 1)
+	assert.Equal(t, "Bønn", subclips[0].Title)
+}
+
+func TestRoughCutChaptersClampsAndConverts(t *testing.T) {
+	subclips := []subclip{
+		// before the item's start: cut to its first frame
+		{UUID: "early", Title: "Early", Start: "800@25", End: "1100@25"},
+		// past the end: cut to the item's length
+		{UUID: "late", Title: "Late", Start: "1900@25", End: "2500@25"},
+		// wholly outside: left out
+		{UUID: "outside", Title: "Outside", Start: "3000@25", End: "3100@25"},
+		// microseconds, rounded to the nearest frame at 50 fps
+		{UUID: "micro", Title: "Micro", Start: "20010000@1000000", End: "21000000@1000000"},
+		// not understood: left out
+		{UUID: "bad", Title: "Bad", Start: "10:00:00:00", End: "10:00:01:00"},
+	}
+	at25 := roughCutChapters(subclips[:3], 25, 1000, 1000)
+	require.Len(t, at25, 2)
+	assert.Equal(t, [2]int64{0, 100}, [2]int64{at25[0].InFrames, at25[0].OutFrames})
+	assert.Equal(t, [2]int64{900, 1000}, [2]int64{at25[1].InFrames, at25[1].OutFrames})
+
+	at50 := roughCutChapters(subclips[3:], 50, 1000, 100000)
+	require.Len(t, at50, 1)
+	assert.Equal(t, int64(1001-1000), at50[0].InFrames, "20.01 s = frame 1000.5, rounded to 1001")
+	assert.Equal(t, int64(50), at50[0].OutFrames)
 }
 
 func TestListMediabankenCuts(t *testing.T) {
@@ -310,6 +411,12 @@ func TestStartFrames(t *testing.T) {
 	assert.Equal(t, int64(0), startFrames("", 25))
 	assert.Equal(t, int64(0), startFrames("10:00:00:00", 25))
 	assert.Equal(t, int64(0), startFrames("12@x", 25))
+	// A start between frames rounds down (Mediabanken shows the frame it is
+	// in); chapter timepoints round to the nearest frame.
+	assert.Equal(t, int64(15), startFrames("630000@1000000", 25), "0.63 s = frame 15.75")
+	f, ok := timepointFrames("630000@1000000", 25)
+	assert.True(t, ok)
+	assert.Equal(t, int64(16), f)
 }
 
 func TestMostUsedSource(t *testing.T) {

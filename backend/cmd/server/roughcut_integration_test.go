@@ -21,6 +21,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -253,4 +254,37 @@ func TestRoughCutOpenAgainstVidispine(t *testing.T) {
 	for _, s := range cont.Msg.Segments {
 		assert.Equal(t, asset.Msg.FrameRate, s.Timebase)
 	}
+}
+
+// TestRoughCutChaptersAgainstVidispine reads the chapters of an item that has
+// subclips (VX-465120 on the sandbox: three, from 10:00:00:00 at 25 fps).
+func TestRoughCutChaptersAgainstVidispine(t *testing.T) {
+	url := os.Getenv("VIDISPINE_TEST_URL")
+	if url == "" {
+		t.Skip("set VIDISPINE_TEST_URL")
+	}
+	_ = godotenv.Load("../../.env")
+	user, pass := os.Getenv("VIDISPINE_USERNAME"), os.Getenv("VIDISPINE_PASSWORD")
+	vxID := envOr("RCE_TEST_CHAPTERS", "VX-465120")
+
+	api := newTestRoughCutAPI(t, newFakeWriter(), nil)
+	api.shapes = vsapi.NewClient(vidispineConfig{baseURL: url, username: user, password: pass})
+	api.items = newMediabankenReader(url, user, pass)
+
+	asset, err := api.GetRoughCutAsset(context.Background(), connect.NewRequest(&apiv1.GetRoughCutAssetRequest{VXID: vxID}))
+	require.NoError(t, err)
+	require.NotEmpty(t, asset.Msg.Chapters)
+	for _, c := range asset.Msg.Chapters {
+		t.Logf("chapter %q %s–%s", c.Title,
+			framesTC(c.InFrames+asset.Msg.StartFrames, asset.Msg.FrameRate),
+			framesTC(c.OutFrames+asset.Msg.StartFrames, asset.Msg.FrameRate))
+		assert.NotEmpty(t, c.Id)
+		assert.Less(t, c.InFrames, c.OutFrames)
+		assert.LessOrEqual(t, c.OutFrames, asset.Msg.DurationFrames)
+	}
+}
+
+func framesTC(frames int64, fps int32) string {
+	f := int64(fps)
+	return fmt.Sprintf("%02d:%02d:%02d:%02d", frames/f/3600, frames/f/60%60, frames/f%60, frames%f)
 }

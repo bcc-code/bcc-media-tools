@@ -2,7 +2,18 @@
 // other. Positions are kept exact (integer frames, rational seconds) and only
 // turned into float seconds for the <video> elements; see
 // docs/rough-cut-editor-plan.md §4 (Time model).
+import type { Ref } from "vue";
 import type { RoughCutClip } from "~/utils/roughCutTime";
+
+/**
+ * The playhead in the program (seconds), shared by the player, which moves
+ * it every frame while playing, and the timeline, which draws it. Passed as
+ * a holder (markRaw) rather than a number so that only the components that
+ * read it re-render, not the page between them.
+ */
+export interface Playhead {
+    time: Ref<number>;
+}
 
 /** A whole item placed first or last in the cut. */
 export interface ProgramBookend {

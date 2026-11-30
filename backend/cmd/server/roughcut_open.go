@@ -84,6 +84,13 @@ func (r RoughCutAPI) GetRoughCutAsset(ctx context.Context, req *connect.Request[
 	out.StartFrames = startFrames(info.StartTimecode, src.FPS)
 	if !roughCutFrameRates[src.FPS] {
 		out.Unsupported = unsupportedFrameRate
+		return connect.NewResponse(out), nil
+	}
+	// Chapters only help; the editor opens without them.
+	if subclips, err := r.items.Chapters(ctx, vxID); err != nil {
+		log.L.Warn().Err(err).Str("vxid", vxID).Msg("rough cut: could not read chapters")
+	} else {
+		out.Chapters = roughCutChapters(subclips, src.FPS, out.StartFrames, src.Duration)
 	}
 	return connect.NewResponse(out), nil
 }

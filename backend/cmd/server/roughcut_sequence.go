@@ -337,16 +337,34 @@ func mostUsedSource(clips []seqClip) string {
 // startFrames converts Vidispine's startTimeCode ("900000@50", "@PAL",
 // "@NTSC") to frames at fps; 0 when it is missing or not understood.
 func startFrames(tc string, fps int64) int64 {
-	samplesStr, base, ok := strings.Cut(tc, "@")
+	samples, num, den, ok := parseTimepoint(tc)
 	if !ok || fps <= 0 {
 		return 0
 	}
+	return samples * num * fps / den
+}
+
+// timepointFrames converts a Vidispine time position (as startFrames
+// takes, or "123456789@1000000") to the nearest frame at fps.
+func timepointFrames(tc string, fps int64) (int64, bool) {
+	samples, num, den, ok := parseTimepoint(tc)
+	if !ok || fps <= 0 {
+		return 0, false
+	}
+	return (2*samples*num*fps + den) / (2 * den), true
+}
+
+// parseTimepoint splits a Vidispine time position into samples of num/den
+// seconds each.
+func parseTimepoint(tc string) (samples, num, den int64, ok bool) {
+	samplesStr, base, found := strings.Cut(strings.TrimSpace(tc), "@")
+	if !found {
+		return 0, 0, 0, false
+	}
 	samples, err := strconv.ParseInt(samplesStr, 10, 64)
 	if err != nil || samples < 0 {
-		return 0
+		return 0, 0, 0, false
 	}
-	// num/den seconds per sample
-	var num, den int64
 	switch base {
 	case "PAL":
 		num, den = 1, 25
@@ -355,9 +373,9 @@ func startFrames(tc string, fps int64) int64 {
 	default:
 		d, err := strconv.ParseInt(base, 10, 64)
 		if err != nil || d <= 0 {
-			return 0
+			return 0, 0, 0, false
 		}
 		num, den = 1, d
 	}
-	return samples * num * fps / den
+	return samples, num, den, true
 }

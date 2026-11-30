@@ -70,6 +70,8 @@ type mediabankenReader interface {
 	// ReadSequence returns errItemNotFound when the item or its sequence is
 	// gone.
 	ReadSequence(ctx context.Context, vxID string) (*sequenceDocument, error)
+	// Chapters returns the item's subclips that have a title.
+	Chapters(ctx context.Context, vxID string) ([]subclip, error)
 }
 
 // itemInfo is the item metadata the editor shows.

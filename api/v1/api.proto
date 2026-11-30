@@ -894,6 +894,19 @@ message RoughCutAsset {
   // why the editor can't cut this item: "no_video", or "frame_rate" (only 25
   // and 50 fps in v1); empty when it can. Not set for a sequence.
   string unsupported = 7;
+  // the item's chapters (Mediabanken subclips with a title), in time order;
+  // only for an item that can be cut. Empty when they can't be read.
+  repeated RoughCutChapter chapters = 8;
+}
+
+// A chapter of an item. in/out are frames at the item's frame_rate from the
+// start of the file (the start timecode taken off), within the item.
+message RoughCutChapter {
+  // the subclip's uuid in Mediabanken
+  string id = 1;
+  string title = 2;
+  int64 in_frames = 3;
+  int64 out_frames = 4;
 }
 
 message ListMediabankenCutsRequest {

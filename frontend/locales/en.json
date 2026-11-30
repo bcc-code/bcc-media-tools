@@ -528,7 +528,12 @@
             "introOutro": "Intro and outro",
             "timeline": "Timeline",
             "comingSoon": "Coming in a later version of the editor.",
-            "bookendFailed": "Couldn't load {vxids}, so it's left out of the program."
+            "bookendFailed": "Couldn't load {vxids}, so it's left out of the program.",
+            "save": {
+                "failed": "Couldn't save your last change.",
+                "stale": "This draft was changed somewhere else, so your changes here aren't saved. Reload to see the latest version.",
+                "reload": "Reload"
+            }
         },
         "player": {
             "source": "Source",
@@ -555,6 +560,21 @@
             "unmute": "Unmute (M)",
             "noSource": "No video to show.",
             "retry": "Try again"
+        },
+        "timeline": {
+            "split": "Split at playhead (S)",
+            "delete": "Delete clip (Del)",
+            "undo": "Undo ({key}Z)",
+            "redo": "Redo ({key}Shift+Z)",
+            "zoom": "Zoom ({key}scroll)",
+            "zoomOut": "Zoom out",
+            "zoomIn": "Zoom in",
+            "fit": "Show the whole cut",
+            "empty": "The cut is empty.",
+            "intro": "Intro",
+            "outro": "Outro",
+            "trimIn": "Drag to trim the start",
+            "trimOut": "Drag to trim the end"
         }
     }
 }

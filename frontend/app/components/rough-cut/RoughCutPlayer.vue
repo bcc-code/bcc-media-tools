@@ -14,6 +14,7 @@ import {
     programLocate,
     programTimeOf,
     secondsToFrames,
+    type Playhead,
     type Program,
     type ProgramEntry,
 } from "~/utils/roughCutProgram";
@@ -26,6 +27,8 @@ interface Props {
     program: Program;
     /** frame rate of the cut (the meeting's) */
     programFps: number;
+    /** the playhead in the program, shared with the timeline */
+    playhead?: Playhead;
 }
 
 const props = defineProps<Props>();
@@ -111,7 +114,8 @@ const emptySlot = (): Slot => ({ index: -1, ready: false, id: ++cueSeq });
 const slots = reactive<Slot[]>([emptySlot(), emptySlot()]);
 /** the entry playing */
 const current = ref(0);
-const programTime = ref(0);
+/** the playhead in the program, in seconds (the timeline draws it) */
+const programTime = props.playhead?.time ?? ref(0);
 const programWaiting = ref(false);
 /** the item that failed to play, if any */
 const programFailed = ref("");

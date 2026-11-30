@@ -528,7 +528,12 @@
             "introOutro": "Intro og outro",
             "timeline": "Tidslinje",
             "comingSoon": "Kommer i en senere versjon av editoren.",
-            "bookendFailed": "Kunne ikke laste {vxids}, så den er utelatt fra programmet."
+            "bookendFailed": "Kunne ikke laste {vxids}, så den er utelatt fra programmet.",
+            "save": {
+                "failed": "Kunne ikke lagre den siste endringen.",
+                "stale": "Utkastet er endret et annet sted, så endringene her blir ikke lagret. Last inn på nytt for å se siste versjon.",
+                "reload": "Last inn på nytt"
+            }
         },
         "player": {
             "source": "Kilde",
@@ -555,6 +560,21 @@
             "unmute": "Slå på lyd (M)",
             "noSource": "Ingen video å vise.",
             "retry": "Prøv igjen"
+        },
+        "timeline": {
+            "split": "Del ved spillehodet (S)",
+            "delete": "Slett klipp (Del)",
+            "undo": "Angre ({key}Z)",
+            "redo": "Gjør om ({key}Shift+Z)",
+            "zoom": "Zoom ({key}rulling)",
+            "zoomOut": "Zoom ut",
+            "zoomIn": "Zoom inn",
+            "fit": "Vis hele klippen",
+            "empty": "Klippen er tom.",
+            "intro": "Intro",
+            "outro": "Outro",
+            "trimIn": "Dra for å trimme starten",
+            "trimOut": "Dra for å trimme slutten"
         }
     }
 }

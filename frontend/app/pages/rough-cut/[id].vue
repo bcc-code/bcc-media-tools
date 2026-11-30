@@ -1,10 +1,11 @@
 <script setup lang="ts">
-// The Rough Cut Editor. Loads the draft, its meeting and its intro/outro;
-// the timeline, chapters and intro/outro panels are filled in by later
-// tickets (docs/rough-cut-editor-plan.md §4 and §5).
+// The Rough Cut Editor. Loads the draft, its meeting and the other items in
+// the cut; the player and timeline edit and play it. The chapters and
+// intro/outro panels are filled in by later tickets
+// (docs/rough-cut-editor-plan.md §4 and §5).
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { RoughCut, RoughCutAsset } from "~~/src/gen/api/v1/api_pb";
-import type { ProgramBookend } from "~/utils/roughCutProgram";
+import type { Playhead, ProgramBookend } from "~/utils/roughCutProgram";
 
 const { t } = useI18n();
 const api = useAPI();
@@ -13,13 +14,20 @@ const draftId = computed(() => route.params.id);
 
 const draft = ref<RoughCut>();
 const asset = ref<RoughCutAsset>();
-// The intro and outro items, by VXID; one that can't be loaded is missing
-// and left out of the program.
-const bookendAssets = ref<Record<string, RoughCutAsset>>({});
-const bookendFailed = ref<string[]>([]);
+// The other items in the cut (intro, outro, clips from other videos), by
+// VXID. An intro or outro that can't be loaded is left out of the program.
+const otherAssets = ref<Record<string, RoughCutAsset>>({});
+const failedAssets = ref<string[]>([]);
 const loading = ref(true);
 const errorText = ref("");
 const playerMode = ref<"source" | "program">("source");
+// Not read in this template, so the page doesn't re-render as it moves.
+const playhead: Playhead = markRaw({ time: ref(0) });
+const player = useTemplateRef<{ seekProgram: (sec: number) => unknown }>(
+    "player",
+);
+
+const cut = useRoughCut();
 
 useHead({
     title: computed(() =>
@@ -42,10 +50,7 @@ async function load() {
         loading.value = false;
         return;
     }
-    const bookends = [draft.value.introVxid, draft.value.outroVxid].filter(
-        (v) => v !== "",
-    );
-    void loadBookends([...new Set(bookends)]);
+    cut.reset(draft.value);
     try {
         asset.value = await api.getRoughCutAsset({
             VXID: draft.value.sourceVxid,
@@ -62,22 +67,42 @@ async function load() {
 }
 onMounted(load);
 
-async function loadBookends(vxids: string[]) {
-    const results = await Promise.allSettled(
-        vxids.map((VXID) => api.getRoughCutAsset({ VXID })),
+// Every item the cut uses besides the meeting, loaded once each.
+const otherVxids = computed(() => {
+    if (!draft.value) return [];
+    const all = [
+        cut.introVxid.value,
+        cut.outroVxid.value,
+        ...cut.segments.value.map((s) => s.VXID),
+    ];
+    return [...new Set(all)].filter(
+        (v) => v !== "" && v !== draft.value?.sourceVxid,
     );
-    const found: Record<string, RoughCutAsset> = {};
-    const failed: string[] = [];
-    results.forEach((r, i) => {
-        if (r.status === "fulfilled") found[vxids[i]!] = r.value;
-        else failed.push(vxids[i]!);
-    });
-    bookendAssets.value = found;
-    bookendFailed.value = failed;
+});
+const requested = new Set<string>();
+watch(otherVxids, (vxids) => {
+    const missing = vxids.filter((v) => !requested.has(v));
+    missing.forEach((v) => requested.add(v));
+    void Promise.allSettled(
+        missing.map(async (VXID) => {
+            try {
+                const a = await api.getRoughCutAsset({ VXID });
+                otherAssets.value = { ...otherAssets.value, [VXID]: a };
+            } catch {
+                failedAssets.value = [...failedAssets.value, VXID];
+            }
+        }),
+    );
+});
+
+function assetOf(vxid: string): RoughCutAsset | undefined {
+    return vxid === draft.value?.sourceVxid
+        ? asset.value
+        : otherAssets.value[vxid];
 }
 
 function bookend(vxid: string): ProgramBookend | undefined {
-    const a = bookendAssets.value[vxid];
+    const a = otherAssets.value[vxid];
     if (!a) return undefined;
     return {
         vxid,
@@ -89,11 +114,39 @@ function bookend(vxid: string): ProgramBookend | undefined {
 // Intro, clips and outro, as the cut is saved.
 const program = computed(() =>
     buildProgram(
-        draft.value?.segments ?? [],
-        bookend(draft.value?.introVxid ?? ""),
-        bookend(draft.value?.outroVxid ?? ""),
+        cut.segments.value,
+        bookend(cut.introVxid.value),
+        bookend(cut.outroVxid.value),
     ),
 );
+const bookendFailed = computed(() =>
+    failedAssets.value.filter(
+        (v) => v === cut.introVxid.value || v === cut.outroVxid.value,
+    ),
+);
+
+// Titles and lengths of the items in the cut, for the timeline.
+const cutItems = computed(() => {
+    const titles: Record<string, string> = {};
+    const sourceFrames: Record<string, number> = {};
+    for (const v of [draft.value?.sourceVxid ?? "", ...otherVxids.value]) {
+        const a = assetOf(v);
+        if (a?.title) titles[v] = a.title;
+        if (a && a.durationFrames > 0n)
+            sourceFrames[v] = Number(a.durationFrames);
+    }
+    return { titles, sourceFrames };
+});
+
+/** Shows program time sec in the player (switching it to Program). */
+function seekProgram(sec: number) {
+    if (playerMode.value !== "program") {
+        playhead.time.value = sec;
+        playerMode.value = "program";
+    } else {
+        void player.value?.seekProgram(sec);
+    }
+}
 
 // The cut is shown at the meeting's frame rate.
 const fps = computed(() => asset.value?.frameRate ?? 0);
@@ -110,7 +163,13 @@ const unsupported = computed(() =>
           })
         : "",
 );
-const clipCount = computed(() => draft.value?.segments.length ?? 0);
+const clipCount = computed(() => cut.segments.value.length);
+const saveErrorText = computed(() =>
+    cut.saveError.value ? t(`roughCut.editor.save.${cut.saveError.value}`) : "",
+);
+function reload() {
+    window.location.reload();
+}
 
 const panel =
     "bg-surface-raise gradient-border flex min-h-32 flex-col gap-2 rounded-2xl p-4";
@@ -190,6 +249,33 @@ const panel =
                     {{ errorText || unsupported }}
                 </DesignBanner>
             </div>
+            <div v-if="saveErrorText" class="px-4 pt-3">
+                <DesignBanner
+                    :variant="
+                        cut.saveError.value === 'stale' ? 'error' : 'warning'
+                    "
+                    icon="tabler:cloud-off"
+                >
+                    <div class="flex flex-wrap items-center gap-3">
+                        <span>{{ saveErrorText }}</span>
+                        <DesignButton
+                            v-if="cut.saveError.value === 'failed'"
+                            variant="secondary"
+                            size="small"
+                            :label="t('roughCut.retry')"
+                            :loading="cut.saving.value"
+                            @click="cut.retry()"
+                        />
+                        <DesignButton
+                            v-else
+                            variant="secondary"
+                            size="small"
+                            :label="t('roughCut.editor.save.reload')"
+                            @click="reload"
+                        />
+                    </div>
+                </DesignBanner>
+            </div>
             <div v-if="bookendFailed.length" class="px-4 pt-3">
                 <DesignBanner variant="warning" icon="tabler:alert-triangle">
                     {{
@@ -203,7 +289,7 @@ const panel =
             <!-- Layout from the mockup: chapters left, player centre,
                  intro/outro right, timeline bottom. -->
             <div
-                class="grid min-h-0 grow grid-cols-1 gap-3 p-3 md:grid-cols-[16rem_1fr_16rem] md:grid-rows-[1fr_14rem]"
+                class="grid min-h-0 grow grid-cols-1 gap-3 p-3 md:grid-cols-[16rem_1fr_16rem] md:grid-rows-[1fr_15rem]"
             >
                 <section :class="panel">
                     <h2 class="text-title-3 text-text-default">
@@ -215,7 +301,9 @@ const panel =
                 </section>
                 <section :class="[panel, 'min-h-80']">
                     <RoughCutPlayer
+                        ref="player"
                         v-model:mode="playerMode"
+                        :playhead="playhead"
                         :source="asset"
                         :program="program"
                         :program-fps="fps"
@@ -229,13 +317,25 @@ const panel =
                         {{ t("roughCut.editor.comingSoon") }}
                     </p>
                 </section>
-                <section :class="[panel, 'md:col-span-3']">
-                    <h2 class="text-title-3 text-text-default">
-                        {{ t("roughCut.editor.timeline") }}
-                    </h2>
-                    <p class="text-caption-1 text-text-hint">
-                        {{ t("roughCut.editor.comingSoon") }}
-                    </p>
+                <section :class="[panel, 'min-h-60 md:col-span-3 md:min-h-0']">
+                    <RoughCutTimeline
+                        v-model:selected="cut.selected.value"
+                        :program="program"
+                        :clips="cut.segments.value"
+                        :fps="fps"
+                        :playhead="playhead"
+                        :meeting-vxid="draft.sourceVxid"
+                        :chapters="asset?.chapters ?? []"
+                        :chapter-fps="asset?.frameRate ?? 0"
+                        :titles="cutItems.titles"
+                        :source-frames="cutItems.sourceFrames"
+                        :can-undo="cut.canUndo.value"
+                        :can-redo="cut.canRedo.value"
+                        @edit="cut.apply"
+                        @seek="seekProgram"
+                        @undo="cut.undo()"
+                        @redo="cut.redo()"
+                    />
                 </section>
             </div>
         </template>

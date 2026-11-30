@@ -369,6 +369,8 @@ func marshalDocument(doc mdDocument) ([]byte, error) {
 type subclip struct {
 	UUID       string
 	Start, End string
+	// Title is the subclip's title field; empty when it has none.
+	Title string
 }
 
 // parseSubclips finds the Subclips group instances in an item metadata
@@ -393,13 +395,33 @@ func parseSubclips(body []byte) (map[string]subclip, error) {
 				}
 				for _, g := range ts.Groups {
 					if g.Name == subclipsGroup && g.UUID != "" {
-						out[g.UUID] = subclip{UUID: g.UUID, Start: ts.Start, End: ts.End}
+						out[g.UUID] = subclip{
+							UUID:  g.UUID,
+							Start: ts.Start,
+							End:   ts.End,
+							Title: groupField(g, vscommon.FieldTitle.Value),
+						}
 					}
 				}
 			}
 		}
 	}
 	return out, nil
+}
+
+// groupField is the first non-empty value of a field in the group.
+func groupField(g mdGroup, name string) string {
+	for _, f := range g.Fields {
+		if f.Name != name {
+			continue
+		}
+		for _, v := range f.Values {
+			if v = strings.TrimSpace(v); v != "" {
+				return v
+			}
+		}
+	}
+	return ""
 }
 
 // newSubclips are the subclips in after that weren't in before.
