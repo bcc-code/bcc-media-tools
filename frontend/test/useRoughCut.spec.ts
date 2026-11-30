@@ -39,13 +39,15 @@ function setup(save?: (req: SaveRequest) => Promise<{ version: bigint }>) {
     const saveRoughCut = vi.fn(
         save ?? (async (req: SaveRequest) => ({ version: req.version + 1n })),
     );
+    const onTake = vi.fn();
     const rc = useRoughCut({
         api: { saveRoughCut } as never,
         debounceMs: DEBOUNCE,
         historyLimit: 3,
+        onTake,
     });
     rc.reset(draft());
-    return { ...rc, saveRoughCut };
+    return { ...rc, saveRoughCut, onTake };
 }
 
 const spans = (s: RoughCutSegment[]) =>
@@ -214,5 +216,165 @@ describe("saving", () => {
         rc.apply(removeClip(rc.segments.value, 0));
         await settled();
         expect(rc.saveRoughCut).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("drafts saved elsewhere", () => {
+    function remote(version: bigint, ...segments: RoughCutSegment[]) {
+        return create(RoughCutSchema, {
+            ...draft(),
+            version,
+            segments,
+            updatedBy: "kari@bcc.media",
+        });
+    }
+
+    it("takes a newer draft when nothing here is unsaved, without history", async () => {
+        const rc = setup();
+        rc.apply(splitClip(rc.segments.value, 0, 50));
+        await settled();
+        expect(rc.version.value).toBe(4n);
+        expect(rc.canUndo.value).toBe(true);
+
+        expect(rc.receive(remote(5n, seg(10, 20)))).toBe(true);
+        expect(spans(rc.segments.value)).toEqual([[10, 20]]);
+        expect(rc.version.value).toBe(5n);
+        expect(rc.canUndo.value).toBe(false);
+        expect(rc.dirty.value).toBe(false);
+    });
+
+    it("ignores its own save coming back and older drafts", async () => {
+        const rc = setup();
+        rc.apply(splitClip(rc.segments.value, 0, 50));
+        await settled();
+        expect(rc.version.value).toBe(4n);
+        expect(rc.receive(remote(4n, seg(10, 20)))).toBe(false);
+        expect(rc.receive(remote(2n, seg(10, 20)))).toBe(false);
+        expect(rc.segments.value).toHaveLength(3);
+        expect(rc.canUndo.value).toBe(true);
+    });
+
+    it("ignores another draft", () => {
+        const rc = setup();
+        const other = remote(9n, seg(10, 20));
+        other.id = "rc2";
+        expect(rc.receive(other)).toBe(false);
+        expect(rc.segments.value).toHaveLength(2);
+    });
+
+    it("saves unsaved edits over a newer draft: the last save wins", async () => {
+        const rc = setup(async (req) => {
+            if (req.version < 5n) throw new ConnectError("stale", Code.Aborted);
+            return { version: req.version + 1n };
+        });
+        rc.apply(splitClip(rc.segments.value, 0, 50));
+        expect(rc.receive(remote(5n, seg(10, 20)))).toBe(false);
+        expect(rc.segments.value).toHaveLength(3);
+        await settled();
+        expect(rc.saveRoughCut).toHaveBeenCalledTimes(1);
+        expect(rc.saveRoughCut.mock.calls[0]![0].version).toBe(5n);
+        expect(rc.version.value).toBe(6n);
+        expect(rc.saveError.value).toBe("");
+    });
+
+    it("saves again over a draft saved while its own save was on the way", async () => {
+        let release!: () => void;
+        const rc = setup(
+            (req) =>
+                new Promise((resolve, reject) => {
+                    release = () =>
+                        req.version < 5n
+                            ? reject(new ConnectError("stale", Code.Aborted))
+                            : resolve({ version: req.version + 1n });
+                }),
+        );
+        rc.apply(splitClip(rc.segments.value, 0, 50));
+        await settled();
+        expect(rc.saving.value).toBe(true);
+        expect(rc.receive(remote(5n, seg(10, 20)))).toBe(false);
+        release();
+        await settled();
+        expect(rc.saveRoughCut).toHaveBeenCalledTimes(2);
+        expect(rc.saveRoughCut.mock.calls[1]![0].version).toBe(5n);
+        expect(spans(rc.saveRoughCut.mock.calls[1]![0].segments)).toHaveLength(
+            3,
+        );
+        release();
+        await settled();
+        expect(rc.version.value).toBe(6n);
+        expect(rc.saveError.value).toBe("");
+        expect(rc.dirty.value).toBe(false);
+    });
+
+    it("keeps the selection, within the new clips", () => {
+        const rc = setup();
+        rc.selected.value = 1;
+        rc.receive(remote(5n, seg(10, 20), seg(30, 40)));
+        expect(rc.selected.value).toBe(1);
+        rc.receive(remote(6n, seg(10, 20)));
+        expect(rc.selected.value).toBe(0);
+        expect(rc.onTake).toHaveBeenCalledTimes(2);
+    });
+
+    it("takes a draft that arrived during its own save once that save is through", async () => {
+        let release!: () => void;
+        const rc = setup(
+            (req) =>
+                new Promise((resolve) => {
+                    release = () => resolve({ version: req.version + 1n });
+                }),
+        );
+        rc.apply(splitClip(rc.segments.value, 0, 50));
+        await settled();
+        expect(rc.saving.value).toBe(true);
+        // Saved elsewhere over this tab's save (v4), before its answer came.
+        expect(rc.receive(remote(5n, seg(10, 20)))).toBe(false);
+        release();
+        await settled();
+        expect(rc.saveRoughCut).toHaveBeenCalledTimes(1);
+        expect(rc.version.value).toBe(5n);
+        expect(spans(rc.segments.value)).toEqual([[10, 20]]);
+        expect(rc.onTake).toHaveBeenCalledTimes(1);
+    });
+
+    it("waits while held, then takes the newest draft", () => {
+        const rc = setup();
+        rc.hold(true);
+        expect(rc.receive(remote(5n, seg(10, 20)))).toBe(false);
+        expect(rc.receive(remote(6n, seg(30, 40)))).toBe(false);
+        expect(rc.segments.value).toHaveLength(2);
+        rc.hold(false);
+        expect(rc.version.value).toBe(6n);
+        expect(spans(rc.segments.value)).toEqual([[30, 40]]);
+        expect(rc.onTake).toHaveBeenCalledTimes(1);
+    });
+
+    it("saves an edit made while held over the draft that waited", async () => {
+        const rc = setup();
+        rc.hold(true);
+        rc.receive(remote(5n, seg(10, 20)));
+        rc.apply(splitClip(rc.segments.value, 0, 50));
+        rc.hold(false);
+        expect(rc.segments.value).toHaveLength(3);
+        await settled();
+        expect(rc.saveRoughCut.mock.calls[0]![0].version).toBe(5n);
+        expect(rc.version.value).toBe(6n);
+        expect(rc.onTake).not.toHaveBeenCalled();
+    });
+
+    it("recovers from a stale save once it hears of the newer draft", async () => {
+        const rc = setup(async (req) => {
+            if (req.version < 5n) throw new ConnectError("stale", Code.Aborted);
+            return { version: req.version + 1n };
+        });
+        rc.apply(splitClip(rc.segments.value, 0, 50));
+        await settled();
+        expect(rc.saveError.value).toBe("stale");
+
+        expect(rc.receive(remote(5n, seg(10, 20)))).toBe(false);
+        await settled();
+        expect(rc.saveError.value).toBe("");
+        expect(rc.version.value).toBe(6n);
+        expect(rc.segments.value).toHaveLength(3);
     });
 });

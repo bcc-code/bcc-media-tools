@@ -1,6 +1,6 @@
 # Rough Cut Editor — Implementation Plan
 
-> Status: **Building** (backend save, opening a meeting, the player and the timeline done) · Owner: Edvin Covaci · Target: internal/backoffice
+> Status: **Building** (backend save, opening a meeting, the player, the timeline and drafts done) · Owner: Edvin Covaci · Target: internal/backoffice
 >
 > **Source of truth for building the Rough Cut Editor (RCE).** What it does for
 > users: the ClickUp doc [RCE - First version](https://app.clickup.com/9004075864/docs/8cayjur-708495).
@@ -104,7 +104,7 @@ are in §9.
 | 15 | Save button name | **Decided:** "Save to Mediabanken" (not "Export") | Avoids a clash with the existing Export action that starts processing |
 | 16 | Creator of the saved cut | **Decided:** the person who saved is recorded. Create the item with the Vidispine `RunAs` header (**verified**, §9): look up the Cantemo username by the login email; if there is no single match, or RunAs fails, save as the service account. Always store `saved_by` in the tools DB too | Users need to see who made a cut |
 | 17 | Cuts made in the old editor | **Decided:** "Continue" works for v5 cuts too: load the existing SequenceDocument (video track only, ignore the 8 audio tracks; rebuild them on save) | Same storage format, no reason to block |
-| 18 | Two people on one draft | **Decided:** show "_name_ is editing this draft" (presence via heartbeat), last save wins | Simple; 3–4 uses a month makes conflicts rare |
+| 18 | Two people on one draft | **Decided:** show "_name_ is editing this draft", last save wins. Presence is the editor's live stream to the server (`WatchRoughCut`, as in the editorial tool), not a heartbeat stored in the database (changed in the Drafts ticket) | Simple; 3–4 uses a month makes conflicts rare. The stream is instant, needs no table or cleanup, and also brings saves made elsewhere |
 | 19 | Who can play and search what | **Decided** (2026-11-27): the editor stays open to everyone logged in (decision 6), and so does `/rough-cut/preview`: it streams any item by VXID, without the Vault permission. The editor's "search" is not an exploration tool: paste a VXID, get that video (title, length, frame rate from `GetRoughCutAsset`). Browsing Mediabanken stays in Vault, which needs the Vault permission | A user without Vault access (e.g. a transcription volunteer) can only open items whose VXID they already have; accepted, since VXIDs are shared with the people who should work on them |
 
 ## 4. Architecture
@@ -146,8 +146,8 @@ other tables, "not set" is `''` / `0`, not NULL.
 - **Done:** `rough_cut_segments`: `rough_cut_id`, `position`, `vxid`,
   `in_samples`, `out_samples`, `timebase` (samples per second, numerator 1),
   `chapter_id` (drives the checkbox state).
-- Later (Drafts): `editing_by` / `editing_at` on `rough_cuts` (presence,
-  decision 18).
+- **Done** (`00006_rough_cut_updated_by.sql`): `updated_by` on `rough_cuts`
+  (who last saved the draft). Presence is not stored (decision 18).
 - Later (Intro and outro lists): `rough_cut_intro_outro`: `id`, `kind`
   (intro/outro), `vxid`, `title`, `duration`, `added_by`, `added_at`. Starts
   empty (decision 5).
@@ -159,7 +159,8 @@ Queries in `query.sql`, then `make sqlc`.
 | RPC | Purpose |
 |---|---|
 | `CreateRoughCut(source_vxid)` | New draft from a Mediabanken asset (**done**) |
-| `ListRoughCuts(source_vxid?)` / `GetRoughCut(id)` | Drafts list (optionally for one meeting, for "already has a cut") and load (**done**) |
+| `ListRoughCuts(source_vxid?)` / `GetRoughCut(id)` | Drafts list (optionally for one meeting, for "already has a cut"), with who has each draft open now (`open_by`), and load (**done**) |
+| `WatchRoughCut(id, client_id)` | Server stream while the editor is open: the draft after every save (to the draft or to Mediabanken) and who has it open; counts as the tab's presence (**done**) |
 | `SaveRoughCut(draft, version)` | Save segments, intro, outro; a stale version fails with `ABORTED` (**done**) |
 | `GetRoughCutAsset(vxid)` | Title, frame rate, length, start timecode, whether the item is a cut, why it can't be cut (`no_video`, `frame_rate`), and its chapters (**done**) |
 | `ListMediabankenCuts(source_vxid)` | Cuts in Mediabanken that use the item (this editor's and the old one's), with title, creator, date and the draft that saves to it, if any (**done**) |
@@ -189,7 +190,8 @@ change only the helper.
 
 Pages:
 
-- `pages/rough-cut/index.vue` — drafts list + "New from VXID" (Drafts ticket).
+- `pages/rough-cut/index.vue` — drafts list + "Start from a video" (VXID)
+  (**done**). Linked from the tools menu ("Rough cut", everyone).
 - `pages/rough-cut/[id].vue` — the editor (full window, default layout).
   **Done** as a shell: title, source, FPS, length and clip count; the panels
   are placeholders until their tickets.
@@ -220,9 +222,9 @@ Components in `components/rough-cut/`:
 | `RoughCutSaveDialog` | Summary (title, length, FPS, clips, intro/outro, warnings) → Save / Save as new → link to the cut |
 
 State in a `useRoughCut` composable (**done**): clips, selection, undo/redo
-(the list each edit replaced, up to 100), dirty flag, and a quiet save
-(`SaveRoughCut` 0.8 s after the last edit). The playhead is the player's
-`v-model:programTime`.
+(the list each edit replaced, up to 100), dirty flag, a quiet save
+(`SaveRoughCut` 0.8 s after the last edit), and `receive` for drafts saved
+elsewhere (Phase 5). The playhead is the player's `v-model:programTime`.
 Pure time and timeline maths in `utils/roughCutTime.ts`,
 `utils/roughCutProgram.ts` (intro + clips + outro as one program) and
 `utils/roughCutTimeline.ts` (edits, chapter spans, snap), all **done** and
@@ -245,7 +247,7 @@ with blocked-by links. Mapping to the phases below:
 | [Chapters](https://app.clickup.com/t/124kk1zfwu3) | 4 | Timeline |
 | [Add clips from other videos](https://app.clickup.com/t/124kk1zfwu4) | 4 | Timeline |
 | [Intro and outro lists](https://app.clickup.com/t/124kk1zfwu5) | 4 | Timeline |
-| [Drafts](https://app.clickup.com/t/124kk1zfwu6) | 5 | Save a cut, Open a meeting |
+| [Drafts](https://app.clickup.com/t/124kk1zfwu6) (**done** 2026-11-30) | 5 | Save a cut, Open a meeting |
 | [Save to Mediabanken dialog](https://app.clickup.com/t/124kk1zfwu7) | 5 | Save a cut, Timeline |
 | [Test with editors on a real meeting](https://app.clickup.com/t/124kk1zfwu8) | 5 | Chapters, Add clips, Intro/outro, Drafts, Save dialog |
 
@@ -431,7 +433,55 @@ Done in [Timeline](https://app.clickup.com/t/124kk1zfwu2)
 
 ### Phase 5 — Save, drafts, polish
 
-- Autosave, saved indicator, stale-version warning, "_name_ is editing".
+Done in [Drafts](https://app.clickup.com/t/124kk1zfwu6):
+
+- **Presence:** each open editor tab keeps a server stream
+  (`WatchRoughCut`, `roughcut_watch.go`), like the editorial tool's
+  `WatchEditorialSession`; both hubs are built on one `watchHub`
+  (`watch_hub.go`). The stream is the presence: beside "Draft saved" the
+  header shows "_Kari Nordmann_ is editing now" (or "Also open in another
+  tab"), with the full sentence on hover ("…If you both make changes, the
+  last save wins."). A banner took too much room. Names come from the email
+  (`utils/people.ts`, shared with the editorial page). Presence lives in
+  memory, so a server restart clears it until the tabs reconnect (they retry
+  with backoff). A save is read once for all tabs that have the draft open.
+- **Last save wins:** saves replace the whole draft, and every save (draft or
+  Mediabanken) sends the draft to the other open tabs. A tab with nothing
+  unsaved takes it at once (clips, intro, outro; undo history is cleared so
+  undo can't quietly revert someone else's work) and shows "Updated with
+  _name_'s changes"; the selected clip stays selected. A draft that arrives
+  while this tab's own save is on its way, or during a drag on the timeline
+  (the drag holds clip indexes), waits and is taken afterwards if it is still
+  the newest. A tab with unsaved edits saves over it: it saves over the
+  newest version it has heard of, and a save refused because another landed
+  on the way is retried over that one. Without the stream, a refused save
+  still shows the "reload" banner, as before.
+- **Saved indicator** in the header: Saving… / Draft saved / Draft not saved,
+  above "Saved to Mediabanken as …".
+- **Drafts list** (`pages/rough-cut/index.vue`): every draft, newest first,
+  with meeting, Mediabanken cut, who last edited it and when, and who has it
+  open now (refreshed every 20 s while the tab is visible, and when it is
+  shown again; only the newest answer is used); "Start from a video" takes a
+  VXID to `open.vue`. `open.vue` shows who has a draft open too. Drafts can't
+  be deleted in v1.
+- Tests: Go (`roughcut_watch_test.go`: presence, saves reaching other tabs,
+  saving to Mediabanken, one entry per person, `updated_by`); vitest
+  (`useRoughCut.spec.ts`: taking a remote draft, ignoring its own echo,
+  last save wins, retry after a save landed meanwhile, recovering from stale,
+  a draft that arrived during its own save or a drag, keeping the selection).
+- Checked in the browser against the sandbox (`VX-516952`, test backend with
+  its own database): two tabs on one draft show "also open in another tab";
+  a save from outside (API) and a split in one tab reach the other idle tab
+  (toast, undo cleared there, kept in the editing tab); deleting a clip in
+  each tab at about the same time ends with the later save (version 4) in the
+  database and in both tabs, no stale banner; leaving a tab clears the
+  banner; the list and `open.vue` show "… is editing now" while the draft is
+  open and not after; a closed draft reopens from the list with its clips.
+  Presence of two *different* people is covered by the Go tests only (locally
+  every request is the `DEBUG_AUTH_EMAIL` user).
+
+Still to do in Phase 5:
+
 - Save dialog → `SaveRoughCutToMediabanken` → link to the cut.
 - Test with real editors on a real meeting (save, then the existing Export
   action); fix timeline UX.

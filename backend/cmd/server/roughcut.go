@@ -36,6 +36,9 @@ type RoughCutAPI struct {
 	// create two items. Continuing a cut locks "continue:<cut>", so a double
 	// click can't create two drafts.
 	saving *keyedMutex
+	// hub tells open editor tabs who else has a draft open and when it was
+	// saved (roughcut_watch.go).
+	hub *roughCutHub
 }
 
 // shapeReader is the part of vidispine.Client saving needs.
@@ -52,6 +55,7 @@ func NewRoughCutAPI(db *sql.DB, shapes shapeReader, writer sequenceWriter, users
 		users:   users,
 		items:   items,
 		saving:  &keyedMutex{locks: map[string]*sync.Mutex{}},
+		hub:     newRoughCutHub(),
 	}
 }
 
@@ -99,6 +103,7 @@ func (r RoughCutAPI) CreateRoughCut(ctx context.Context, req *connect.Request[ap
 		CreatedBy:  email,
 		CreatedAt:  now,
 		UpdatedAt:  now,
+		UpdatedBy:  email,
 	}); err != nil {
 		return nil, roughCutErr(fmt.Errorf("create rough cut: %w", err))
 	}
@@ -148,7 +153,9 @@ func (r RoughCutAPI) ListRoughCuts(ctx context.Context, req *connect.Request[api
 	}
 	resp := &apiv1.ListRoughCutsResponse{}
 	for _, c := range cuts {
-		resp.RoughCuts = append(resp.RoughCuts, roughCutToProto(c, nil))
+		p := roughCutToProto(c, nil)
+		p.OpenBy = r.hub.openBy(c.ID)
+		resp.RoughCuts = append(resp.RoughCuts, p)
 	}
 	return connect.NewResponse(resp), nil
 }
@@ -156,7 +163,8 @@ func (r RoughCutAPI) ListRoughCuts(ctx context.Context, req *connect.Request[api
 // SaveRoughCut replaces the draft's contents, if the caller saw the current
 // version. A stale version fails with ABORTED (saved elsewhere meanwhile).
 func (r RoughCutAPI) SaveRoughCut(ctx context.Context, req *connect.Request[apiv1.SaveRoughCutRequest]) (*connect.Response[apiv1.RoughCut], error) {
-	if _, err := requireRoughCut(req); err != nil {
+	email, err := requireRoughCut(req)
+	if err != nil {
 		return nil, err
 	}
 	msg := req.Msg
@@ -178,6 +186,7 @@ func (r RoughCutAPI) SaveRoughCut(ctx context.Context, req *connect.Request[apiv
 		IntroVxid: msg.GetIntroVxid(),
 		OutroVxid: msg.GetOutroVxid(),
 		UpdatedAt: time.Now().UnixMilli(),
+		UpdatedBy: email,
 		ID:        msg.GetId(),
 		Version:   msg.GetVersion(),
 	})
@@ -213,6 +222,7 @@ func (r RoughCutAPI) SaveRoughCut(ctx context.Context, req *connect.Request[apiv
 	if err := tx.Commit(); err != nil {
 		return nil, roughCutErr(fmt.Errorf("commit: %w", err))
 	}
+	r.hub.changed(msg.GetId())
 	return connect.NewResponse(roughCutToProto(cut, segs)), nil
 }
 
@@ -293,6 +303,7 @@ func (r RoughCutAPI) SaveRoughCutToMediabanken(ctx context.Context, req *connect
 	}); err != nil {
 		return nil, roughCutErr(fmt.Errorf("record save: %w", err))
 	}
+	r.hub.changed(id)
 	saved, err := r.loadRoughCut(ctx, id)
 	if err != nil {
 		return nil, err
@@ -447,6 +458,7 @@ func roughCutToProto(c editorial.RoughCut, segs []editorial.RoughCutSegment) *ap
 		CreatedBy:  c.CreatedBy,
 		CreatedAt:  timestamppb.New(time.UnixMilli(c.CreatedAt)),
 		UpdatedAt:  timestamppb.New(time.UnixMilli(c.UpdatedAt)),
+		UpdatedBy:  c.UpdatedBy,
 		SavedVxid:  c.SavedVxid,
 		SavedBy:    c.SavedBy,
 	}

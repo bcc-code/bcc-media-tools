@@ -206,6 +206,9 @@ const (
 	// APIServiceContinueMediabankenCutProcedure is the fully-qualified name of the APIService's
 	// ContinueMediabankenCut RPC.
 	APIServiceContinueMediabankenCutProcedure = "/api.v1.APIService/ContinueMediabankenCut"
+	// APIServiceWatchRoughCutProcedure is the fully-qualified name of the APIService's WatchRoughCut
+	// RPC.
+	APIServiceWatchRoughCutProcedure = "/api.v1.APIService/WatchRoughCut"
 )
 
 // APIServiceClient is a client for the api.v1.APIService service.
@@ -292,6 +295,7 @@ type APIServiceClient interface {
 	GetRoughCutAsset(context.Context, *connect.Request[v1.GetRoughCutAssetRequest]) (*connect.Response[v1.RoughCutAsset], error)
 	ListMediabankenCuts(context.Context, *connect.Request[v1.ListMediabankenCutsRequest]) (*connect.Response[v1.ListMediabankenCutsResponse], error)
 	ContinueMediabankenCut(context.Context, *connect.Request[v1.ContinueMediabankenCutRequest]) (*connect.Response[v1.RoughCut], error)
+	WatchRoughCut(context.Context, *connect.Request[v1.WatchRoughCutRequest]) (*connect.ServerStreamForClient[v1.RoughCutEvent], error)
 }
 
 // NewAPIServiceClient constructs a client for the api.v1.APIService service. By default, it uses
@@ -671,6 +675,12 @@ func NewAPIServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(aPIServiceMethods.ByName("ContinueMediabankenCut")),
 			connect.WithClientOptions(opts...),
 		),
+		watchRoughCut: connect.NewClient[v1.WatchRoughCutRequest, v1.RoughCutEvent](
+			httpClient,
+			baseURL+APIServiceWatchRoughCutProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("WatchRoughCut")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -737,6 +747,7 @@ type aPIServiceClient struct {
 	getRoughCutAsset                  *connect.Client[v1.GetRoughCutAssetRequest, v1.RoughCutAsset]
 	listMediabankenCuts               *connect.Client[v1.ListMediabankenCutsRequest, v1.ListMediabankenCutsResponse]
 	continueMediabankenCut            *connect.Client[v1.ContinueMediabankenCutRequest, v1.RoughCut]
+	watchRoughCut                     *connect.Client[v1.WatchRoughCutRequest, v1.RoughCutEvent]
 }
 
 // GetPermissions calls api.v1.APIService.GetPermissions.
@@ -1044,6 +1055,11 @@ func (c *aPIServiceClient) ContinueMediabankenCut(ctx context.Context, req *conn
 	return c.continueMediabankenCut.CallUnary(ctx, req)
 }
 
+// WatchRoughCut calls api.v1.APIService.WatchRoughCut.
+func (c *aPIServiceClient) WatchRoughCut(ctx context.Context, req *connect.Request[v1.WatchRoughCutRequest]) (*connect.ServerStreamForClient[v1.RoughCutEvent], error) {
+	return c.watchRoughCut.CallServerStream(ctx, req)
+}
+
 // APIServiceHandler is an implementation of the api.v1.APIService service.
 type APIServiceHandler interface {
 	// Permissions
@@ -1128,6 +1144,7 @@ type APIServiceHandler interface {
 	GetRoughCutAsset(context.Context, *connect.Request[v1.GetRoughCutAssetRequest]) (*connect.Response[v1.RoughCutAsset], error)
 	ListMediabankenCuts(context.Context, *connect.Request[v1.ListMediabankenCutsRequest]) (*connect.Response[v1.ListMediabankenCutsResponse], error)
 	ContinueMediabankenCut(context.Context, *connect.Request[v1.ContinueMediabankenCutRequest]) (*connect.Response[v1.RoughCut], error)
+	WatchRoughCut(context.Context, *connect.Request[v1.WatchRoughCutRequest], *connect.ServerStream[v1.RoughCutEvent]) error
 }
 
 // NewAPIServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -1503,6 +1520,12 @@ func NewAPIServiceHandler(svc APIServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(aPIServiceMethods.ByName("ContinueMediabankenCut")),
 		connect.WithHandlerOptions(opts...),
 	)
+	aPIServiceWatchRoughCutHandler := connect.NewServerStreamHandler(
+		APIServiceWatchRoughCutProcedure,
+		svc.WatchRoughCut,
+		connect.WithSchema(aPIServiceMethods.ByName("WatchRoughCut")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/api.v1.APIService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case APIServiceGetPermissionsProcedure:
@@ -1627,6 +1650,8 @@ func NewAPIServiceHandler(svc APIServiceHandler, opts ...connect.HandlerOption) 
 			aPIServiceListMediabankenCutsHandler.ServeHTTP(w, r)
 		case APIServiceContinueMediabankenCutProcedure:
 			aPIServiceContinueMediabankenCutHandler.ServeHTTP(w, r)
+		case APIServiceWatchRoughCutProcedure:
+			aPIServiceWatchRoughCutHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1878,4 +1903,8 @@ func (UnimplementedAPIServiceHandler) ListMediabankenCuts(context.Context, *conn
 
 func (UnimplementedAPIServiceHandler) ContinueMediabankenCut(context.Context, *connect.Request[v1.ContinueMediabankenCutRequest]) (*connect.Response[v1.RoughCut], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.ContinueMediabankenCut is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) WatchRoughCut(context.Context, *connect.Request[v1.WatchRoughCutRequest], *connect.ServerStream[v1.RoughCutEvent]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.WatchRoughCut is not implemented"))
 }

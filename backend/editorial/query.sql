@@ -91,13 +91,13 @@ INSERT INTO exported_chapters (session_id, vxid, uuid, start_tc, end_tc, exporte
 VALUES (?, ?, ?, ?, ?, ?);
 
 -- name: CreateRoughCut :exec
-INSERT INTO rough_cuts (id, title, source_vxid, created_by, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?);
+INSERT INTO rough_cuts (id, title, source_vxid, created_by, created_at, updated_at, updated_by)
+VALUES (?, ?, ?, ?, ?, ?, ?);
 
 -- name: CreateRoughCutFromSaved :exec
 -- A draft continued from a cut already in Mediabanken: it saves back to it.
-INSERT INTO rough_cuts (id, title, source_vxid, created_by, created_at, updated_at, saved_vxid, saved_by, saved_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO rough_cuts (id, title, source_vxid, created_by, created_at, updated_at, updated_by, saved_vxid, saved_by, saved_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetRoughCut :one
 SELECT * FROM rough_cuts
@@ -121,7 +121,7 @@ ORDER BY updated_at DESC;
 
 -- name: UpdateRoughCut :execrows
 -- Only succeeds when the caller saw the current version; bumps it.
-UPDATE rough_cuts SET title = ?, intro_vxid = ?, outro_vxid = ?, version = version + 1, updated_at = ?
+UPDATE rough_cuts SET title = ?, intro_vxid = ?, outro_vxid = ?, version = version + 1, updated_at = ?, updated_by = ?
 WHERE id = ? AND version = ?;
 
 -- name: SetRoughCutPendingVxid :execrows

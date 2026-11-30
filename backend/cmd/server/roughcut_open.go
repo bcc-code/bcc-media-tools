@@ -262,6 +262,7 @@ func (r RoughCutAPI) createFromCut(ctx context.Context, cutVxid, source, email s
 		CreatedBy:  email,
 		CreatedAt:  now,
 		UpdatedAt:  now,
+		UpdatedBy:  email,
 		SavedVxid:  cutVxid,
 		SavedBy:    info.User,
 		SavedAt:    savedAt,

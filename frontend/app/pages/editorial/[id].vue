@@ -6,7 +6,6 @@ import type {
     PlayoutEvent,
     GetRecordingWindowResponse,
 } from "~~/src/gen/api/v1/api_pb";
-import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { clone, equals } from "@bufbuild/protobuf";
 import { EditorialSessionSchema } from "~~/src/gen/api/v1/api_pb";
@@ -156,16 +155,6 @@ function formatMs(ms: number, withMs = false): string {
 // A displayed time without its milliseconds, for the read-only views.
 function withoutMs(text: string): string {
     return text.replace(/\.\d+$/, "");
-}
-
-const dateTimeFormatter = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/Oslo",
-    dateStyle: "medium",
-    timeStyle: "short",
-});
-function formatDateTime(ts?: Timestamp): string {
-    if (!ts) return "";
-    return dateTimeFormatter.format(timestampDate(ts));
 }
 
 const osloClock = new Intl.DateTimeFormat("en-GB", {
@@ -1087,15 +1076,6 @@ watch(
     (editing) => reportPresence(editing ? "editing" : "viewing"),
 );
 
-// "kari.nordmann@bcc.media" → "Kari Nordmann"
-function displayName(email: string): string {
-    return email
-        .split("@")[0]!
-        .split(/[._-]+/)
-        .filter(Boolean)
-        .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-        .join(" ");
-}
 function initials(email: string): string {
     return displayName(email)
         .split(" ")

@@ -5,8 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
-	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -19,91 +17,60 @@ import (
 // their client the session as it now is. Sessions are small, so sending the
 // whole thing keeps clients simple and correct.
 //
-// The hub lives in memory: the server is a single instance (the editorial
-// database is a local SQLite file), so there is no one else to tell.
+// The hub is a watchHub (watch_hub.go) by session id, plus the Playout sync
+// lock.
 
-// watchKeepAlive is how often a quiet stream sends an empty event, well under
-// the idle timeouts of proxies in front of the server.
-var watchKeepAlive = 20 * time.Second
+// editorialTab is what the hub knows of one open tab.
+type editorialTab struct {
+	presence *apiv1.EditorialPresence
+	// the user has the live role, so this tab may run the Playout sync
+	canSync bool
+}
+
+type watcher = hubWatcher[editorialTab]
 
 type editorialHub struct {
-	mu       sync.Mutex
-	sessions map[string]map[*watcher]struct{}
+	*watchHub[editorialTab]
 	// The tab that runs the Playout sync for each session, so a session with
 	// several live users open syncs once. Held by a tab that may sync; passed
-	// on, in join order, when it leaves.
+	// on, in join order, when it leaves. Guarded by the watchHub's lock.
 	syncOwner map[string]*watcher
-	joined    int
 }
 
 func newEditorialHub() *editorialHub {
-	return &editorialHub{sessions: map[string]map[*watcher]struct{}{}, syncOwner: map[string]*watcher{}}
-}
-
-// watcher is one open stream. Its wake channels hold at most one pending
-// signal, so a burst of changes coalesces into one send.
-type watcher struct {
-	sessionID string
-	// the user has the live role, so this tab may run the Playout sync
-	canSync   bool
-	order     int
-	presence  *apiv1.EditorialPresence
-	changed   chan struct{}
-	presenceC chan struct{}
-}
-
-func signal(c chan struct{}) {
-	select {
-	case c <- struct{}{}:
-	default:
-	}
+	return &editorialHub{watchHub: newWatchHub[editorialTab](), syncOwner: map[string]*watcher{}}
 }
 
 func (h *editorialHub) join(sessionID, clientID, email string, canSync bool) *watcher {
-	w := &watcher{
-		sessionID: sessionID,
-		canSync:   canSync,
-		presence:  &apiv1.EditorialPresence{ClientId: clientID, Email: email, Activity: "viewing"},
-		changed:   make(chan struct{}, 1),
-		presenceC: make(chan struct{}, 1),
+	tab := editorialTab{
+		presence: &apiv1.EditorialPresence{ClientId: clientID, Email: email, Activity: "viewing"},
+		canSync:  canSync,
 	}
-	h.mu.Lock()
-	if h.sessions[sessionID] == nil {
-		h.sessions[sessionID] = map[*watcher]struct{}{}
-	}
-	h.joined++
-	w.order = h.joined
-	h.sessions[sessionID][w] = struct{}{}
-	if canSync && h.syncOwner[sessionID] == nil {
-		h.syncOwner[sessionID] = w
-	}
-	h.mu.Unlock()
-	h.presenceChanged(sessionID)
-	return w
+	return h.watchHub.join(sessionID, tab, func(w *watcher) {
+		if canSync && h.syncOwner[sessionID] == nil {
+			h.syncOwner[sessionID] = w
+		}
+	})
 }
 
 func (h *editorialHub) leave(w *watcher) {
-	h.mu.Lock()
-	delete(h.sessions[w.sessionID], w)
-	if len(h.sessions[w.sessionID]) == 0 {
-		delete(h.sessions, w.sessionID)
-	}
-	if h.syncOwner[w.sessionID] == w {
+	h.watchHub.leave(w, func(others map[*watcher]struct{}) {
+		if h.syncOwner[w.room] != w {
+			return
+		}
 		// The longest-open tab that may sync takes over.
 		var next *watcher
-		for other := range h.sessions[w.sessionID] {
-			if other.canSync && (next == nil || other.order < next.order) {
+		for other := range others {
+			if other.presence.canSync && (next == nil || other.order < next.order) {
 				next = other
 			}
 		}
 		if next != nil {
-			h.syncOwner[w.sessionID] = next
+			h.syncOwner[w.room] = next
 		} else {
-			delete(h.syncOwner, w.sessionID)
+			delete(h.syncOwner, w.room)
 		}
-	}
-	h.mu.Unlock()
-	h.presenceChanged(w.sessionID)
+	})
 }
 
 // changed tells everyone watching the session to send it again. Safe on a
@@ -112,53 +79,34 @@ func (h *editorialHub) changed(sessionID string) {
 	if h == nil {
 		return
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for w := range h.sessions[sessionID] {
-		signal(w.changed)
-	}
-}
-
-func (h *editorialHub) presenceChanged(sessionID string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for w := range h.sessions[sessionID] {
-		signal(w.presenceC)
-	}
+	h.watchHub.changed(sessionID)
 }
 
 // setPresence updates what one tab is doing. Only that tab's own user may
 // set it: the email must match the stream that joined.
 func (h *editorialHub) setPresence(sessionID, clientID, email, activity, markerID string) bool {
-	h.mu.Lock()
-	found := false
-	for w := range h.sessions[sessionID] {
-		if w.presence.ClientId == clientID && w.presence.Email == email {
-			w.presence = &apiv1.EditorialPresence{ClientId: clientID, Email: email, Activity: activity, MarkerId: markerID}
-			found = true
+	return h.update(sessionID, func(w *watcher) bool {
+		p := w.presence.presence
+		if p.ClientId != clientID || p.Email != email {
+			return false
 		}
-	}
-	h.mu.Unlock()
-	if found {
-		h.presenceChanged(sessionID)
-	}
-	return found
+		w.presence.presence = &apiv1.EditorialPresence{ClientId: clientID, Email: email, Activity: activity, MarkerId: markerID}
+		return true
+	})
 }
 
 // presence lists everyone watching the session, in a stable order.
 func (h *editorialHub) presence(sessionID string) []*apiv1.EditorialPresence {
-	h.mu.Lock()
-	out := make([]*apiv1.EditorialPresence, 0, len(h.sessions[sessionID]))
-	for w := range h.sessions[sessionID] {
-		out = append(out, w.presence)
-	}
-	h.mu.Unlock()
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Email != out[j].Email {
-			return out[i].Email < out[j].Email
+	tabs := h.presences(sessionID, func(a, b editorialTab) bool {
+		if a.presence.Email != b.presence.Email {
+			return a.presence.Email < b.presence.Email
 		}
-		return out[i].ClientId < out[j].ClientId
+		return a.presence.ClientId < b.presence.ClientId
 	})
+	out := make([]*apiv1.EditorialPresence, len(tabs))
+	for i, tab := range tabs {
+		out[i] = tab.presence
+	}
 	return out
 }
 
@@ -167,7 +115,7 @@ func (h *editorialHub) syncClient(sessionID string) string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if w := h.syncOwner[sessionID]; w != nil {
-		return w.presence.ClientId
+		return w.presence.presence.ClientId
 	}
 	return ""
 }
@@ -185,19 +133,14 @@ func (h *editorialHub) maySync(sessionID, clientID string) bool {
 
 // takeSync moves the lock to one of the user's own tabs that may sync.
 func (h *editorialHub) takeSync(sessionID, clientID, email string) bool {
-	h.mu.Lock()
-	found := false
-	for w := range h.sessions[sessionID] {
-		if w.presence.ClientId == clientID && w.presence.Email == email && w.canSync {
-			h.syncOwner[sessionID] = w
-			found = true
+	return h.update(sessionID, func(w *watcher) bool {
+		p := w.presence.presence
+		if p.ClientId != clientID || p.Email != email || !w.presence.canSync {
+			return false
 		}
-	}
-	h.mu.Unlock()
-	if found {
-		h.presenceChanged(sessionID)
-	}
-	return found
+		h.syncOwner[sessionID] = w
+		return true
+	})
 }
 
 var presenceActivities = map[string]bool{"viewing": true, "commenting": true, "editing": true}

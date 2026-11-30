@@ -827,6 +827,11 @@ message RoughCut {
   google.protobuf.Timestamp saved_at = 12;
   // not set by ListRoughCuts
   repeated RoughCutSegment segments = 13;
+  // who last saved the draft (created, or a SaveRoughCut)
+  string updated_by = 14;
+  // the emails of everyone who has the draft open now, sorted; only set by
+  // ListRoughCuts
+  repeated string open_by = 15;
 }
 
 message CreateRoughCutRequest {
@@ -941,6 +946,27 @@ message ContinueMediabankenCutRequest {
   string source_vxid = 2;
 }
 
+// Follows a draft while it is open in the editor. The stream counts as the
+// tab having the draft open ("name is editing this draft").
+message WatchRoughCutRequest {
+  string id = 1;
+  // a random id per open tab
+  string client_id = 2;
+}
+
+message RoughCutPresence {
+  string client_id = 1;
+  string email = 2;
+}
+
+message RoughCutEvent {
+  // the draft as saved now: sent first and after every save (to the draft or
+  // to Mediabanken); not set on presence and keep-alive events
+  RoughCut rough_cut = 1;
+  // everyone with the draft open, this tab included; empty on keep-alives
+  repeated RoughCutPresence presence = 2;
+}
+
 service APIService {
 	// Permissions
 	rpc GetPermissions (Void) returns (Permissions) {}
@@ -1035,4 +1061,5 @@ service APIService {
   rpc GetRoughCutAsset(GetRoughCutAssetRequest) returns (RoughCutAsset) {}
   rpc ListMediabankenCuts(ListMediabankenCutsRequest) returns (ListMediabankenCutsResponse) {}
   rpc ContinueMediabankenCut(ContinueMediabankenCutRequest) returns (RoughCut) {}
+  rpc WatchRoughCut(WatchRoughCutRequest) returns (stream RoughCutEvent) {}
 }

@@ -52,6 +52,7 @@ type RoughCut struct {
 	SavedBy     string
 	SavedAt     int64
 	PendingVxid string
+	UpdatedBy   string
 }
 
 type RoughCutSegment struct {

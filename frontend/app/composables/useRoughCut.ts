@@ -2,20 +2,27 @@
 //
 // Every edit replaces the list of clips (see utils/roughCutTimeline.ts), so
 // undo keeps the lists edits replaced. Edits are saved to the draft quietly,
-// shortly after the last one (SaveRoughCut with the version last saved). The
-// saved indicator, presence and stale-draft handling beyond a banner come
-// with the Drafts ticket (docs/rough-cut-editor-plan.md §5).
+// shortly after the last one (SaveRoughCut with the version last saved).
+//
+// Several tabs (or people) may have the draft open; the page passes drafts
+// saved elsewhere to receive(). A tab with nothing unsaved takes them (once
+// its own save is through and no drag is on, see hold); a tab with unsaved
+// edits saves over them, so the last save wins
+// (docs/rough-cut-editor-plan.md, decision 18).
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { RoughCut, RoughCutSegment } from "~~/src/gen/api/v1/api_pb";
 
 /** "failed": the last save didn't go through (try again); "stale": the
- * draft was saved elsewhere since it was loaded, so nothing more is saved. */
+ * draft was saved elsewhere since it was loaded and this tab hasn't heard
+ * of it (no live stream), so nothing more is saved. */
 export type RoughCutSaveError = "" | "failed" | "stale";
 
 export type UseRoughCutOptions = {
     api?: Pick<ReturnType<typeof useAPI>, "saveRoughCut">;
     debounceMs?: number;
     historyLimit?: number;
+    /** called when a draft saved elsewhere replaces what this tab shows */
+    onTake?: (draft: RoughCut) => void;
 };
 
 export function useRoughCut(options: UseRoughCutOptions = {}) {
@@ -28,6 +35,14 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
     /** index of the selected clip; -1 for none */
     const selected = ref(-1);
     const version = ref(0n);
+    /** the newest version saved elsewhere that this tab has heard of */
+    let latest = 0n;
+    /** the newest draft saved elsewhere, not taken yet (this tab was saving,
+     * had unsaved edits, or was held) */
+    let pending: RoughCut | undefined;
+    /** a drag is on in the timeline: it holds clip indexes, so the clips
+     * must not change under it */
+    let held = false;
     const title = ref("");
     const introVxid = ref("");
     const outroVxid = ref("");
@@ -45,15 +60,21 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
 
     /** Starts editing a draft as loaded: no history, nothing to save. */
     function reset(draft: RoughCut) {
+        load(draft);
+        selected.value = -1;
+    }
+
+    function load(draft: RoughCut) {
         clearTimeout(timer);
         timer = undefined;
         draftId = draft.id;
         segments.value = [...draft.segments];
         version.value = draft.version;
+        latest = draft.version;
         title.value = draft.title;
         introVxid.value = draft.introVxid;
         outroVxid.value = draft.outroVxid;
-        selected.value = -1;
+        pending = undefined;
         past.value = [];
         future.value = [];
         dirty.value = false;
@@ -108,6 +129,52 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
         timer = setTimeout(() => void save(), debounceMs);
     }
 
+    /**
+     * A draft saved elsewhere (another tab, or someone else), from the live
+     * stream. With nothing unsaved here it replaces what this tab shows,
+     * history included (undo must not quietly revert someone else's work);
+     * the selection stays where it is. While this tab's own save is on its
+     * way, or a drag is on, it waits (see takePending). With unsaved edits,
+     * those are saved over it: the last save wins. A draft this tab already
+     * has (its own save coming back) changes nothing. Returns whether it was
+     * taken now.
+     */
+    function receive(remote: RoughCut): boolean {
+        if (remote.id !== draftId || remote.version <= version.value)
+            return false;
+        if (remote.version > latest) latest = remote.version;
+        if (!pending || remote.version > pending.version) pending = remote;
+        // Refused as stale before this tab heard of the other save: now it
+        // knows the version to save over.
+        if (saveError.value === "stale") {
+            saveError.value = "";
+            void save();
+            return false;
+        }
+        return takePending();
+    }
+
+    /** Takes the draft saved elsewhere, if there is one newer than what this
+     * tab has and nothing here is unsaved, being saved or held. */
+    function takePending(): boolean {
+        const remote = pending;
+        if (!remote || dirty.value || saving.value || held) return false;
+        pending = undefined;
+        // This tab saved over it meanwhile.
+        if (remote.version <= version.value) return false;
+        load(remote);
+        keepSelection();
+        options.onTake?.(remote);
+        return true;
+    }
+
+    /** While held (a drag in the timeline), drafts saved elsewhere wait;
+     * releasing takes the newest. */
+    function hold(on: boolean) {
+        held = on;
+        if (!on) takePending();
+    }
+
     /** Saves now if there are unsaved edits; a save already running is
      * followed by another one for the edits made meanwhile. */
     async function save(): Promise<void> {
@@ -116,10 +183,13 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
         if (!dirty.value || saving.value || saveError.value === "stale") return;
         saving.value = true;
         dirty.value = false;
+        // Over the newest version heard of, so this save wins over one made
+        // elsewhere meanwhile.
+        const sent = latest > version.value ? latest : version.value;
         try {
             const res = await api.saveRoughCut({
                 id: draftId,
-                version: version.value,
+                version: sent,
                 title: title.value,
                 introVxid: introVxid.value,
                 outroVxid: outroVxid.value,
@@ -129,14 +199,17 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
             saveError.value = "";
         } catch (err) {
             dirty.value = true;
-            saveError.value =
-                ConnectError.from(err).code === Code.Aborted
-                    ? "stale"
-                    : "failed";
+            const aborted = ConnectError.from(err).code === Code.Aborted;
+            // Saved elsewhere while this save was on its way: try again over
+            // that version (the loop below). Otherwise there's a save this
+            // tab hasn't heard of.
+            if (aborted && latest > sent) saveError.value = "";
+            else saveError.value = aborted ? "stale" : "failed";
         } finally {
             saving.value = false;
         }
         if (dirty.value && saveError.value === "") await save();
+        else takePending();
     }
 
     /** Tries a failed save again. */
@@ -161,6 +234,8 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
 
     return {
         reset,
+        receive,
+        hold,
         /** the clips; change them with apply, undo and redo */
         segments: computed(() => segments.value),
         selected,

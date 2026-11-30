@@ -257,6 +257,10 @@
         "liveIngest": {
             "title": "Live ingest",
             "description": "Finish the currently running live ingest"
+        },
+        "roughCut": {
+            "title": "Rough cut",
+            "description": "Cut meetings and save the cut to Mediabanken"
         }
     },
     "liveIngest": {
@@ -533,6 +537,16 @@
                 "failed": "Couldn't save your last change.",
                 "stale": "This draft was changed somewhere else, so your changes here aren't saved. Reload to see the latest version.",
                 "reload": "Reload"
+            },
+            "draft": {
+                "saving": "Saving…",
+                "saved": "Draft saved",
+                "error": "Draft not saved",
+                "othersEditing": "{names} is editing this draft. If you both make changes, the last save wins. | {names} are editing this draft. If you all make changes, the last save wins.",
+                "otherTab": "This draft is also open in another tab. The last save wins.",
+                "otherTabShort": "Also open in another tab",
+                "updatedBy": "Updated with {name}'s changes",
+                "updatedOtherTab": "Updated with the changes from your other tab"
             }
         },
         "player": {
@@ -575,6 +589,19 @@
             "outro": "Outro",
             "trimIn": "Drag to trim the start",
             "trimOut": "Drag to trim the end"
+        },
+        "drafts": {
+            "description": "Cuts being worked on. Everyone can open and continue them.",
+            "start": "Start from a video",
+            "startHint": "Paste the VXID of a meeting in Mediabanken.",
+            "vxidPlaceholder": "VX-123456",
+            "invalidVxid": "Enter a VXID, like VX-123456.",
+            "open": "Open",
+            "empty": "No drafts yet. Open a meeting with the Rough cut action in Vault or Mediabanken, or paste its VXID above.",
+            "from": "From {vxid}",
+            "updatedBy": "Edited by {name}, {date}",
+            "editingNow": "{names} is editing now | {names} are editing now",
+            "loadFailed": "Could not load the drafts"
         }
     }
 }

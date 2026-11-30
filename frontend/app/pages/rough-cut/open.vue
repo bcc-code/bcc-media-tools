@@ -6,15 +6,13 @@
 // (docs/rough-cut-editor-plan.md, decisions 8 and 17). Opening a cut itself
 // continues it.
 import { Code, ConnectError } from "@connectrpc/connect";
-import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import { timestampDate } from "@bufbuild/protobuf/wkt";
 import type {
     MediabankenCut,
     RoughCut,
     RoughCutAsset,
 } from "~~/src/gen/api/v1/api_pb";
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const api = useAPI();
 const route = useRoute();
 
@@ -36,15 +34,6 @@ const errorText = ref("");
 const cutsFailed = ref(false);
 // The key of the entry being opened, or "new".
 const busy = ref<string>();
-
-const dateTimeFormatter = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/Oslo",
-    dateStyle: "medium",
-    timeStyle: "short",
-});
-function formatDateTime(ts?: Timestamp): string {
-    return ts ? dateTimeFormatter.format(timestampDate(ts)) : "";
-}
 
 function fail(text: string) {
     errorText.value = text;
@@ -287,6 +276,27 @@ watch(vxId, load);
                         </div>
                         <p class="text-caption-1 text-text-hint truncate">
                             {{ entryMeta(entry) }}
+                        </p>
+                        <p
+                            v-if="
+                                entry.kind === 'draft' &&
+                                entry.draft.openBy.length
+                            "
+                            class="text-caption-1 text-semantic-info mt-0.5 flex items-center gap-1"
+                        >
+                            <Icon name="tabler:users" class="shrink-0" />
+                            {{
+                                t(
+                                    "roughCut.drafts.editingNow",
+                                    {
+                                        names: listNames(
+                                            entry.draft.openBy,
+                                            locale,
+                                        ),
+                                    },
+                                    entry.draft.openBy.length,
+                                )
+                            }}
                         </p>
                     </div>
                     <DesignButton

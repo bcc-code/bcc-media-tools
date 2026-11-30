@@ -1,14 +1,20 @@
 <script setup lang="ts">
 // The Rough Cut Editor. Loads the draft, its meeting and the other items in
-// the cut; the player and timeline edit and play it. The chapters and
-// intro/outro panels are filled in by later tickets
-// (docs/rough-cut-editor-plan.md §4 and §5).
+// the cut; the player and timeline edit and play it. The page watches the
+// draft while it is open: who else has it open, and saves made elsewhere
+// (the last save wins). The chapters and intro/outro panels are filled in by
+// later tickets (docs/rough-cut-editor-plan.md §4 and §5).
 import { Code, ConnectError } from "@connectrpc/connect";
-import type { RoughCut, RoughCutAsset } from "~~/src/gen/api/v1/api_pb";
+import type {
+    RoughCut,
+    RoughCutAsset,
+    RoughCutPresence,
+} from "~~/src/gen/api/v1/api_pb";
 import type { Playhead, ProgramBookend } from "~/utils/roughCutProgram";
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const api = useAPI();
+const toaster = useToast();
 const route = useRoute("rough-cut-id");
 const draftId = computed(() => route.params.id);
 
@@ -27,7 +33,7 @@ const player = useTemplateRef<{ seekProgram: (sec: number) => unknown }>(
     "player",
 );
 
-const cut = useRoughCut();
+const cut = useRoughCut({ onTake: toastTaken });
 
 useHead({
     title: computed(() =>
@@ -51,6 +57,7 @@ async function load() {
         return;
     }
     cut.reset(draft.value);
+    void watchDraft();
     try {
         asset.value = await api.getRoughCutAsset({
             VXID: draft.value.sourceVxid,
@@ -66,6 +73,135 @@ async function load() {
     }
 }
 onMounted(load);
+
+// ── The draft while it is open ────────────────────────────
+// One stream per tab: it is this tab's presence for the others, and brings
+// the draft whenever it is saved, here or elsewhere. Without it the editor
+// still works; a save made elsewhere then shows the "reload" banner.
+const clientId =
+    globalThis.crypto?.randomUUID?.() ??
+    `tab-${Math.random().toString(36).slice(2)}`;
+const presence = ref<RoughCutPresence[]>([]);
+let watchAbort: AbortController | undefined;
+let watching = false;
+let unmounted = false;
+
+async function watchDraft() {
+    if (watching) return;
+    watching = true;
+    let backoff = 1000;
+    while (!unmounted) {
+        watchAbort = new AbortController();
+        try {
+            for await (const ev of api.watchRoughCut(
+                { id: draftId.value, clientId },
+                { signal: watchAbort.signal },
+            )) {
+                backoff = 1000;
+                // Keep-alives carry neither; presence always includes us.
+                if (ev.roughCut || ev.presence.length) {
+                    presence.value = ev.presence;
+                }
+                if (ev.roughCut) onSaved(ev.roughCut);
+            }
+        } catch (err) {
+            if (unmounted) return;
+            if (ConnectError.from(err).code === Code.NotFound) return;
+        }
+        presence.value = [];
+        await new Promise((r) => setTimeout(r, backoff));
+        backoff = Math.min(backoff * 2, 30_000);
+    }
+}
+onBeforeUnmount(() => {
+    unmounted = true;
+    watchAbort?.abort();
+});
+
+/** The draft as saved now, by this tab or elsewhere. */
+function onSaved(saved: RoughCut) {
+    if (!draft.value || saved.id !== draft.value.id) return;
+    // Title, where it is saved in Mediabanken, …; the clips are useRoughCut's.
+    // Field by field, so this tab's own save coming back (the same values)
+    // doesn't re-run everything that reads the draft.
+    const d = draft.value;
+    d.title = saved.title;
+    d.version = saved.version;
+    d.updatedBy = saved.updatedBy;
+    d.updatedAt = saved.updatedAt;
+    d.savedVxid = saved.savedVxid;
+    d.savedBy = saved.savedBy;
+    d.savedAt = saved.savedAt;
+    cut.receive(saved);
+}
+
+/** A draft saved elsewhere now shows here. */
+function toastTaken(saved: RoughCut) {
+    toaster.create({
+        title:
+            saved.updatedBy === myEmail.value
+                ? t("roughCut.editor.draft.updatedOtherTab")
+                : t("roughCut.editor.draft.updatedBy", {
+                      name: displayName(saved.updatedBy),
+                  }),
+        type: "info",
+    });
+}
+
+const myEmail = computed(
+    () => presence.value.find((p) => p.clientId === clientId)?.email ?? "",
+);
+// The other people with the draft open, one entry each.
+const othersEditing = computed(() => {
+    if (!myEmail.value) return [];
+    const emails = presence.value
+        .map((p) => p.email)
+        .filter((e) => e !== myEmail.value);
+    return [...new Set(emails)];
+});
+const openInOtherTab = computed(
+    () =>
+        !!myEmail.value &&
+        presence.value.some(
+            (p) => p.clientId !== clientId && p.email === myEmail.value,
+        ),
+);
+// Shown beside the draft status: short, with the full sentence on hover.
+const presenceLabel = computed(() => {
+    const others = othersEditing.value;
+    if (others.length) {
+        const names = listNames(others, locale.value);
+        return {
+            short: t("roughCut.drafts.editingNow", { names }, others.length),
+            long: t(
+                "roughCut.editor.draft.othersEditing",
+                { names },
+                others.length,
+            ),
+        };
+    }
+    if (openInOtherTab.value) {
+        return {
+            short: t("roughCut.editor.draft.otherTabShort"),
+            long: t("roughCut.editor.draft.otherTab"),
+        };
+    }
+    return undefined;
+});
+
+// Saving the draft, shown in the header.
+const draftStatus = computed(() =>
+    cut.saveError.value
+        ? "error"
+        : cut.dirty.value || cut.saving.value
+          ? "saving"
+          : "saved",
+);
+const draftStatusIcon = {
+    saving: "tabler:loader-2",
+    saved: "tabler:cloud-check",
+    error: "tabler:cloud-off",
+} as const;
 
 // Every item the cut uses besides the meeting, loaded once each.
 const otherVxids = computed(() => {
@@ -233,15 +369,52 @@ const panel =
                         }}
                     </span>
                 </div>
-                <p class="text-caption-1 text-text-hint ml-auto">
-                    {{
-                        draft.savedVxid
-                            ? t("roughCut.editor.savedAs", {
-                                  vxid: draft.savedVxid,
-                              })
-                            : t("roughCut.editor.notSaved")
-                    }}
-                </p>
+                <div
+                    class="text-caption-1 text-text-hint ml-auto flex flex-col items-end"
+                >
+                    <div class="flex items-center gap-3">
+                        <DesignTooltip
+                            v-if="presenceLabel"
+                            :content="presenceLabel.long"
+                            placement="bottom"
+                        >
+                            <p
+                                class="text-semantic-info ds-focus-ring flex items-center gap-1 rounded"
+                                tabindex="0"
+                                :aria-label="presenceLabel.long"
+                            >
+                                <Icon name="tabler:users" />
+                                {{ presenceLabel.short }}
+                            </p>
+                        </DesignTooltip>
+                        <p
+                            class="flex items-center gap-1"
+                            :class="
+                                draftStatus === 'error'
+                                    ? 'text-semantic-warning'
+                                    : ''
+                            "
+                            role="status"
+                        >
+                            <Icon
+                                :name="draftStatusIcon[draftStatus]"
+                                :class="{
+                                    'animate-spin': draftStatus === 'saving',
+                                }"
+                            />
+                            {{ t(`roughCut.editor.draft.${draftStatus}`) }}
+                        </p>
+                    </div>
+                    <p>
+                        {{
+                            draft.savedVxid
+                                ? t("roughCut.editor.savedAs", {
+                                      vxid: draft.savedVxid,
+                                  })
+                                : t("roughCut.editor.notSaved")
+                        }}
+                    </p>
+                </div>
             </div>
 
             <div v-if="errorText || unsupported" class="px-4 pt-3">
@@ -335,6 +508,7 @@ const panel =
                         @seek="seekProgram"
                         @undo="cut.undo()"
                         @redo="cut.redo()"
+                        @dragging="cut.hold"
                     />
                 </section>
             </div>

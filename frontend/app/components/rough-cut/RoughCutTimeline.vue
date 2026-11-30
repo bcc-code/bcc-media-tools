@@ -52,6 +52,9 @@ const emit = defineEmits<{
     seek: [sec: number];
     undo: [];
     redo: [];
+    /** a press or drag on a clip is on (true) or over (false); the clips
+     * must not change meanwhile, the drag holds their indexes */
+    dragging: [on: boolean];
 }>();
 
 const { t } = useI18n();
@@ -247,6 +250,11 @@ type Drag =
           frame: number;
       };
 const drag = shallowRef<Drag>();
+// After the handler that ends a drag, so its edit comes first.
+watch(
+    () => drag.value !== undefined,
+    (on) => emit("dragging", on),
+);
 
 function onPointerDown(e: PointerEvent) {
     if (e.button !== 0 || duration.value <= 0) return;

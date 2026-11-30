@@ -257,6 +257,10 @@
         "liveIngest": {
             "title": "Direkteinnlesing",
             "description": "Fullfør den pågående direkteinnlesingen"
+        },
+        "roughCut": {
+            "title": "Grovklipp",
+            "description": "Klipp møter og lagre klippen i Mediabanken"
         }
     },
     "liveIngest": {
@@ -533,6 +537,16 @@
                 "failed": "Kunne ikke lagre den siste endringen.",
                 "stale": "Utkastet er endret et annet sted, så endringene her blir ikke lagret. Last inn på nytt for å se siste versjon.",
                 "reload": "Last inn på nytt"
+            },
+            "draft": {
+                "saving": "Lagrer…",
+                "saved": "Utkast lagret",
+                "error": "Utkast ikke lagret",
+                "othersEditing": "{names} redigerer dette utkastet. Hvis dere begge gjør endringer, gjelder den siste lagringen. | {names} redigerer dette utkastet. Hvis dere alle gjør endringer, gjelder den siste lagringen.",
+                "otherTab": "Utkastet er også åpent i en annen fane. Den siste lagringen gjelder.",
+                "otherTabShort": "Også åpent i en annen fane",
+                "updatedBy": "Oppdatert med endringene til {name}",
+                "updatedOtherTab": "Oppdatert med endringene fra den andre fanen din"
             }
         },
         "player": {
@@ -575,6 +589,19 @@
             "outro": "Outro",
             "trimIn": "Dra for å trimme starten",
             "trimOut": "Dra for å trimme slutten"
+        },
+        "drafts": {
+            "description": "Klipp som er under arbeid. Alle kan åpne og fortsette dem.",
+            "start": "Start fra en video",
+            "startHint": "Lim inn VXID-en til et møte i Mediabanken.",
+            "vxidPlaceholder": "VX-123456",
+            "invalidVxid": "Skriv inn en VXID, som VX-123456.",
+            "open": "Åpne",
+            "empty": "Ingen utkast ennå. Åpne et møte med Grovklipp-handlingen i Vault eller Mediabanken, eller lim inn VXID-en over.",
+            "from": "Fra {vxid}",
+            "updatedBy": "Endret av {name}, {date}",
+            "editingNow": "{names} redigerer nå | {names} redigerer nå",
+            "loadFailed": "Kunne ikke laste utkastene"
         }
     }
 }
