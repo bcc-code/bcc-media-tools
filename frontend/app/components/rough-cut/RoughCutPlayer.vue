@@ -483,7 +483,9 @@ function shortcutTarget(event: KeyboardEvent) {
     const el = event.target;
     if (
         el instanceof HTMLElement &&
-        el.closest("[role=slider],[role=radio],[role=radiogroup]")
+        el.closest(
+            "[role=slider],[role=radio],[role=radiogroup],input[type=radio]",
+        )
     ) {
         return "control";
     }

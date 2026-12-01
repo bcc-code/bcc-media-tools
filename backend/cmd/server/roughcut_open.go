@@ -53,13 +53,23 @@ func (r RoughCutAPI) GetRoughCutAsset(ctx context.Context, req *connect.Request[
 	if err := r.requireMediabanken(); err != nil {
 		return nil, err
 	}
+	out, err := r.lookupAsset(ctx, vxID, true)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(out), nil
+}
+
+// lookupAsset reads what the editor needs to know about an item; chapters
+// only when withChapters. Errors are connect errors.
+func (r RoughCutAPI) lookupAsset(ctx context.Context, vxID string, withChapters bool) (*apiv1.RoughCutAsset, error) {
 	info, err := r.items.ItemInfo(ctx, vxID)
 	if err != nil {
 		return nil, notInMediabanken(err, vxID)
 	}
 	out := &apiv1.RoughCutAsset{VXID: vxID, Title: info.Title, IsSequence: info.IsSequence}
 	if info.IsSequence {
-		return connect.NewResponse(out), nil
+		return out, nil
 	}
 
 	shapes, err := r.shapes.GetShapes(vxID)
@@ -72,10 +82,10 @@ func (r RoughCutAPI) GetRoughCutAsset(ctx context.Context, req *connect.Request[
 	case errors.As(err, &frameRate):
 		out.FrameRate = int32(frameRate.rounded())
 		out.Unsupported = unsupportedFrameRate
-		return connect.NewResponse(out), nil
+		return out, nil
 	case errors.Is(err, errNoVideo):
 		out.Unsupported = unsupportedNoVideo
-		return connect.NewResponse(out), nil
+		return out, nil
 	case err != nil:
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -84,7 +94,10 @@ func (r RoughCutAPI) GetRoughCutAsset(ctx context.Context, req *connect.Request[
 	out.StartFrames = startFrames(info.StartTimecode, src.FPS)
 	if !roughCutFrameRates[src.FPS] {
 		out.Unsupported = unsupportedFrameRate
-		return connect.NewResponse(out), nil
+		return out, nil
+	}
+	if !withChapters {
+		return out, nil
 	}
 	// Chapters only help; the editor opens without them.
 	if subclips, err := r.items.Chapters(ctx, vxID); err != nil {
@@ -92,7 +105,7 @@ func (r RoughCutAPI) GetRoughCutAsset(ctx context.Context, req *connect.Request[
 	} else {
 		out.Chapters = roughCutChapters(subclips, src.FPS, out.StartFrames, src.Duration)
 	}
-	return connect.NewResponse(out), nil
+	return out, nil
 }
 
 // ListMediabankenCuts lists the cuts in Mediabanken that use the item, found
@@ -212,7 +225,8 @@ func (r RoughCutAPI) ContinueMediabankenCut(ctx context.Context, req *connect.Re
 	if err != nil {
 		return nil, notInMediabanken(err, vxID)
 	}
-	clips, err := clipsFromSequence(doc, r.sourceLookup())
+	lookup := r.sourceLookup()
+	clips, err := clipsFromSequence(doc, lookup)
 	if err != nil {
 		var ce *connect.Error
 		if errors.As(err, &ce) {
@@ -222,26 +236,76 @@ func (r RoughCutAPI) ContinueMediabankenCut(ctx context.Context, req *connect.Re
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("can't continue %s: %w", vxID, err))
 	}
 
+	// The intro and outro first: they can be longer than the meeting's
+	// clips, and must not be taken for the meeting.
+	bookends := r.findBookends(ctx, clips, lookup)
+
 	source := req.Msg.GetSourceVxid()
 	if source == "" {
-		source = mostUsedSource(clips)
+		source = mostUsedSource(bookends.clips)
 	}
 	if source == "" {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("%s has no clips", vxID))
 	}
 
-	id, err := r.createFromCut(ctx, vxID, source, email, info, clips)
+	id, err := r.createFromCut(ctx, vxID, source, email, info, bookends)
 	if err != nil {
 		return nil, roughCutErr(err)
 	}
-	log.L.Info().Str("cut", vxID).Str("draft", id).Int("clips", len(clips)).Msg("rough cut: continued a Mediabanken cut")
+	log.L.Info().Str("cut", vxID).Str("draft", id).Int("clips", len(bookends.clips)).
+		Str("intro", bookends.intro).Str("outro", bookends.outro).Msg("rough cut: continued a Mediabanken cut")
 	return r.loadRoughCut(ctx, id)
+}
+
+// cutBookends is a sequence's clips with the intro and outro taken out.
+type cutBookends struct {
+	intro, outro string
+	clips        []seqClip
+}
+
+// findBookends: a sequence doesn't say which clip is the intro or outro.
+// A first clip that is a whole video from the Intro list becomes the intro,
+// and a last one that is a whole video from the Outro list the outro, so a
+// cut from the old editor continues as it was made. At least one clip is
+// left as a clip. Without the lists every clip stays a clip.
+func (r RoughCutAPI) findBookends(ctx context.Context, clips []seqClip, lookup func(string) (sourceInfo, error)) cutBookends {
+	out := cutBookends{clips: clips}
+	if len(clips) < 2 {
+		return out
+	}
+	rows, err := r.queries.ListIntroOutro(ctx)
+	if err != nil {
+		log.L.Warn().Err(err).Msg("rough cut: could not read the intro/outro lists")
+		return out
+	}
+	listed := map[string]bool{}
+	for _, row := range rows {
+		listed[row.Kind+":"+row.Vxid] = true
+	}
+	// Whole, give or take a frame at each end: the old editor's cuts can be
+	// a frame off from rounding between timebases.
+	whole := func(c seqClip) bool {
+		src, err := lookup(c.VXID)
+		return err == nil && c.Timebase == src.FPS && c.In <= 1 && c.Out >= src.Duration-1
+	}
+	if first := out.clips[0]; listed[introOutroIntro+":"+first.VXID] && whole(first) {
+		out.intro = first.VXID
+		out.clips = out.clips[1:]
+	}
+	if len(out.clips) < 2 {
+		return out
+	}
+	if last := out.clips[len(out.clips)-1]; listed[introOutroOutro+":"+last.VXID] && whole(last) {
+		out.outro = last.VXID
+		out.clips = out.clips[:len(out.clips)-1]
+	}
+	return out
 }
 
 // createFromCut stores a draft that saves back to the cut. saved_by is the
 // cut's creator in Mediabanken (a username, not an email: the old editor's
 // cuts have no tools record).
-func (r RoughCutAPI) createFromCut(ctx context.Context, cutVxid, source, email string, info itemInfo, clips []seqClip) (string, error) {
+func (r RoughCutAPI) createFromCut(ctx context.Context, cutVxid, source, email string, info itemInfo, cut cutBookends) (string, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return "", fmt.Errorf("begin tx: %w", err)
@@ -259,6 +323,8 @@ func (r RoughCutAPI) createFromCut(ctx context.Context, cutVxid, source, email s
 		ID:         id,
 		Title:      info.Title,
 		SourceVxid: source,
+		IntroVxid:  cut.intro,
+		OutroVxid:  cut.outro,
 		CreatedBy:  email,
 		CreatedAt:  now,
 		UpdatedAt:  now,
@@ -269,7 +335,7 @@ func (r RoughCutAPI) createFromCut(ctx context.Context, cutVxid, source, email s
 	}); err != nil {
 		return "", fmt.Errorf("create rough cut: %w", err)
 	}
-	for i, c := range clips {
+	for i, c := range cut.clips {
 		if err := qtx.InsertRoughCutSegment(ctx, editorial.InsertRoughCutSegmentParams{
 			RoughCutID: id,
 			Position:   int64(i),

@@ -55,6 +55,17 @@ type RoughCut struct {
 	UpdatedBy   string
 }
 
+type RoughCutIntroOutro struct {
+	ID             string
+	Kind           string
+	Vxid           string
+	Title          string
+	FrameRate      int64
+	DurationFrames int64
+	AddedBy        string
+	AddedAt        int64
+}
+
 type RoughCutSegment struct {
 	RoughCutID string
 	Position   int64

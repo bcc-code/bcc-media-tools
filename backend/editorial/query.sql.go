@@ -9,6 +9,41 @@ import (
 	"context"
 )
 
+const addIntroOutro = `-- name: AddIntroOutro :execrows
+INSERT INTO rough_cut_intro_outro (id, kind, vxid, title, frame_rate, duration_frames, added_by, added_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (kind, vxid) DO NOTHING
+`
+
+type AddIntroOutroParams struct {
+	ID             string
+	Kind           string
+	Vxid           string
+	Title          string
+	FrameRate      int64
+	DurationFrames int64
+	AddedBy        string
+	AddedAt        int64
+}
+
+// 0 rows: the video is in that list already.
+func (q *Queries) AddIntroOutro(ctx context.Context, arg AddIntroOutroParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, addIntroOutro,
+		arg.ID,
+		arg.Kind,
+		arg.Vxid,
+		arg.Title,
+		arg.FrameRate,
+		arg.DurationFrames,
+		arg.AddedBy,
+		arg.AddedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const attachRecording = `-- name: AttachRecording :execrows
 UPDATE sessions SET vxid = ?, kind = ?, updated_at = ?
 WHERE id = ?
@@ -63,14 +98,16 @@ func (q *Queries) CreateRoughCut(ctx context.Context, arg CreateRoughCutParams) 
 }
 
 const createRoughCutFromSaved = `-- name: CreateRoughCutFromSaved :exec
-INSERT INTO rough_cuts (id, title, source_vxid, created_by, created_at, updated_at, updated_by, saved_vxid, saved_by, saved_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO rough_cuts (id, title, source_vxid, intro_vxid, outro_vxid, created_by, created_at, updated_at, updated_by, saved_vxid, saved_by, saved_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateRoughCutFromSavedParams struct {
 	ID         string
 	Title      string
 	SourceVxid string
+	IntroVxid  string
+	OutroVxid  string
 	CreatedBy  string
 	CreatedAt  int64
 	UpdatedAt  int64
@@ -86,6 +123,8 @@ func (q *Queries) CreateRoughCutFromSaved(ctx context.Context, arg CreateRoughCu
 		arg.ID,
 		arg.Title,
 		arg.SourceVxid,
+		arg.IntroVxid,
+		arg.OutroVxid,
 		arg.CreatedBy,
 		arg.CreatedAt,
 		arg.UpdatedAt,
@@ -446,6 +485,44 @@ func (q *Queries) ListExportedChapters(ctx context.Context, arg ListExportedChap
 	return items, nil
 }
 
+const listIntroOutro = `-- name: ListIntroOutro :many
+SELECT id, kind, vxid, title, frame_rate, duration_frames, added_by, added_at FROM rough_cut_intro_outro
+ORDER BY kind ASC, added_at ASC, rowid ASC
+`
+
+// By kind, then oldest first; the editor sorts the titles for the reader.
+func (q *Queries) ListIntroOutro(ctx context.Context) ([]RoughCutIntroOutro, error) {
+	rows, err := q.db.QueryContext(ctx, listIntroOutro)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RoughCutIntroOutro
+	for rows.Next() {
+		var i RoughCutIntroOutro
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Vxid,
+			&i.Title,
+			&i.FrameRate,
+			&i.DurationFrames,
+			&i.AddedBy,
+			&i.AddedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMarkersForSession = `-- name: ListMarkersForSession :many
 SELECT id, session_id, sort_order, name, contributors, comment, bible_verses, type, start_ms, end_ms, publish_bmm, publish_bcc, source, created_at, updated_at, playout_key, playout_synced FROM markers
 WHERE session_id = ?
@@ -656,6 +733,19 @@ func (q *Queries) ListSessions(ctx context.Context) ([]Session, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const removeIntroOutro = `-- name: RemoveIntroOutro :execrows
+DELETE FROM rough_cut_intro_outro
+WHERE id = ?
+`
+
+func (q *Queries) RemoveIntroOutro(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, removeIntroOutro, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setMarkerComment = `-- name: SetMarkerComment :execrows

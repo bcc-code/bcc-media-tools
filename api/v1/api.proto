@@ -946,6 +946,40 @@ message ContinueMediabankenCutRequest {
   string source_vxid = 2;
 }
 
+// An entry of the common intro or outro list (plan decision 5). title,
+// frame_rate and duration_frames are as they were when it was added.
+message IntroOutro {
+  string id = 1;
+  // "intro" or "outro"
+  string kind = 2;
+  string VXID = 3;
+  string title = 4;
+  int32 frame_rate = 5;
+  int64 duration_frames = 6;
+  string added_by = 7;
+  google.protobuf.Timestamp added_at = 8;
+}
+
+message ListIntroOutroResponse {
+  // by kind, then oldest first (the editor sorts by title)
+  repeated IntroOutro entries = 1;
+}
+
+// Adds a video to the intro or outro list. Fails with INVALID_ARGUMENT for
+// an item that can't be cut (a cut itself, no video, not 25/50 fps),
+// NOT_FOUND when it isn't in Mediabanken and ALREADY_EXISTS when it is in
+// that list already.
+message AddIntroOutroRequest {
+  // "intro" or "outro"
+  string kind = 1;
+  string VXID = 2;
+}
+
+// Removes an entry from its list. Drafts that use it keep it.
+message RemoveIntroOutroRequest {
+  string id = 1;
+}
+
 // Follows a draft while it is open in the editor. The stream counts as the
 // tab having the draft open ("name is editing this draft").
 message WatchRoughCutRequest {
@@ -1062,4 +1096,7 @@ service APIService {
   rpc ListMediabankenCuts(ListMediabankenCutsRequest) returns (ListMediabankenCutsResponse) {}
   rpc ContinueMediabankenCut(ContinueMediabankenCutRequest) returns (RoughCut) {}
   rpc WatchRoughCut(WatchRoughCutRequest) returns (stream RoughCutEvent) {}
+  rpc ListIntroOutro(Void) returns (ListIntroOutroResponse) {}
+  rpc AddIntroOutro(AddIntroOutroRequest) returns (IntroOutro) {}
+  rpc RemoveIntroOutro(RemoveIntroOutroRequest) returns (Void) {}
 }

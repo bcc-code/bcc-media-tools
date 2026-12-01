@@ -539,7 +539,6 @@
             },
             "introOutro": "Intro og outro",
             "timeline": "Tidslinje",
-            "comingSoon": "Kommer i en senere versjon av editoren.",
             "bookendFailed": "Kunne ikke laste {vxids}, så den er utelatt fra klippen.",
             "save": {
                 "failed": "Kunne ikke lagre den siste endringen.",
@@ -611,7 +610,6 @@
         "drafts": {
             "description": "Klipp som er under arbeid. Alle kan åpne og fortsette dem.",
             "start": "Start fra en video",
-            "startHint": "Lim inn VXID-en til et møte i Mediabanken.",
             "vxidPlaceholder": "VX-123456",
             "invalidVxid": "Skriv inn en VXID, som VX-123456.",
             "open": "Åpne",
@@ -659,6 +657,47 @@
             "copy": "Kopier VXID",
             "copied": "Kopiert",
             "failed": "Kunne ikke kopiere. Merk VXID-en og kopier den selv."
+        },
+        "introOutro": {
+            "intro": "Intro",
+            "outro": "Outro",
+            "none": "Ingen",
+            "add": {
+                "intro": "Legg til i intro-listen",
+                "outro": "Legg til i outro-listen"
+            },
+            "addHint": "Lim inn VXID-en til en video i Mediabanken. Listene er felles: alle ser det du legger til.",
+            "inList": {
+                "intro": "Allerede i intro-listen",
+                "outro": "Allerede i outro-listen"
+            },
+            "added": {
+                "intro": "«{title}» lagt til i intro-listen",
+                "outro": "«{title}» lagt til i outro-listen"
+            },
+            "addFailed": "Kunne ikke legge til videoen. Prøv igjen.",
+            "empty": {
+                "intro": "Ingen intro i listen ennå.",
+                "outro": "Ingen outro i listen ennå."
+            },
+            "remove": "Fjern",
+            "keep": "Behold",
+            "removeNamed": "Fjern «{title}» fra listen",
+            "removeHint": "Fjern fra listen",
+            "removeFailed": "Kunne ikke fjerne videoen. Prøv igjen.",
+            "notListed": "Ikke lenger i listen",
+            "loadFailed": "Kunne ikke laste intro- og outro-listene.",
+            "removeConfirm": "Fjerne den fra listen for alle? Klipp som bruker den, beholder den.",
+            "addShort": "Legg til",
+            "cantUse": "Bare videoer i 25 eller 50 fps kan brukes, ikke et klipp."
+        },
+        "assetSearch": {
+            "label": "VXID",
+            "placeholder": "VX-123456",
+            "find": "Finn",
+            "invalid": "Det ser ikke ut som en VXID (VX-123456).",
+            "failed": "Kunne ikke slå opp objektet. Prøv igjen.",
+            "isCut": "Dette objektet er et klipp, ikke en video."
         }
     }
 }

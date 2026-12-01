@@ -12,6 +12,8 @@ interface Props {
     errorText?: string;
     // Extension beyond admin-web: optional leading icon + #trailing slot.
     leadingIcon?: string;
+    /** names the input for screen readers when there is no visible label */
+    ariaLabel?: string;
 }
 
 withDefaults(defineProps<Props>(), {
@@ -21,6 +23,7 @@ withDefaults(defineProps<Props>(), {
     helperText: undefined,
     errorText: undefined,
     leadingIcon: undefined,
+    ariaLabel: undefined,
 });
 
 const model = defineModel<string>();
@@ -44,6 +47,7 @@ const model = defineModel<string>();
                 v-model="model"
                 :type="type"
                 :placeholder="placeholder"
+                :aria-label="ariaLabel"
                 :class="[
                     'border-border-1 text-body-3 text-text-default placeholder:text-text-hint data-invalid:border-semantic-error ds-focus-ring w-full rounded-xl border py-2 disabled:cursor-not-allowed disabled:opacity-50',
                     leadingIcon ? 'pl-9' : 'pl-3',

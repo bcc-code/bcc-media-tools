@@ -3,7 +3,7 @@
 // the cut; the player and timeline edit and play it. The page watches the
 // draft while it is open: who else has it open, and saves made elsewhere
 // (the last save wins). Save to Mediabanken opens RoughCutSaveDialog. The
-// intro/outro panel is filled in by a later ticket
+// intro and outro are chosen in RoughCutIntroOutro, from the common lists
 // (docs/rough-cut-editor-plan.md §4 and §5).
 import { Code, ConnectError } from "@connectrpc/connect";
 import type {
@@ -559,13 +559,19 @@ const panel =
                         :program-fps="fps"
                     />
                 </section>
-                <section :class="panel">
-                    <h2 class="text-title-3 text-text-default">
-                        {{ t("roughCut.editor.introOutro") }}
-                    </h2>
-                    <p class="text-caption-1 text-text-hint">
-                        {{ t("roughCut.editor.comingSoon") }}
-                    </p>
+                <!-- No heading: the Intro and Outro labels inside say it. -->
+                <section
+                    :class="[panel, 'md:min-h-0']"
+                    :aria-label="t('roughCut.editor.introOutro')"
+                >
+                    <RoughCutIntroOutro
+                        :intro-vxid="cut.introVxid.value"
+                        :outro-vxid="cut.outroVxid.value"
+                        :titles="cutItems.titles"
+                        :disabled="!!(errorText || unsupported)"
+                        @intro="cut.setIntro"
+                        @outro="cut.setOutro"
+                    />
                 </section>
                 <section :class="[panel, 'min-h-60 md:col-span-3 md:min-h-0']">
                     <RoughCutTimeline

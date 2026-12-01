@@ -1,6 +1,6 @@
 # Rough Cut Editor — Implementation Plan
 
-> Status: **Building** (backend save, opening a meeting, the player, the timeline, drafts, the save dialog and chapters done) · Owner: Edvin Covaci · Target: internal/backoffice
+> Status: **Building** (backend save, opening a meeting, the player, the timeline, drafts, the save dialog, chapters and the intro/outro lists done) · Owner: Edvin Covaci · Target: internal/backoffice
 >
 > **Source of truth for building the Rough Cut Editor (RCE).** What it does for
 > users: the ClickUp doc [RCE - First version](https://app.clickup.com/9004075864/docs/8cayjur-708495).
@@ -148,9 +148,10 @@ other tables, "not set" is `''` / `0`, not NULL.
   `chapter_id` (drives the checkbox state).
 - **Done** (`00006_rough_cut_updated_by.sql`): `updated_by` on `rough_cuts`
   (who last saved the draft). Presence is not stored (decision 18).
-- Later (Intro and outro lists): `rough_cut_intro_outro`: `id`, `kind`
-  (intro/outro), `vxid`, `title`, `duration`, `added_by`, `added_at`. Starts
-  empty (decision 5).
+- **Done** (`00007_rough_cut_intro_outro.sql`): `rough_cut_intro_outro`:
+  `id`, `kind` (intro/outro), `vxid`, `title`, `frame_rate`,
+  `duration_frames`, `added_by`, `added_at`; unique on (`kind`, `vxid`).
+  Starts empty (decision 5).
 
 Queries in `query.sql`, then `make sqlc`.
 
@@ -165,7 +166,7 @@ Queries in `query.sql`, then `make sqlc`.
 | `GetRoughCutAsset(vxid)` | Title, frame rate, length, start timecode, whether the item is a cut, why it can't be cut (`no_video`, `frame_rate`), and its chapters (**done**) |
 | `ListMediabankenCuts(source_vxid)` | Cuts in Mediabanken that use the item (this editor's and the old one's), with title, creator, date and the draft that saves to it, if any (**done**) |
 | `ContinueMediabankenCut(vxid, source_vxid?)` | The draft that saves to a Mediabanken cut, or a new one read from its sequence (decision 17) (**done**) |
-| `ListIntroOutro` / `AddIntroOutro` / `RemoveIntroOutro` | The common intro and outro lists |
+| `ListIntroOutro` / `AddIntroOutro` / `RemoveIntroOutro` | The common intro and outro lists (**done**) |
 | `SaveRoughCutToMediabanken(id, as_new, version)` | Write the sequence (update `saved_vxid`, or a new item when `as_new`; the draft then points at the new item); return the VXID. A stale `version` fails with `ABORTED`, so a late autosave or a colleague's edit is never saved unseen. Does not start processing (**done**) |
 
 Opening another item is a VXID lookup (`GetRoughCutAsset`), not `VaultSearch` (decision 19), so it needs no Vault permission.
@@ -181,8 +182,8 @@ browser cancels (every seek) does not. Each route keeps its own access check; th
 the cut. Waveforms reuse `/vault/waveform`.
 
 **Permissions** — none in v1: everyone logged in to tools has access (decision 6).
-Route every check through one helper (`canUseRoughCut`, `canManageIntroOutro`,
-both `true` for now). If access is restricted later, add `RoughCutPermission`
+Route every check through one helper (`canUseRoughCut`, `canManageIntroOutro`
+in `roughcut_intro_outro.go`, both `true` for now). If access is restricted later, add `RoughCutPermission`
 to the `Permissions` message, the admin UI and `permissions.example.json`, and
 change only the helper.
 
@@ -213,16 +214,16 @@ Components in `components/rough-cut/`:
 
 | Component | Notes |
 |---|---|
-| `RoughCutAssetSearch` | A VXID box: paste an ID, show that item (title, length, FPS) and load it into Source; no browsing or filters (decision 19) |
+| `RoughCutAssetSearch` | A VXID box: paste an ID, show that item (title, length, FPS) with a slot for what to do with it; no browsing or filters (decision 19). **Done** for the intro/outro lists; Add clips adds "load into Source" |
 | `RoughCutChapterList` | `DesignCheckbox` rows, partial state "2:17 of 2:40" (**done**, see Phase 4) |
 | `RoughCutPlayer` | Source / Program via `DesignSegmentGroup`; two `<video>` elements that preload and swap at cuts; playback speed control (`playbackRate`); shows the asset's FPS (**done**, see Phase 2) |
 | `RoughCutSequenceInfo` | Title, FPS and duration of the cut |
 | `RoughCutTimeline` | Ruler, chapter lane, V1; split, trim handles, drag reorder, zoom, snap (**done**, see Phase 3). A1 waveform later |
-| `RoughCutIntroOutro` | Two radio lists incl. "None"; "+" opens search with "Add as intro/outro"; remove entries |
+| `RoughCutIntroOutro` | Two radio lists incl. "None"; "+" opens search with "Add as intro/outro"; remove entries (**done**, see Phase 4) |
 | `RoughCutSaveDialog` | Summary (title, length, FPS, clips, intro/outro, warnings) → Save / Save as new → link to the cut; the summary comes from `useRoughCutSaveSummary` (**done**, see Phase 5) |
 
 State in a `useRoughCut` composable (**done**): clips, selection, undo/redo
-(the list each edit replaced, up to 100), dirty flag, a quiet save
+(clips, intro and outro as each edit left them, up to 100), dirty flag, a quiet save
 (`SaveRoughCut` 0.8 s after the last edit), and `receive` for drafts saved
 elsewhere (Phase 5). The playhead is the player's `v-model:programTime`.
 Pure time and timeline maths in `utils/roughCutTime.ts`,
@@ -246,7 +247,7 @@ with blocked-by links. Mapping to the phases below:
 | [Timeline](https://app.clickup.com/t/124kk1zfwu2) (**done** 2026-11-27) | 3 | Player |
 | [Chapters](https://app.clickup.com/t/124kk1zfwu3) (**done** 2026-11-30) | 4 | Timeline |
 | [Add clips from other videos](https://app.clickup.com/t/124kk1zfwu4) | 4 | Timeline |
-| [Intro and outro lists](https://app.clickup.com/t/124kk1zfwu5) | 4 | Timeline |
+| [Intro and outro lists](https://app.clickup.com/t/124kk1zfwu5) (**done** 2026-12-01) | 4 | Timeline |
 | [Drafts](https://app.clickup.com/t/124kk1zfwu6) (**done** 2026-11-30) | 5 | Save a cut, Open a meeting |
 | [Save to Mediabanken dialog](https://app.clickup.com/t/124kk1zfwu7) (**done** 2026-11-30) | 5 | Save a cut, Timeline |
 | [Test with editors on a real meeting](https://app.clickup.com/t/124kk1zfwu8) | 5 | Chapters, Add clips, Intro/outro, Drafts, Save dialog |
@@ -508,10 +509,65 @@ the chapters and `chapter_id` were already there.
   (`portal_mf594493` = `sang`, `tale`, …); `portal_mf457300` (Export as
   Chapter) is set on none of them.
 
+Done in [Intro and outro lists](https://app.clickup.com/t/124kk1zfwu5)
+(`components/rough-cut/RoughCutIntroOutro.vue`, `RoughCutAssetSearch.vue`,
+`backend/cmd/server/roughcut_intro_outro.go`):
+
+- **Lists:** one common Intro list and one Outro list in the tools DB,
+  empty at the start, shared by everyone (`canManageIntroOutro`, true for
+  everyone logged in). Sorted by title. A video can be in both lists, but in
+  each only once. Title, frame rate and length are copied when it is added,
+  so the panel shows without one Mediabanken lookup per entry. The panel
+  reads the lists again whenever the tab is shown.
+- **Adding:** "+" beside Intro / Outro opens a dialog with a VXID box
+  (`RoughCutAssetSearch`; it takes a pasted Vault link too). It shows the
+  item's title, length and FPS, and one Add button that adds it to the
+  list whose "+" was clicked (changed after review: two buttons, "Add as
+  intro / outro", were more than needed). Only items the editor
+  can cut are accepted (not a cut, has video, 25/50 fps), checked again in
+  the backend. Adding doesn't choose the video for the cut (decided for this
+  ticket).
+- **Choosing:** radio lists with "None", sorted by title in the reader's
+  language. A choice made with the mouse gives focus back to the page, so
+  ←/→ step frames again; from the keyboard the arrows move the choice, as in
+  the Cut / Source switch. A radio no longer counts as a typing field
+  (`isTypingTarget`), so S, Delete and ⌘Z work while one has focus. Locked,
+  like the chapters, when the meeting can't be cut. Choosing is an undo step and saved
+  like any edit: `useRoughCut` undo history now holds clips, intro and outro
+  together (`setIntro` / `setOutro`). Intro and outro are always first and
+  last: they are not clips, `buildProgram` places them (Phase 3).
+- **Removing:** asks first (the lists are everyone's). Drafts that use the
+  video keep it: the panel shows it as chosen, "Not in the list any more".
+- **Continuing an old-editor cut** (decision 17, the surprise in Phase 2): a
+  first clip that is a whole video from the Intro list becomes the intro, a
+  last one that is a whole video from the Outro list the outro (a frame off
+  at either end still counts, for rounding); at least one clip stays a
+  clip. A trimmed intro stays an ordinary clip.
+- Tests: Go (`roughcut_intro_outro_test.go`: add, refuse, duplicates,
+  remove, drafts keep a removed video, intro/outro found when continuing a
+  cut); vitest (`useRoughCut.spec.ts`: choosing as undo steps, saving,
+  taking a remote draft's intro/outro).
+- Checked in the browser on the sandbox (meeting `VX-406972`, test backend
+  with its own database): the lists start empty; a .wav (`VX-406983`) is
+  refused ("no video") with both Add buttons off; a pasted Vault link finds
+  `VX-516952` (10:38, 50 fps), added to both lists, the second time with
+  "Already in the Intro list" off; choosing it as intro and outro puts it
+  first and last (12:18 → 22:56), ⌘Z / ⇧⌘Z undo and redo the choice;
+  removing the outro entry kept it in the cut ("Not in the list any more");
+  both survive a reload. Save to Mediabanken wrote `VX-519715` with the
+  whole intro first and the whole outro last (1/50); continuing that cut
+  from Mediabanken brought them back as intro and outro with the two
+  meeting clips. Test item and relations deleted afterwards.
+- **Fixed while checking:** the VXID box had no focus when the dialog
+  opened (typing went nowhere); the remove confirmation squeezed the title,
+  so it got its own line; and continuing a cut picked the intro/outro as
+  the meeting when they were longer than the meeting's clips (the meeting
+  is now chosen after they are taken out).
+
 Still to do in Phase 4:
 
-- VXID box (paste an ID, load it into Source), add whole asset / add at playhead or end.
-- Intro/outro picker, shown as first/last timeline items.
+- VXID box loading into Source, add whole asset / add at playhead or end
+  (Add clips; reuse `RoughCutAssetSearch`).
 
 ### Phase 5 — Save, drafts, polish
 

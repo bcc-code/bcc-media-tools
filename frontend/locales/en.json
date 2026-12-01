@@ -539,7 +539,6 @@
             },
             "introOutro": "Intro and outro",
             "timeline": "Timeline",
-            "comingSoon": "Coming in a later version of the editor.",
             "bookendFailed": "Couldn't load {vxids}, so it's left out of the cut.",
             "save": {
                 "failed": "Couldn't save your last change.",
@@ -611,7 +610,6 @@
         "drafts": {
             "description": "Cuts being worked on. Everyone can open and continue them.",
             "start": "Start from a video",
-            "startHint": "Paste the VXID of a meeting in Mediabanken.",
             "vxidPlaceholder": "VX-123456",
             "invalidVxid": "Enter a VXID, like VX-123456.",
             "open": "Open",
@@ -659,6 +657,47 @@
             "copy": "Copy VXID",
             "copied": "Copied",
             "failed": "Couldn't copy. Select the VXID and copy it by hand."
+        },
+        "introOutro": {
+            "intro": "Intro",
+            "outro": "Outro",
+            "none": "None",
+            "add": {
+                "intro": "Add to the Intro list",
+                "outro": "Add to the Outro list"
+            },
+            "addHint": "Paste the VXID of a video in Mediabanken. The lists are shared: everyone sees what you add.",
+            "inList": {
+                "intro": "Already in the Intro list",
+                "outro": "Already in the Outro list"
+            },
+            "added": {
+                "intro": "'{title}' added to the Intro list",
+                "outro": "'{title}' added to the Outro list"
+            },
+            "addFailed": "Couldn't add the video. Try again.",
+            "empty": {
+                "intro": "No intros in the list yet.",
+                "outro": "No outros in the list yet."
+            },
+            "remove": "Remove",
+            "keep": "Keep it",
+            "removeNamed": "Remove '{title}' from the list",
+            "removeHint": "Remove from the list",
+            "removeFailed": "Couldn't remove the video. Try again.",
+            "notListed": "Not in the list any more",
+            "loadFailed": "Couldn't load the intro and outro lists.",
+            "removeConfirm": "Remove it from the list for everyone? Cuts that use it keep it.",
+            "addShort": "Add",
+            "cantUse": "Only videos of 25 or 50 fps can be used, not a cut."
+        },
+        "assetSearch": {
+            "label": "VXID",
+            "placeholder": "VX-123456",
+            "find": "Find",
+            "invalid": "That doesn't look like a VXID (VX-123456).",
+            "failed": "Couldn't look up the item. Try again.",
+            "isCut": "This item is a cut, not a video."
         }
     }
 }

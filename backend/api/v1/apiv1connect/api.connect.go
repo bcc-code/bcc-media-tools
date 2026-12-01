@@ -209,6 +209,15 @@ const (
 	// APIServiceWatchRoughCutProcedure is the fully-qualified name of the APIService's WatchRoughCut
 	// RPC.
 	APIServiceWatchRoughCutProcedure = "/api.v1.APIService/WatchRoughCut"
+	// APIServiceListIntroOutroProcedure is the fully-qualified name of the APIService's ListIntroOutro
+	// RPC.
+	APIServiceListIntroOutroProcedure = "/api.v1.APIService/ListIntroOutro"
+	// APIServiceAddIntroOutroProcedure is the fully-qualified name of the APIService's AddIntroOutro
+	// RPC.
+	APIServiceAddIntroOutroProcedure = "/api.v1.APIService/AddIntroOutro"
+	// APIServiceRemoveIntroOutroProcedure is the fully-qualified name of the APIService's
+	// RemoveIntroOutro RPC.
+	APIServiceRemoveIntroOutroProcedure = "/api.v1.APIService/RemoveIntroOutro"
 )
 
 // APIServiceClient is a client for the api.v1.APIService service.
@@ -296,6 +305,9 @@ type APIServiceClient interface {
 	ListMediabankenCuts(context.Context, *connect.Request[v1.ListMediabankenCutsRequest]) (*connect.Response[v1.ListMediabankenCutsResponse], error)
 	ContinueMediabankenCut(context.Context, *connect.Request[v1.ContinueMediabankenCutRequest]) (*connect.Response[v1.RoughCut], error)
 	WatchRoughCut(context.Context, *connect.Request[v1.WatchRoughCutRequest]) (*connect.ServerStreamForClient[v1.RoughCutEvent], error)
+	ListIntroOutro(context.Context, *connect.Request[v1.Void]) (*connect.Response[v1.ListIntroOutroResponse], error)
+	AddIntroOutro(context.Context, *connect.Request[v1.AddIntroOutroRequest]) (*connect.Response[v1.IntroOutro], error)
+	RemoveIntroOutro(context.Context, *connect.Request[v1.RemoveIntroOutroRequest]) (*connect.Response[v1.Void], error)
 }
 
 // NewAPIServiceClient constructs a client for the api.v1.APIService service. By default, it uses
@@ -681,6 +693,24 @@ func NewAPIServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(aPIServiceMethods.ByName("WatchRoughCut")),
 			connect.WithClientOptions(opts...),
 		),
+		listIntroOutro: connect.NewClient[v1.Void, v1.ListIntroOutroResponse](
+			httpClient,
+			baseURL+APIServiceListIntroOutroProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("ListIntroOutro")),
+			connect.WithClientOptions(opts...),
+		),
+		addIntroOutro: connect.NewClient[v1.AddIntroOutroRequest, v1.IntroOutro](
+			httpClient,
+			baseURL+APIServiceAddIntroOutroProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("AddIntroOutro")),
+			connect.WithClientOptions(opts...),
+		),
+		removeIntroOutro: connect.NewClient[v1.RemoveIntroOutroRequest, v1.Void](
+			httpClient,
+			baseURL+APIServiceRemoveIntroOutroProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("RemoveIntroOutro")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -748,6 +778,9 @@ type aPIServiceClient struct {
 	listMediabankenCuts               *connect.Client[v1.ListMediabankenCutsRequest, v1.ListMediabankenCutsResponse]
 	continueMediabankenCut            *connect.Client[v1.ContinueMediabankenCutRequest, v1.RoughCut]
 	watchRoughCut                     *connect.Client[v1.WatchRoughCutRequest, v1.RoughCutEvent]
+	listIntroOutro                    *connect.Client[v1.Void, v1.ListIntroOutroResponse]
+	addIntroOutro                     *connect.Client[v1.AddIntroOutroRequest, v1.IntroOutro]
+	removeIntroOutro                  *connect.Client[v1.RemoveIntroOutroRequest, v1.Void]
 }
 
 // GetPermissions calls api.v1.APIService.GetPermissions.
@@ -1060,6 +1093,21 @@ func (c *aPIServiceClient) WatchRoughCut(ctx context.Context, req *connect.Reque
 	return c.watchRoughCut.CallServerStream(ctx, req)
 }
 
+// ListIntroOutro calls api.v1.APIService.ListIntroOutro.
+func (c *aPIServiceClient) ListIntroOutro(ctx context.Context, req *connect.Request[v1.Void]) (*connect.Response[v1.ListIntroOutroResponse], error) {
+	return c.listIntroOutro.CallUnary(ctx, req)
+}
+
+// AddIntroOutro calls api.v1.APIService.AddIntroOutro.
+func (c *aPIServiceClient) AddIntroOutro(ctx context.Context, req *connect.Request[v1.AddIntroOutroRequest]) (*connect.Response[v1.IntroOutro], error) {
+	return c.addIntroOutro.CallUnary(ctx, req)
+}
+
+// RemoveIntroOutro calls api.v1.APIService.RemoveIntroOutro.
+func (c *aPIServiceClient) RemoveIntroOutro(ctx context.Context, req *connect.Request[v1.RemoveIntroOutroRequest]) (*connect.Response[v1.Void], error) {
+	return c.removeIntroOutro.CallUnary(ctx, req)
+}
+
 // APIServiceHandler is an implementation of the api.v1.APIService service.
 type APIServiceHandler interface {
 	// Permissions
@@ -1145,6 +1193,9 @@ type APIServiceHandler interface {
 	ListMediabankenCuts(context.Context, *connect.Request[v1.ListMediabankenCutsRequest]) (*connect.Response[v1.ListMediabankenCutsResponse], error)
 	ContinueMediabankenCut(context.Context, *connect.Request[v1.ContinueMediabankenCutRequest]) (*connect.Response[v1.RoughCut], error)
 	WatchRoughCut(context.Context, *connect.Request[v1.WatchRoughCutRequest], *connect.ServerStream[v1.RoughCutEvent]) error
+	ListIntroOutro(context.Context, *connect.Request[v1.Void]) (*connect.Response[v1.ListIntroOutroResponse], error)
+	AddIntroOutro(context.Context, *connect.Request[v1.AddIntroOutroRequest]) (*connect.Response[v1.IntroOutro], error)
+	RemoveIntroOutro(context.Context, *connect.Request[v1.RemoveIntroOutroRequest]) (*connect.Response[v1.Void], error)
 }
 
 // NewAPIServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -1526,6 +1577,24 @@ func NewAPIServiceHandler(svc APIServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(aPIServiceMethods.ByName("WatchRoughCut")),
 		connect.WithHandlerOptions(opts...),
 	)
+	aPIServiceListIntroOutroHandler := connect.NewUnaryHandler(
+		APIServiceListIntroOutroProcedure,
+		svc.ListIntroOutro,
+		connect.WithSchema(aPIServiceMethods.ByName("ListIntroOutro")),
+		connect.WithHandlerOptions(opts...),
+	)
+	aPIServiceAddIntroOutroHandler := connect.NewUnaryHandler(
+		APIServiceAddIntroOutroProcedure,
+		svc.AddIntroOutro,
+		connect.WithSchema(aPIServiceMethods.ByName("AddIntroOutro")),
+		connect.WithHandlerOptions(opts...),
+	)
+	aPIServiceRemoveIntroOutroHandler := connect.NewUnaryHandler(
+		APIServiceRemoveIntroOutroProcedure,
+		svc.RemoveIntroOutro,
+		connect.WithSchema(aPIServiceMethods.ByName("RemoveIntroOutro")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/api.v1.APIService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case APIServiceGetPermissionsProcedure:
@@ -1652,6 +1721,12 @@ func NewAPIServiceHandler(svc APIServiceHandler, opts ...connect.HandlerOption) 
 			aPIServiceContinueMediabankenCutHandler.ServeHTTP(w, r)
 		case APIServiceWatchRoughCutProcedure:
 			aPIServiceWatchRoughCutHandler.ServeHTTP(w, r)
+		case APIServiceListIntroOutroProcedure:
+			aPIServiceListIntroOutroHandler.ServeHTTP(w, r)
+		case APIServiceAddIntroOutroProcedure:
+			aPIServiceAddIntroOutroHandler.ServeHTTP(w, r)
+		case APIServiceRemoveIntroOutroProcedure:
+			aPIServiceRemoveIntroOutroHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1907,4 +1982,16 @@ func (UnimplementedAPIServiceHandler) ContinueMediabankenCut(context.Context, *c
 
 func (UnimplementedAPIServiceHandler) WatchRoughCut(context.Context, *connect.Request[v1.WatchRoughCutRequest], *connect.ServerStream[v1.RoughCutEvent]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.WatchRoughCut is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) ListIntroOutro(context.Context, *connect.Request[v1.Void]) (*connect.Response[v1.ListIntroOutroResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.ListIntroOutro is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) AddIntroOutro(context.Context, *connect.Request[v1.AddIntroOutroRequest]) (*connect.Response[v1.IntroOutro], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.AddIntroOutro is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) RemoveIntroOutro(context.Context, *connect.Request[v1.RemoveIntroOutroRequest]) (*connect.Response[v1.Void], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.RemoveIntroOutro is not implemented"))
 }

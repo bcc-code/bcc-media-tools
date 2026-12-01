@@ -17,6 +17,10 @@ export function isTypingTarget(event: KeyboardEvent): boolean {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return false;
     if (target.isContentEditable) return true;
+    // A radio button takes no text: shortcuts still work while it has focus
+    // (its arrows are left to it, see RoughCutPlayer).
+    if (target instanceof HTMLInputElement && target.type === "radio")
+        return false;
     return ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }
 

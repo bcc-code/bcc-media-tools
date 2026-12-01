@@ -1,8 +1,9 @@
 // The clips of a rough cut while it is edited: undo/redo and saving.
 //
-// Every edit replaces the list of clips (see utils/roughCutTimeline.ts), so
-// undo keeps the lists edits replaced. Edits are saved to the draft quietly,
-// shortly after the last one (SaveRoughCut with the version last saved).
+// Every edit replaces the list of clips (see utils/roughCutTimeline.ts) or
+// the intro or outro, so undo keeps what each edit replaced. Edits are
+// saved to the draft quietly, shortly after the last one (SaveRoughCut with
+// the version last saved).
 //
 // Several tabs (or people) may have the draft open; the page passes drafts
 // saved elsewhere to receive(). A tab with nothing unsaved takes them (once
@@ -16,6 +17,13 @@ import type { RoughCut, RoughCutSegment } from "~~/src/gen/api/v1/api_pb";
  * draft was saved elsewhere since it was loaded and this tab hasn't heard
  * of it (no live stream), so nothing more is saved. */
 export type RoughCutSaveError = "" | "failed" | "stale";
+
+/** What one undo step restores. */
+type Snapshot = {
+    segments: RoughCutSegment[];
+    intro: string;
+    outro: string;
+};
 
 export type UseRoughCutOptions = {
     api?: Pick<ReturnType<typeof useAPI>, "saveRoughCut">;
@@ -47,8 +55,8 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
     const introVxid = ref("");
     const outroVxid = ref("");
 
-    const past = shallowRef<RoughCutSegment[][]>([]);
-    const future = shallowRef<RoughCutSegment[][]>([]);
+    const past = shallowRef<Snapshot[]>([]);
+    const future = shallowRef<Snapshot[]>([]);
     const canUndo = computed(() => past.value.length > 0);
     const canRedo = computed(() => future.value.length > 0);
 
@@ -87,6 +95,26 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
         selected.value = Math.min(index, segments.value.length - 1);
     }
 
+    function snapshot(): Snapshot {
+        return {
+            segments: segments.value,
+            intro: introVxid.value,
+            outro: outroVxid.value,
+        };
+    }
+
+    function restore(s: Snapshot) {
+        segments.value = s.segments;
+        introVxid.value = s.intro;
+        outroVxid.value = s.outro;
+    }
+
+    /** Remembers the cut as it is now, before an edit (one undo step). */
+    function remember() {
+        past.value = [...past.value, snapshot()].slice(-historyLimit);
+        future.value = [];
+    }
+
     /**
      * Makes `next` the clips, as one undo step, and selects `select` (by
      * default the selection stays, within the new list). Nothing happens when
@@ -94,10 +122,27 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
      */
     function apply(next: RoughCutSegment[], select?: number): boolean {
         if (next === segments.value) return false;
-        past.value = [...past.value, segments.value].slice(-historyLimit);
-        future.value = [];
+        remember();
         segments.value = next;
         keepSelection(select);
+        changed();
+        return true;
+    }
+
+    /** Chooses the intro (a VXID, "" for none), as one undo step. */
+    function setIntro(vxid: string): boolean {
+        if (vxid === introVxid.value) return false;
+        remember();
+        introVxid.value = vxid;
+        changed();
+        return true;
+    }
+
+    /** Chooses the outro (a VXID, "" for none), as one undo step. */
+    function setOutro(vxid: string): boolean {
+        if (vxid === outroVxid.value) return false;
+        remember();
+        outroVxid.value = vxid;
         changed();
         return true;
     }
@@ -106,8 +151,8 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
         const prev = past.value.at(-1);
         if (!prev) return false;
         past.value = past.value.slice(0, -1);
-        future.value = [...future.value, segments.value];
-        segments.value = prev;
+        future.value = [...future.value, snapshot()];
+        restore(prev);
         keepSelection();
         changed();
         return true;
@@ -117,8 +162,8 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
         const next = future.value.at(-1);
         if (!next) return false;
         future.value = future.value.slice(0, -1);
-        past.value = [...past.value, segments.value];
-        segments.value = next;
+        past.value = [...past.value, snapshot()];
+        restore(next);
         keepSelection();
         changed();
         return true;
@@ -269,8 +314,11 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
         version: readonly(version),
         title: readonly(title),
         setTitle,
-        introVxid,
-        outroVxid,
+        /** "" for none; change them with setIntro / setOutro */
+        introVxid: readonly(introVxid),
+        outroVxid: readonly(outroVxid),
+        setIntro,
+        setOutro,
         apply,
         undo,
         redo,

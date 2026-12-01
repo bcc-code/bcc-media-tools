@@ -135,6 +135,57 @@ describe("undo and redo", () => {
     });
 });
 
+describe("intro and outro", () => {
+    it("chooses them as undo steps, together with clip edits", () => {
+        const rc = setup();
+        expect(rc.setOutro("VX-O")).toBe(true);
+        expect(rc.setIntro("")).toBe(true);
+        rc.apply(removeClip(rc.segments.value, 0));
+        expect(rc.setIntro("")).toBe(false);
+
+        expect(rc.undo()).toBe(true);
+        expect(rc.segments.value).toHaveLength(2);
+        expect(rc.introVxid.value).toBe("");
+        rc.undo();
+        expect(rc.introVxid.value).toBe("VX-I");
+        expect(rc.outroVxid.value).toBe("VX-O");
+        rc.undo();
+        expect(rc.outroVxid.value).toBe("");
+        expect(rc.canUndo.value).toBe(false);
+
+        rc.redo();
+        rc.redo();
+        expect(rc.introVxid.value).toBe("");
+        expect(rc.outroVxid.value).toBe("VX-O");
+        rc.redo();
+        expect(rc.segments.value).toHaveLength(1);
+    });
+
+    it("saves the choice like an edit", async () => {
+        const rc = setup();
+        rc.setOutro("VX-O");
+        expect(rc.dirty.value).toBe(true);
+        await settled();
+        const req = rc.saveRoughCut.mock.calls[0]![0] as unknown as {
+            introVxid: string;
+            outroVxid: string;
+        };
+        expect(req.introVxid).toBe("VX-I");
+        expect(req.outroVxid).toBe("VX-O");
+    });
+
+    it("takes them from a draft saved elsewhere", () => {
+        const rc = setup();
+        const remote = draft();
+        remote.version = 4n;
+        remote.introVxid = "";
+        remote.outroVxid = "VX-O2";
+        expect(rc.receive(remote)).toBe(true);
+        expect(rc.introVxid.value).toBe("");
+        expect(rc.outroVxid.value).toBe("VX-O2");
+    });
+});
+
 describe("saving", () => {
     it("saves shortly after an edit, with the version, then the new one", async () => {
         const rc = setup();

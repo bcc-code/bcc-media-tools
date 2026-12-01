@@ -93,12 +93,15 @@ function editingNow(d: RoughCut): string {
                 class="min-w-56 grow"
                 :label="t('roughCut.drafts.start')"
                 :placeholder="t('roughCut.drafts.vxidPlaceholder')"
-                :helper-text="t('roughCut.drafts.startHint')"
                 :invalid="vxidInvalid"
                 :error-text="t('roughCut.drafts.invalidVxid')"
                 @update:model-value="vxidInvalid = false"
             />
-            <DesignButton type="submit" icon="tabler:scissors" class="mb-6">
+            <DesignButton
+                type="submit"
+                icon="tabler:scissors"
+                :class="vxidInvalid ? 'mb-6' : ''"
+            >
                 {{ t("roughCut.drafts.open") }}
             </DesignButton>
         </form>

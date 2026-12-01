@@ -96,8 +96,8 @@ VALUES (?, ?, ?, ?, ?, ?, ?);
 
 -- name: CreateRoughCutFromSaved :exec
 -- A draft continued from a cut already in Mediabanken: it saves back to it.
-INSERT INTO rough_cuts (id, title, source_vxid, created_by, created_at, updated_at, updated_by, saved_vxid, saved_by, saved_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO rough_cuts (id, title, source_vxid, intro_vxid, outro_vxid, created_by, created_at, updated_at, updated_by, saved_vxid, saved_by, saved_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetRoughCut :one
 SELECT * FROM rough_cuts
@@ -149,3 +149,18 @@ WHERE rough_cut_id = ?;
 -- name: InsertRoughCutSegment :exec
 INSERT INTO rough_cut_segments (rough_cut_id, position, vxid, in_samples, out_samples, timebase, chapter_id)
 VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- name: ListIntroOutro :many
+-- By kind, then oldest first; the editor sorts the titles for the reader.
+SELECT * FROM rough_cut_intro_outro
+ORDER BY kind ASC, added_at ASC, rowid ASC;
+
+-- name: AddIntroOutro :execrows
+-- 0 rows: the video is in that list already.
+INSERT INTO rough_cut_intro_outro (id, kind, vxid, title, frame_rate, duration_frames, added_by, added_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (kind, vxid) DO NOTHING;
+
+-- name: RemoveIntroOutro :execrows
+DELETE FROM rough_cut_intro_outro
+WHERE id = ?;
