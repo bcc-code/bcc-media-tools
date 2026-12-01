@@ -9,11 +9,11 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import type {
     RoughCut,
     RoughCutAsset,
-    RoughCutChapter,
     RoughCutPresence,
     RoughCutSegment,
 } from "~~/src/gen/api/v1/api_pb";
 import type { Playhead, ProgramBookend } from "~/utils/roughCutProgram";
+import type { TimelineChapter } from "~/utils/roughCutTimeline";
 
 const { t, locale } = useI18n();
 const api = useAPI();
@@ -298,7 +298,7 @@ const hoveredClip = ref(-1);
 watch(cut.segments, () => (hoveredClip.value = -1));
 
 /** Selects clip clipIndex and shows where the chapter starts in it. */
-function findChapter(clipIndex: number, chapter: RoughCutChapter) {
+function findChapter(clipIndex: number, chapter: TimelineChapter) {
     cut.selected.value = clipIndex;
     const sec = chapterStartInClip(
         program.value,
@@ -309,10 +309,38 @@ function findChapter(clipIndex: number, chapter: RoughCutChapter) {
     if (sec !== undefined) seekProgram(sec);
 }
 
-/** Adds clip at the end of the cut, selected. */
-function addAtEnd(clip: RoughCutSegment) {
+const chapters = computed(() => asset.value?.chapters ?? []);
+
+/**
+ * Inserts clips (the source, from + or a drop) into gap `at`, the first
+ * selected. If some of them are in the cut already, asks first: adding a
+ * part twice can be wanted, but is more often a slip.
+ */
+function addClips(added: RoughCutSegment[], at: number) {
+    if (clipsOverlap(added, cut.segments.value))
+        pendingAdd.value = { clips: added, at };
+    else insertNow(added, at);
+}
+
+function insertNow(added: RoughCutSegment[], at: number) {
     const segs = cut.segments.value;
-    cut.apply([...segs, clip], segs.length);
+    // The cut may have changed while the dialog was open: keep it in range.
+    const g = Math.min(Math.max(at, 0), segs.length);
+    cut.apply(insertClips([...segs], g, added), g);
+}
+
+// Clips waiting for "Add again" in the dialog.
+const pendingAdd = ref<{ clips: RoughCutSegment[]; at: number }>();
+const confirmAddOpen = computed({
+    get: () => pendingAdd.value !== undefined,
+    set: (open: boolean) => {
+        if (!open) pendingAdd.value = undefined;
+    },
+});
+function confirmAdd() {
+    const p = pendingAdd.value;
+    pendingAdd.value = undefined;
+    if (p) insertNow(p.clips, p.at);
 }
 
 /** Shows the meeting at sec (seconds in the file) in the Source player. */
@@ -536,33 +564,21 @@ const panel =
             <!-- Layout from the mockup: chapters left, player centre,
                  intro/outro right, timeline bottom. -->
             <div
-                class="grid min-h-0 grow grid-cols-1 gap-3 p-3 md:grid-cols-[16rem_1fr_16rem] md:grid-rows-[1fr_15rem]"
+                class="grid min-h-0 grow grid-cols-1 gap-3 p-3 md:grid-cols-[18rem_1fr_16rem] md:grid-rows-[1fr_15rem]"
             >
                 <section :class="[panel, 'md:min-h-0']">
-                    <h2 class="text-title-3 text-text-default">
-                        {{ t("roughCut.editor.sourceClip.heading") }}
-                    </h2>
-                    <RoughCutSourceClip
+                    <RoughCutSourcePanel
                         :asset="asset"
                         :vxid="draft.sourceVxid"
-                        :disabled="!!(errorText || unsupported)"
-                        @add="addAtEnd"
-                    />
-                    <h2 class="text-title-3 text-text-default mt-2">
-                        {{ t("roughCut.editor.chapters") }}
-                    </h2>
-                    <RoughCutChapterList
-                        :chapters="asset?.chapters ?? []"
                         :clips="cut.segments.value"
-                        :meeting-vxid="draft.sourceVxid"
-                        :fps="fps"
                         :disabled="!!(errorText || unsupported)"
+                        :highlight-clip="hoveredClip"
+                        :selected-clip="cut.selected.value"
                         @edit="cut.apply"
+                        @add="addClips($event, cut.segments.value.length)"
                         @show="showSource"
                         @find="findChapter"
                         @highlight="highlighted = $event"
-                        :highlight-clip="hoveredClip"
-                        :selected-clip="cut.selected.value"
                     />
                 </section>
                 <section :class="[panel, 'min-h-80']">
@@ -597,7 +613,7 @@ const panel =
                         :fps="fps"
                         :playhead="playhead"
                         :meeting-vxid="draft.sourceVxid"
-                        :chapters="asset?.chapters ?? []"
+                        :chapters="chapters"
                         :chapter-fps="asset?.frameRate ?? 0"
                         :titles="cutItems.titles"
                         :source-frames="cutItems.sourceFrames"
@@ -605,6 +621,7 @@ const panel =
                         :can-redo="cut.canRedo.value"
                         :highlight="highlighted"
                         @edit="cut.apply"
+                        @drop="addClips"
                         @seek="seekProgram"
                         @undo="cut.undo()"
                         @redo="cut.redo()"
@@ -613,6 +630,29 @@ const panel =
                     />
                 </section>
             </div>
+            <DesignDialog
+                v-model:open="confirmAddOpen"
+                size="sm"
+                icon="tabler:copy"
+                icon-variant="warning"
+                :title="t('roughCut.editor.alreadyIn.title')"
+                :description="t('roughCut.editor.alreadyIn.description')"
+            >
+                <template #default="{ initialFocus }">
+                    <div class="flex justify-end gap-3">
+                        <DesignButton
+                            variant="secondary"
+                            :label="t('roughCut.editor.alreadyIn.cancel')"
+                            @click="confirmAddOpen = false"
+                        />
+                        <DesignButton
+                            :ref="initialFocus"
+                            :label="t('roughCut.editor.alreadyIn.add')"
+                            @click="confirmAdd"
+                        />
+                    </div>
+                </template>
+            </DesignDialog>
             <RoughCutSaveDialog
                 v-model:open="saveOpen"
                 :cut="cut"

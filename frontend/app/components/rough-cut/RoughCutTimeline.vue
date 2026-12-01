@@ -24,11 +24,11 @@ import {
     chapterSpans,
     CLIP_DRAG_TYPE,
     clipAt,
-    clipFromDragData,
+    clipsFromDragData,
     fitClip,
     gapAtTime,
     gapTime,
-    insertClip,
+    isGapClip,
     moveClip,
     movedIndex,
     removeClip,
@@ -65,6 +65,8 @@ const selected = defineModel<number>("selected", { default: -1 });
 const emit = defineEmits<{
     /** new clips, as one undo step; select = the clip to select after */
     edit: [clips: RoughCutSegment[], select?: number];
+    /** clips dropped in from outside (the source), to insert into gap */
+    drop: [clips: RoughCutSegment[], gap: number];
     seek: [sec: number];
     undo: [];
     redo: [];
@@ -235,17 +237,29 @@ const spans = computed(() =>
 const items = computed(() =>
     props.program.entries.map((e, i) => {
         const clip = e.kind === "clip" ? props.clips[e.clipIndex] : undefined;
+        // a clip of the meeting outside its chapters
+        const gap =
+            !!clip &&
+            isGapClip(
+                clip,
+                props.meetingVxid,
+                props.chapters,
+                props.chapterFps,
+            );
         const title =
-            e.kind === "clip"
-                ? (clip?.chapterId &&
-                      chapterTitles.value.get(clip.chapterId)) ||
-                  props.titles[e.vxid] ||
-                  e.vxid
-                : t(`roughCut.timeline.${e.kind}`);
+            e.kind !== "clip"
+                ? t(`roughCut.timeline.${e.kind}`)
+                : gap
+                  ? t("roughCut.timeline.gap")
+                  : (clip?.chapterId &&
+                        chapterTitles.value.get(clip.chapterId)) ||
+                    props.titles[e.vxid] ||
+                    e.vxid;
         return {
             key: `${i}:${e.kind}:${e.clipIndex}`,
             entry: e,
             index: i,
+            gap,
             title,
             length: framesToTimecode(
                 secondsToFrames(e.endSec - e.startSec, props.fps),
@@ -426,12 +440,13 @@ function onDrop(e: DragEvent) {
     dropGap.value = undefined;
     if (!isClipDrag(e)) return;
     e.preventDefault();
-    const data = clipFromDragData(e.dataTransfer!.getData(CLIP_DRAG_TYPE));
-    const clip = data && fitClip(data, props.sourceFrames[data.VXID]);
-    if (!clip || gap === undefined) return;
-    const list = [...props.clips];
-    const at = Math.min(Math.max(gap, 0), list.length);
-    emit("edit", insertClip(list, at, create(RoughCutSegmentSchema, clip)), at);
+    const data = clipsFromDragData(e.dataTransfer!.getData(CLIP_DRAG_TYPE));
+    const added = (data ?? [])
+        .map((c) => fitClip(c, props.sourceFrames[c.VXID]))
+        .filter((c) => c !== undefined)
+        .map((c) => create(RoughCutSegmentSchema, c));
+    if (!added.length || gap === undefined) return;
+    emit("drop", added, gap);
 }
 
 /** The source frame a trim edge is dragged to, snapped and kept in range. */
@@ -743,9 +758,11 @@ onKeyStroke("Escape", () => {
                             boxes[item.index]!.narrow
                                 ? 'rounded-sm'
                                 : 'rounded-md border px-1.5 py-1',
-                            item.entry.kind === 'clip'
-                                ? 'bg-primary-contrast/25 border-primary-contrast/50 cursor-grab'
-                                : 'bg-text-hint/20 border-text-hint/40 cursor-pointer',
+                            item.entry.kind !== 'clip'
+                                ? 'bg-text-hint/20 border-text-hint/40 cursor-pointer'
+                                : item.gap
+                                  ? 'bg-primary-contrast/10 border-primary-contrast/50 cursor-grab border-dashed'
+                                  : 'bg-primary-contrast/25 border-primary-contrast/50 cursor-grab',
                             item.entry.kind === 'clip' &&
                             item.entry.clipIndex === selected
                                 ? 'ring-primary-contrast ring-2'

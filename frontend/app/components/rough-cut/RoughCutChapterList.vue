@@ -9,22 +9,35 @@
 // finds them in the cut on click. The other way round, as on the timeline:
 // a clip hovered there gives its chapters a background here, the selected
 // clip a border.
+// The gaps between chapters (a second or more) are rows too, in meeting
+// order, ticked on their own. With "keep gaps", ticking a chapter also adds
+// the gaps to its neighbours in the cut, and unticking takes them out.
 import { create } from "@bufbuild/protobuf";
 import {
     RoughCutSegmentSchema,
-    type RoughCutChapter,
     type RoughCutSegment,
 } from "~~/src/gen/api/v1/api_pb";
 import { framesToDuration } from "~/utils/roughCutTime";
 import {
     addChapter,
+    addChapterWithGaps,
     chapterClips,
     chapterUsage,
     removeChapter,
+    removeChapterWithGaps,
+    type SourceGap,
+    type TimelineChapter,
+    type TimelineClip,
 } from "~/utils/roughCutTimeline";
 
 const props = defineProps<{
-    chapters: RoughCutChapter[];
+    chapters: readonly TimelineChapter[];
+    /** the gaps between the chapters (sourceGaps), for "keep gaps" */
+    gaps?: readonly SourceGap[];
+    /** the gaps shown as rows */
+    listedGaps?: readonly SourceGap[];
+    /** ticking a chapter also adds the gaps to its neighbours in the cut */
+    keepGaps?: boolean;
     clips: RoughCutSegment[];
     meetingVxid: string;
     /** the meeting's frame rate (the chapters' frames are at it) */
@@ -44,15 +57,54 @@ const emit = defineEmits<{
     /** show the chapter's start in the Source player (seconds in the file) */
     show: [sec: number];
     /** select clip clipIndex and show where the chapter starts in it */
-    find: [clipIndex: number, chapter: RoughCutChapter];
+    find: [clipIndex: number, chapter: TimelineChapter];
     /** the clips to highlight on the timeline (empty for none) */
     highlight: [clipIndexes: number[]];
 }>();
 
 const { t } = useI18n();
 
+// Chapters and gaps, in meeting order.
+const items = computed(() =>
+    [
+        ...props.chapters.map((chapter, index) => ({
+            key: `chapter:${chapter.id}:${index}`,
+            index,
+            chapter,
+            title: chapter.title,
+            name: chapter.title,
+        })),
+        ...(props.listedGaps ?? []).map((gap) => ({
+            key: gap.key,
+            index: -1,
+            chapter: gap as TimelineChapter,
+            title: t("roughCut.editor.chapterList.gap"),
+            name: gapName(gap),
+        })),
+    ].sort(
+        (a, b) =>
+            Number(a.chapter.inFrames - b.chapter.inFrames) ||
+            Number(a.chapter.outFrames - b.chapter.outFrames),
+    ),
+);
+
+/** A gap told apart from the others, for hover and screen readers. */
+function gapName(gap: SourceGap): string {
+    const before = props.chapters[gap.before];
+    const after = props.chapters[gap.after];
+    if (before)
+        return t("roughCut.editor.chapterList.gapAfter", {
+            title: before.title,
+        });
+    if (after)
+        return t("roughCut.editor.chapterList.gapBefore", {
+            title: after.title,
+        });
+    return t("roughCut.editor.chapterList.gap");
+}
+
 const rows = computed(() =>
-    props.chapters.map((chapter) => {
+    items.value.map(({ key, index, chapter, title, name }) => {
         const usage = chapterUsage(
             props.clips,
             props.meetingVxid,
@@ -74,7 +126,13 @@ const rows = computed(() =>
             props.fps,
         );
         return {
+            key,
+            /** the chapter's index, or -1 for a gap */
+            index,
+            gap: index < 0,
             chapter,
+            title,
+            name,
             state: usage.state,
             clips,
             clipLabel: clips.length
@@ -97,23 +155,44 @@ const rows = computed(() =>
 
 type Row = (typeof rows.value)[number];
 
-function toggle(chapter: RoughCutChapter, on: boolean) {
+function toggle(row: Row, on: boolean) {
+    const make = (c: TimelineClip) => create(RoughCutSegmentSchema, c);
+    const withGaps = props.keepGaps && !row.gap;
     if (on) {
-        const out = addChapter(
-            props.clips,
-            props.meetingVxid,
-            chapter,
-            props.fps,
-            (c) => create(RoughCutSegmentSchema, c),
-        );
+        const out = withGaps
+            ? addChapterWithGaps(
+                  props.clips,
+                  props.meetingVxid,
+                  props.chapters,
+                  row.index,
+                  props.gaps ?? [],
+                  props.fps,
+                  make,
+              )
+            : addChapter(
+                  props.clips,
+                  props.meetingVxid,
+                  row.chapter,
+                  props.fps,
+                  make,
+              );
         if (out.clips !== props.clips) emit("edit", out.clips, out.index);
     } else {
-        const out = removeChapter(
-            props.clips,
-            props.meetingVxid,
-            chapter,
-            props.fps,
-        );
+        const out = withGaps
+            ? removeChapterWithGaps(
+                  props.clips,
+                  props.meetingVxid,
+                  props.chapters,
+                  row.index,
+                  props.gaps ?? [],
+                  props.fps,
+              )
+            : removeChapter(
+                  props.clips,
+                  props.meetingVxid,
+                  row.chapter,
+                  props.fps,
+              );
         // Keep the selected clip selected if it is left whole (its index
         // may change); otherwise select none.
         const sel = props.clips[props.selectedClip ?? -1];
@@ -127,7 +206,7 @@ const pointerRow = ref<string>();
 const focusRow = ref<string>();
 const highlighted = computed(() => {
     const id = pointerRow.value ?? focusRow.value;
-    return rows.value.find((r) => r.chapter.id === id)?.clips ?? [];
+    return rows.value.find((r) => r.key === id)?.clips ?? [];
 });
 watch(highlighted, (v, old) => {
     if (v.join() !== old?.join()) emit("highlight", v);
@@ -139,9 +218,7 @@ onBeforeUnmount(() => emit("highlight", []));
 function chaptersOf(clipIndex: number | undefined): Set<string> {
     if (clipIndex === undefined || clipIndex < 0) return new Set();
     return new Set(
-        rows.value
-            .filter((r) => r.clips.includes(clipIndex))
-            .map((r) => r.chapter.id),
+        rows.value.filter((r) => r.clips.includes(clipIndex)).map((r) => r.key),
     );
 }
 const hoveredOnTimeline = computed(() => chaptersOf(props.highlightClip));
@@ -150,11 +227,11 @@ const selectedOnTimeline = computed(() => chaptersOf(props.selectedClip));
 // Keep the first of them in view in a long list.
 const listEl = useTemplateRef<HTMLUListElement>("listEl");
 function reveal(ids: Set<string>) {
-    const first = rows.value.find((r) => ids.has(r.chapter.id));
+    const first = rows.value.find((r) => ids.has(r.key));
     if (!first) return;
     void nextTick(() =>
         listEl.value
-            ?.querySelector(`[data-chapter="${CSS.escape(first.chapter.id)}"]`)
+            ?.querySelector(`[data-chapter="${CSS.escape(first.key)}"]`)
             ?.scrollIntoView({ block: "nearest" }),
     );
 }
@@ -188,7 +265,7 @@ function openLabel(row: Row) {
         row.clips.length
             ? "roughCut.editor.chapterList.find"
             : "roughCut.editor.chapterList.show",
-        { title: row.chapter.title },
+        { title: row.name },
     );
     // The label replaces the button's text, so it carries the clips too.
     return row.clipLabel ? `${action} (${row.clipLabel})` : action;
@@ -196,85 +273,71 @@ function openLabel(row: Row) {
 </script>
 
 <template>
-    <p v-if="!chapters.length" class="text-caption-1 text-text-hint">
-        {{ t("roughCut.editor.chapterList.none") }}
-    </p>
+    <!-- One line per row: tick, title (finds it in the cut, or shows it in
+         Source), the clips that hold it, and its length ("0:48 / 1:48" when
+         partly used). Gaps are quieter rows of their own. -->
     <ul
-        v-else
         ref="listEl"
-        class="-mx-1 flex min-h-0 flex-col overflow-y-auto"
+        class="scrollbar-minimal flex min-h-0 flex-col overflow-y-auto"
         @mouseleave="pointerRow = undefined"
     >
         <li
             v-for="row in rows"
-            :key="row.chapter.id"
-            :data-chapter="row.chapter.id"
-            class="hover:bg-surface-indent flex items-center gap-2 rounded-lg px-1 py-1"
+            :key="row.key"
+            :data-chapter="row.key"
+            class="flex shrink-0 items-center gap-2 rounded-md px-1.5 transition-colors"
             :class="[
-                hoveredOnTimeline.has(row.chapter.id)
-                    ? 'bg-primary-contrast/25'
-                    : '',
-                selectedOnTimeline.has(row.chapter.id)
-                    ? 'ring-primary-contrast ring-2 ring-inset'
+                row.gap ? 'h-7' : 'h-8',
+                hoveredOnTimeline.has(row.key)
+                    ? 'bg-primary-contrast/15'
+                    : 'hover:bg-surface-indent',
+                selectedOnTimeline.has(row.key)
+                    ? 'ring-primary-contrast/70 ring-1 ring-inset'
                     : '',
             ]"
-            @mouseenter="pointerRow = row.chapter.id"
-            @focusin="focusRow = row.chapter.id"
+            @mouseenter="pointerRow = row.key"
+            @focusin="focusRow = row.key"
             @focusout="focusRow = undefined"
         >
             <DesignCheckbox
                 :model-value="row.state === 'full'"
                 :indeterminate="row.state === 'partial'"
                 :disabled="disabled || !fps"
-                :aria-label="row.chapter.title"
-                @update:model-value="toggle(row.chapter, $event)"
+                :aria-label="row.name"
+                @update:model-value="toggle(row, $event)"
             />
             <button
                 type="button"
-                class="ds-focus-ring group flex min-w-0 grow cursor-pointer flex-col rounded text-left"
+                class="ds-focus-ring min-w-0 grow cursor-pointer truncate rounded text-left hover:underline"
+                :class="
+                    row.gap
+                        ? 'text-caption-1 text-text-hint italic'
+                        : 'text-body-3 text-text-default'
+                "
                 :title="openLabel(row)"
                 :aria-label="openLabel(row)"
                 @click="open(row)"
             >
-                <span
-                    class="text-body-3 text-text-default truncate group-hover:underline"
-                >
-                    {{ row.chapter.title }}
-                </span>
-                <span
-                    v-if="row.clipLabel"
-                    class="text-caption-2 text-text-hint truncate"
-                >
-                    {{ row.clipLabel }}
-                </span>
+                {{ row.title }}
             </button>
-            <!-- Lined up with the title and clip lines: the length, or for a
-                 partly used chapter how much is used over "of" the length. -->
             <span
-                class="flex shrink-0 flex-col items-end self-start tabular-nums"
+                v-if="row.clips.length"
+                class="text-caption-2 text-text-muted bg-surface-indent shrink-0 rounded px-1 tabular-nums"
+                :title="row.clipLabel"
+                aria-hidden="true"
+            >
+                {{ row.clips.map((i) => i + 1).join(", ") }}
+            </span>
+            <span
+                class="text-caption-1 shrink-0 tabular-nums"
                 :title="row.time"
                 :aria-label="row.time"
             >
-                <span
-                    class="text-body-3"
-                    :class="
-                        row.state === 'partial'
-                            ? 'text-text-default'
-                            : 'text-text-hint'
-                    "
-                >
-                    {{ row.state === "partial" ? row.used : row.total }}
-                </span>
-                <span
-                    v-if="row.state === 'partial'"
-                    class="text-caption-2 text-text-hint"
-                >
-                    {{
-                        t("roughCut.editor.chapterList.ofTotal", {
-                            total: row.total,
-                        })
-                    }}
-                </span>
+                <template v-if="row.state === 'partial'">
+                    <span class="text-text-default">{{ row.used }}</span>
+                    <span class="text-text-hint"> / {{ row.total }}</span>
+                </template>
+                <span v-else class="text-text-hint">{{ row.total }}</span>
             </span>
         </li>
     </ul>

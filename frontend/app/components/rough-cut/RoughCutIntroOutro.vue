@@ -235,7 +235,9 @@ function optionsOf(kind: Kind): Option[] {
 </script>
 
 <template>
-    <div class="-mx-1 flex min-h-0 grow flex-col overflow-y-auto px-1">
+    <div
+        class="scrollbar-minimal -mx-1 flex min-h-0 grow flex-col overflow-y-auto px-1"
+    >
         <p
             v-if="loadFailed && !entries.length"
             class="text-caption-1 text-semantic-warning mb-3 flex items-center gap-2"

@@ -528,20 +528,35 @@
             "clips": "No clips | 1 clip | {n} clips",
             "savedAs": "Saved to Mediabanken as {vxid}",
             "notSaved": "Not saved to Mediabanken yet",
-            "chapters": "Chapters",
             "sourceClip": {
                 "heading": "Source",
-                "whole": "The whole video",
+                "chapters": "1 chapter | {n} chapters",
                 "drag": "Drag onto the timeline to add it there",
-                "add": "Add the whole video at the end of the cut"
+                "add": "Add the whole video at the end of the cut",
+                "addChapters": "Add the chapter at the end of the cut | Add the {n} chapters at the end of the cut",
+                "addChaptersAndGaps": "Add the chapter and the gaps at the end of the cut | Add the {n} chapters and the gaps at the end of the cut",
+                "showChapters": "Show chapters",
+                "hideChapters": "Hide chapters"
             },
             "chapterList": {
+                "heading": "Chapters",
                 "partly": "{used} of {total}",
-                "ofTotal": "of {total}",
                 "none": "This meeting has no chapters in Mediabanken.",
                 "show": "Show {title} in Source",
                 "clips": "Clip {n} | Clips {n}",
-                "find": "Find {title} in the cut"
+                "find": "Find {title} in the cut",
+                "gap": "Gap",
+                "keepGaps": "Keep gaps",
+                "keepGapsHint": "Keeps the parts between chapters, each as a clip of its own. On: ticking a chapter also adds the gaps next to it, and unticking takes them out again. Switching it on adds the gaps between chapters in the cut; switching it off takes every gap out.",
+                "settings": "How chapters go into the cut",
+                "gapAfter": "Gap after {title}",
+                "gapBefore": "Gap before {title}"
+            },
+            "alreadyIn": {
+                "title": "Already in the cut",
+                "description": "Some of this video is in the cut already. Add it again? Those parts will then be in the cut twice.",
+                "cancel": "Cancel",
+                "add": "Add again"
             },
             "introOutro": "Intro and outro",
             "timeline": "Timeline",
@@ -612,7 +627,8 @@
             "intro": "Intro",
             "outro": "Outro",
             "trimIn": "Drag to trim the start",
-            "trimOut": "Drag to trim the end"
+            "trimOut": "Drag to trim the end",
+            "gap": "Gap"
         },
         "drafts": {
             "description": "Cuts being worked on. Everyone can open and continue them.",

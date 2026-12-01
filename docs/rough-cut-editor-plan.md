@@ -216,7 +216,7 @@ Components in `components/rough-cut/`:
 |---|---|
 | `RoughCutAssetSearch` | A VXID box: paste an ID, show that item (title, length, FPS) with a slot for what to do with it; no browsing or filters (decision 19). **Done** for the intro/outro lists; Add clips adds "load into Source" |
 | `RoughCutChapterList` | `DesignCheckbox` rows, partial state "2:17 of 2:40" (**done**, see Phase 4) |
-| `RoughCutSourceClip` | The whole source as one row above the chapters: drag it onto the timeline, or "+" to add it at the end (**done**, see Phase 4) |
+| `RoughCutSourceClip` | The whole source as one row, the chapters (and gaps) under it: drag it onto the timeline, or "+" to add it at the end; a tick adds it in chapters (**done**, see Phase 4) |
 | `RoughCutPlayer` | Source / Program via `DesignSegmentGroup`; two `<video>` elements that preload and swap at cuts; playback speed control (`playbackRate`); shows the asset's FPS (**done**, see Phase 2) |
 | `RoughCutSequenceInfo` | Title, FPS and duration of the cut |
 | `RoughCutTimeline` | Ruler, chapter lane, V1; split, trim handles, drag reorder, zoom, snap (**done**, see Phase 3). A1 waveform later |
@@ -541,6 +541,79 @@ the chapters and `chapter_id` were already there.
   became clip 1; undo three times emptied it again and the draft saved.
   With only an intro, the drop landed after it.
 
+**Gaps between chapters** (added 2026-12-01; `RoughCutSourcePanel.vue`;
+`sourceGaps`, `sourcePieces`, `addChapterWithGaps`, `removeChapterWithGaps`,
+`addGapsBetweenUsed`, `removeGaps`, `isGapClip` in
+`utils/roughCutTimeline.ts`):
+
+- **Why:** editors sometimes want to keep the parts of a meeting between
+  chapters, sometimes not. Decided with Edvin: a gap is its own clip, so it
+  can be zoomed to, selected and deleted on its own.
+- **Gaps:** the parts of the source outside every chapter, between two
+  chapters or before the first / after the last. Overlapping chapters leave
+  no gap. Gaps under a second (`MIN_GAP_SEC`, "short") are not listed;
+  when added (Keep gaps) they are folded into the clip before them, or
+  after them at the start (`foldShortGaps`), so the source with its gaps
+  is whole: no sub-second clips, no jumps (`VX-406972` has three, 32
+  frames in all).
+- **The left panel** (`RoughCutSourcePanel`): "Source" with the source as a
+  card (title, length, number of chapters, +), then a "Chapters" header
+  like Intro / Outro (the arrow in front folds the section, then the
+  count), a settings strip with one small switch, **Keep gaps**
+  (`DesignSwitch` got `size="small"`), then the chapter list. The setting
+  is kept out of the list so it doesn't read as a chapter.
+  Rows are one line each: tick, title, the clips that hold it (a small
+  "1, 3"), length ("0:48 / 1:48" when partly used).
+- **Adding the source** (drag or +) puts it in as one clip per chapter,
+  tagged with it, and with Keep gaps also one per gap; + says what it adds
+  ("Add the 8 chapters and the gaps at the end of the cut"). Without
+  chapters: one clip, and "This meeting has no chapters in Mediabanken".
+- **Removed again: a "Use chapters" setting** (one clip instead of
+  pieces, and hiding the list). The whole video as one clip plays the same
+  as its chapters and gaps as clips, which are easier to edit, and hiding
+  the list duplicated the arrow. If editors want one clip, a small menu on
+  + can offer it.
+- **Earlier versions** (a tick and an arrow on the source row, two-line
+  rows, a big switch; then the settings as checkboxes in the list) were too
+  busy or read as chapters, and were rebuilt.
+- **Chapters stay tickable** (asked 2026-12-01): ticking is the quick way
+  to build a cut in meeting order and shows how much of each chapter is
+  used. Worth asking in the editor test; dragging a single chapter row to
+  a spot on the timeline could come with Add clips.
+- **Keep gaps** (on by default) acts on the cut. A gap is kept when every
+  chapter next to it is used: both chapters for a gap between two, the
+  first or last chapter for the gap before or after it. Switching it on
+  adds those gaps, switching it off takes every gap out (splitting a clip
+  that holds one); each is one undo step. While it is on, gaps are rows in
+  the list (quieter, "Gap"), ticked on their own; ticking a chapter also
+  adds the gaps next to it that are then kept, and unticking takes the
+  gaps next to it out, also one ticked on its own (the switch's hint says
+  so). While it is off, the gaps the cut uses are still rows (a draft made
+  with it on, or by someone else), so they can be found and unticked.
+  Screen readers hear a gap row as "Gap after Førsending" / "Gap before …". (At first the gaps at the start and end were never
+  added; Edvin asked for them to be kept too.)
+- Keep gaps and the arrow are remembered in the browser
+  (`roughCut.keepGaps`, `roughCut.chaptersOpen`), not saved with the draft;
+  by default Keep gaps is on and the chapters are open.
+- The chapter list and the Intro / Outro lists scroll with the same thin
+  scrollbar as the timeline (`scrollbar-minimal`).
+- **On the timeline** a clip of the meeting outside every chapter is
+  labelled "Gap", dashed and fainter; the chapter lane is empty above it.
+- **Adding what is already in the cut** (decided 2026-12-01): when + or a
+  drop would add parts of an item the cut already has, a dialog asks first
+  ("Already in the cut … Add it again?", Cancel / Add again); nothing
+  changes until Add again. First built as a toast with Undo; Edvin
+  preferred asking first.
+- Drag data is a list of clips (`application/x-rough-cut-clips`); the
+  timeline emits `drop` and the page inserts, so + and drop share the
+  duplicate check (`clipsOverlap`, tested: by time, so 25 and 50 fps
+  compare; touching clips don't count).
+- Checked in the browser on the sandbox (`VX-406972`, 8 chapters, 6 gaps of
+  a second or more): + in chapters gave 8 clips, with Keep gaps 14; with
+  two chapters ticked, switching Keep gaps on added the gap between them
+  and off took it out; a second + opened the dialog, Cancel left the cut as
+  it was, Add again added the copy.
+
 Done in [Intro and outro lists](https://app.clickup.com/t/124kk1zfwu5)
 (`components/rough-cut/RoughCutIntroOutro.vue`, `RoughCutAssetSearch.vue`,
 `backend/cmd/server/roughcut_intro_outro.go`):
@@ -725,7 +798,7 @@ Still to do in Phase 5:
 - **Go:** unit tests for time maths and sequence building; handler tests with a
   fake `MediaSource` (pattern: `editorial_test.go`).
 - **Frontend:** vitest for `roughCutTime`, `roughCutProgram`, `roughCutTimeline` (split, trim,
-  reorder, insert, drag data, gap position, chapter spans, snap) and `useRoughCut` (undo/redo, saving) (**done**).
+  reorder, insert, drag data, gap position, chapter spans, snap, gaps between chapters) and `useRoughCut` (undo/redo, saving) (**done**).
 - **End to end (manual):** cut a real meeting, save, run Export, compare the rendered file
   to the timeline.
 

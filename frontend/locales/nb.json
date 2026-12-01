@@ -528,20 +528,35 @@
             "clips": "Ingen klipp | 1 klipp | {n} klipp",
             "savedAs": "Lagret i Mediabanken som {vxid}",
             "notSaved": "Ikke lagret i Mediabanken ennå",
-            "chapters": "Kapitler",
             "sourceClip": {
                 "heading": "Kilde",
-                "whole": "Hele videoen",
+                "chapters": "1 kapittel | {n} kapitler",
                 "drag": "Dra til tidslinjen for å legge den inn der",
-                "add": "Legg hele videoen til på slutten av klippen"
+                "add": "Legg hele videoen til på slutten av klippen",
+                "addChapters": "Legg kapitlet til på slutten av klippen | Legg de {n} kapitlene til på slutten av klippen",
+                "addChaptersAndGaps": "Legg kapitlet og mellomrommene til på slutten av klippen | Legg de {n} kapitlene og mellomrommene til på slutten av klippen",
+                "showChapters": "Vis kapitler",
+                "hideChapters": "Skjul kapitler"
             },
             "chapterList": {
+                "heading": "Kapitler",
                 "partly": "{used} av {total}",
-                "ofTotal": "av {total}",
                 "none": "Dette møtet har ingen kapitler i Mediabanken.",
                 "show": "Vis {title} i Kilde",
                 "clips": "Klipp {n} | Klipp {n}",
-                "find": "Finn {title} i klippen"
+                "find": "Finn {title} i klippen",
+                "gap": "Mellomrom",
+                "keepGaps": "Behold mellomrom",
+                "keepGapsHint": "Beholder delene mellom kapitlene, hver som et eget klipp. På: når du krysser av et kapittel, legges mellomrommene ved siden av inn, og fjerner du haken, tas de ut igjen. Slår du det på, legges mellomrommene mellom kapitlene i klippen inn; slår du det av, tas alle mellomrom ut.",
+                "settings": "Hvordan kapitler legges inn",
+                "gapAfter": "Mellomrom etter {title}",
+                "gapBefore": "Mellomrom før {title}"
+            },
+            "alreadyIn": {
+                "title": "Allerede i klippen",
+                "description": "Noe av denne videoen er allerede i klippen. Vil du legge den inn igjen? Da blir de delene med to ganger.",
+                "cancel": "Avbryt",
+                "add": "Legg inn igjen"
             },
             "introOutro": "Intro og outro",
             "timeline": "Tidslinje",
@@ -612,7 +627,8 @@
             "intro": "Intro",
             "outro": "Outro",
             "trimIn": "Dra for å trimme starten",
-            "trimOut": "Dra for å trimme slutten"
+            "trimOut": "Dra for å trimme slutten",
+            "gap": "Mellomrom"
         },
         "drafts": {
             "description": "Klipp som er under arbeid. Alle kan åpne og fortsette dem.",

@@ -115,63 +115,82 @@ export function movedIndex(from: number, gap: number): number {
 }
 
 /**
- * Inserts clip into gap `gap` (0 = before the first clip, clips.length =
- * after the last; clamped). The clip lands at the clamped gap's index.
+ * Inserts the clips, in order, into gap `gap` (0 = before the first clip,
+ * clips.length = after the last; clamped). The first lands at the clamped
+ * gap's index.
  */
-export function insertClip<T extends TimelineClip>(
+export function insertClips<T extends TimelineClip>(
     clips: T[],
     gap: number,
-    clip: T,
+    added: T[],
 ): T[] {
     const g = Math.min(Math.max(gap, 0), clips.length);
-    return [...clips.slice(0, g), clip, ...clips.slice(g)];
+    return [...clips.slice(0, g), ...added, ...clips.slice(g)];
 }
 
 /**
- * The drag-and-drop type of a clip dragged onto the timeline (e.g. the
- * whole source from the chapters panel). Its data is clipDragData's JSON.
+ * The drag-and-drop type of clips dragged onto the timeline (e.g. the whole
+ * source, in one piece or in chapters). Its data is clipsDragData's JSON.
  */
-export const CLIP_DRAG_TYPE = "application/x-rough-cut-clip";
+export const CLIP_DRAG_TYPE = "application/x-rough-cut-clips";
 
-/** A clip as drag data (bigints as strings). */
-export function clipDragData(clip: TimelineClip): string {
-    return JSON.stringify({
-        VXID: clip.VXID,
-        inSamples: clip.inSamples.toString(),
-        outSamples: clip.outSamples.toString(),
-        timebase: clip.timebase,
-        chapterId: clip.chapterId,
-    });
+/** Clips as drag data (bigints as strings). */
+export function clipsDragData(clips: readonly TimelineClip[]): string {
+    return JSON.stringify(
+        clips.map((c) => ({
+            VXID: c.VXID,
+            inSamples: c.inSamples.toString(),
+            outSamples: c.outSamples.toString(),
+            timebase: c.timebase,
+            chapterId: c.chapterId,
+        })),
+    );
 }
 
-/** The clip in drag data, or undefined if it isn't a usable clip. */
-export function clipFromDragData(data: string): TimelineClip | undefined {
+/**
+ * The clips in drag data, or undefined unless it is a non-empty list of
+ * usable clips (whole frames, an int32 timebase, int64 samples).
+ */
+export function clipsFromDragData(data: string): TimelineClip[] | undefined {
+    let list: unknown;
     try {
-        const v = JSON.parse(data) as Record<string, unknown>;
-        if (typeof v.VXID !== "string" || !v.VXID) return undefined;
-        // a whole number of samples per second (int32 in the API)
-        const tb = v.timebase;
-        if (typeof tb !== "number" || !Number.isInteger(tb) || tb <= 0)
-            return undefined;
-        if (tb > 2 ** 31 - 1) return undefined;
-        const whole = /^\d{1,18}$/; // fits int64
-        if (typeof v.inSamples !== "string" || !whole.test(v.inSamples))
-            return undefined;
-        if (typeof v.outSamples !== "string" || !whole.test(v.outSamples))
-            return undefined;
-        const inSamples = BigInt(v.inSamples);
-        const outSamples = BigInt(v.outSamples);
-        if (outSamples <= inSamples) return undefined;
-        return {
-            VXID: v.VXID,
-            inSamples,
-            outSamples,
-            timebase: tb,
-            chapterId: typeof v.chapterId === "string" ? v.chapterId : "",
-        };
+        list = JSON.parse(data);
     } catch {
         return undefined;
     }
+    if (!Array.isArray(list) || list.length === 0) return undefined;
+    const out: TimelineClip[] = [];
+    for (const item of list) {
+        const c = dragClip(item);
+        if (!c) return undefined;
+        out.push(c);
+    }
+    return out;
+}
+
+function dragClip(item: unknown): TimelineClip | undefined {
+    if (typeof item !== "object" || item === null) return undefined;
+    const v = item as Record<string, unknown>;
+    if (typeof v.VXID !== "string" || !v.VXID) return undefined;
+    const tb = v.timebase;
+    if (typeof tb !== "number" || !Number.isInteger(tb) || tb <= 0)
+        return undefined;
+    if (tb > 2 ** 31 - 1) return undefined;
+    const whole = /^\d{1,18}$/; // fits int64
+    if (typeof v.inSamples !== "string" || !whole.test(v.inSamples))
+        return undefined;
+    if (typeof v.outSamples !== "string" || !whole.test(v.outSamples))
+        return undefined;
+    const inSamples = BigInt(v.inSamples);
+    const outSamples = BigInt(v.outSamples);
+    if (outSamples <= inSamples) return undefined;
+    return {
+        VXID: v.VXID,
+        inSamples,
+        outSamples,
+        timebase: tb,
+        chapterId: typeof v.chapterId === "string" ? v.chapterId : "",
+    };
 }
 
 /**
@@ -607,4 +626,346 @@ export function chapterStartInClip(
     const start = (Number(chapter.inFrames) * e.fps) / chapterFps;
     const frame = Math.min(Math.max(start, e.inFrame), e.outFrame);
     return e.startSec + (frame - e.inFrame) / e.fps;
+}
+
+/**
+ * Whether any of `added` shows a part of an item that one of `clips`
+ * already shows (by time, so 25 and 50 fps clips compare; touching clips
+ * don't overlap).
+ */
+export function clipsOverlap(
+    added: readonly TimelineClip[],
+    clips: readonly TimelineClip[],
+): boolean {
+    const sec = (samples: bigint, tb: number) => Number(samples) / tb;
+    return added.some(
+        (a) =>
+            a.timebase > 0 &&
+            clips.some(
+                (c) =>
+                    c.VXID === a.VXID &&
+                    c.timebase > 0 &&
+                    sec(c.inSamples, c.timebase) <
+                        sec(a.outSamples, a.timebase) &&
+                    sec(a.inSamples, a.timebase) <
+                        sec(c.outSamples, c.timebase),
+            ),
+    );
+}
+
+// ---- Gaps between chapters --------------------------------------------------
+
+/**
+ * Gaps shorter than this are "short": not listed, and when added they are
+ * folded into the clip next to them rather than being a clip of their own.
+ */
+export const MIN_GAP_SEC = 1;
+
+/**
+ * A part of the source outside every chapter: between two chapters, or
+ * before the first / after the last. As a TimelineChapter (id "", so clips
+ * added from it carry no chapter) it works with addChapter, removeChapter,
+ * chapterUsage and chapterClips.
+ */
+export interface SourceGap extends TimelineChapter {
+    /** stable key for lists */
+    key: string;
+    /** index of the chapter before it, -1 at the start of the source */
+    before: number;
+    /** index of the chapter after it, -1 at the end of the source */
+    after: number;
+    /** shorter than MIN_GAP_SEC: not listed, folded into a neighbour */
+    short: boolean;
+}
+
+/**
+ * The gaps of a source with these chapters (in meeting order, as the API
+ * sends them; overlapping chapters leave no gap), those under MIN_GAP_SEC
+ * marked short. Frames at fps from the file's start. Empty without
+ * chapters.
+ */
+export function sourceGaps(
+    chapters: readonly TimelineChapter[],
+    durationFrames: number,
+    fps: number,
+): SourceGap[] {
+    if (!chapters.length || fps <= 0) return [];
+    const min = MIN_GAP_SEC * fps;
+    const out: SourceGap[] = [];
+    const push = (lo: number, hi: number, before: number, after: number) => {
+        if (hi <= lo) return;
+        out.push({
+            id: "",
+            title: "",
+            key: `gap:${lo}-${hi}`,
+            inFrames: BigInt(lo),
+            outFrames: BigInt(hi),
+            before,
+            after,
+            short: hi - lo < min,
+        });
+    };
+    let end = 0; // furthest chapter end so far
+    let last = -1; // the chapter that reaches it
+    chapters.forEach((c, i) => {
+        push(end, Number(c.inFrames), last, i);
+        if (Number(c.outFrames) > end) {
+            end = Number(c.outFrames);
+            last = i;
+        }
+    });
+    if (durationFrames > 0) push(end, durationFrames, last, -1);
+    return out;
+}
+
+/**
+ * The whole source as clips: one per chapter (tagged with it) and one per
+ * gap given, in meeting order, overlaps cut off so no frame is in twice.
+ * Without chapters or gaps: one clip of the whole source.
+ */
+export function sourcePieces(
+    vxid: string,
+    durationFrames: number,
+    fps: number,
+    chapters: readonly TimelineChapter[],
+    gaps: readonly SourceGap[],
+): TimelineClip[] {
+    const clip = (lo: number, hi: number, chapterId: string) => ({
+        VXID: vxid,
+        inSamples: BigInt(lo),
+        outSamples: BigInt(hi),
+        timebase: fps,
+        chapterId,
+    });
+    if (fps <= 0 || durationFrames <= 0) return [];
+    if (!chapters.length) return [clip(0, durationFrames, "")];
+    const parts = [...chapters, ...gaps]
+        .map((c) => ({
+            lo: Number(c.inFrames),
+            hi: Math.min(Number(c.outFrames), durationFrames),
+            id: c.id,
+        }))
+        .sort((a, b) => a.lo - b.lo || a.hi - b.hi);
+    const out: TimelineClip[] = [];
+    let at = 0;
+    for (const p of parts) {
+        const lo = Math.max(p.lo, at);
+        if (p.hi <= lo) continue;
+        out.push(clip(lo, p.hi, p.id));
+        at = p.hi;
+    }
+    return foldShortGaps(out, vxid, gaps, fps);
+}
+
+/**
+ * Folds each short gap that is a clip of its own into the clip before it
+ * (or after it, for the first) when that clip continues it in the source,
+ * so a cut with its gaps has no sub-second clips and no jumps. The same
+ * array when nothing is folded.
+ */
+export function foldShortGaps<T extends TimelineClip>(
+    clips: T[],
+    meetingVxid: string,
+    gaps: readonly SourceGap[],
+    chapterFps: number,
+): T[] {
+    const short = gaps.filter((g) => g.short);
+    if (!short.length || chapterFps <= 0) return clips;
+    let out = clips;
+    for (const g of short) {
+        const i = out.findIndex(
+            (c) =>
+                c.VXID === meetingVxid &&
+                c.timebase > 0 &&
+                c.chapterId === "" &&
+                sameFrames(c, g, chapterFps),
+        );
+        if (i < 0) continue;
+        const gapClip = out[i]!;
+        const prev = out[i - 1];
+        const next = out[i + 1];
+        if (prev && continues(prev, gapClip)) {
+            const joined = { ...prev, outSamples: gapClip.outSamples };
+            out = [...out.slice(0, i - 1), joined, ...out.slice(i + 1)];
+        } else if (next && continues(gapClip, next)) {
+            const joined = { ...next, inSamples: gapClip.inSamples };
+            out = [...out.slice(0, i), joined, ...out.slice(i + 2)];
+        }
+    }
+    return out;
+}
+
+/** Whether clip c covers exactly the frames of g (at chapterFps). */
+function sameFrames(
+    c: TimelineClip,
+    g: TimelineChapter,
+    chapterFps: number,
+): boolean {
+    const scale = chapterFps / c.timebase;
+    return (
+        Math.round(Number(c.inSamples) * scale) === Number(g.inFrames) &&
+        Math.round(Number(c.outSamples) * scale) === Number(g.outFrames)
+    );
+}
+
+/** Whether b starts in the source exactly where a ends. */
+function continues(a: TimelineClip, b: TimelineClip): boolean {
+    return (
+        a.VXID === b.VXID &&
+        a.timebase === b.timebase &&
+        a.outSamples === b.inSamples
+    );
+}
+
+/**
+ * Ticks chapter `index` with "keep gaps": adds it (addChapter), then the
+ * gaps next to it that now have a used chapter on every side: the gap to a
+ * neighbouring chapter the cut uses, and the gap before the first or after
+ * the last chapter when this is that chapter. Returns the new list and the
+ * index of the chapter's first clip (-1 if nothing was added).
+ */
+export function addChapterWithGaps<T extends TimelineClip>(
+    clips: T[],
+    meetingVxid: string,
+    chapters: readonly TimelineChapter[],
+    index: number,
+    gaps: readonly SourceGap[],
+    chapterFps: number,
+    make: (clip: TimelineClip) => T,
+): { clips: T[]; index: number } {
+    const chapter = chapters[index];
+    if (!chapter) return { clips, index: -1 };
+    const added = addChapter(clips, meetingVxid, chapter, chapterFps, make);
+    const sel = added.clips[added.index];
+    let out = added.clips;
+    for (const g of gaps) {
+        if (g.before !== index && g.after !== index) continue;
+        if (!gapKept(out, meetingVxid, chapters, g, chapterFps)) continue;
+        out = addChapter(out, meetingVxid, g, chapterFps, make).clips;
+    }
+    out = foldShortGaps(out, meetingVxid, gaps, chapterFps);
+    // The chapter's clip may have taken in a short gap: find it by a frame
+    // it still holds.
+    const at = sel
+        ? out.findIndex(
+              (c) =>
+                  c === sel ||
+                  (c.VXID === sel.VXID &&
+                      c.timebase === sel.timebase &&
+                      c.inSamples <= sel.inSamples &&
+                      sel.inSamples < c.outSamples),
+          )
+        : -1;
+    return { clips: out, index: at };
+}
+
+/**
+ * Unticks chapter `index` with "keep gaps": takes it out (removeChapter),
+ * and the gaps next to it (to its neighbours, or at the start or end),
+ * which no longer have a used chapter on every side.
+ */
+export function removeChapterWithGaps<T extends TimelineClip>(
+    clips: T[],
+    meetingVxid: string,
+    chapters: readonly TimelineChapter[],
+    index: number,
+    gaps: readonly SourceGap[],
+    chapterFps: number,
+): T[] {
+    const chapter = chapters[index];
+    if (!chapter) return clips;
+    let out = removeChapter(clips, meetingVxid, chapter, chapterFps);
+    for (const g of gaps) {
+        if (g.before !== index && g.after !== index) continue;
+        out = removeChapter(out, meetingVxid, g, chapterFps);
+    }
+    return out;
+}
+
+/**
+ * Whether "keep gaps" keeps gap g: every chapter next to it (one for the gap
+ * at the start or end, two between chapters) is used by the cut.
+ */
+function gapKept(
+    clips: readonly TimelineClip[],
+    meetingVxid: string,
+    chapters: readonly TimelineChapter[],
+    g: SourceGap,
+    chapterFps: number,
+): boolean {
+    const sides = [g.before, g.after].filter((i) => i >= 0);
+    return (
+        sides.length > 0 &&
+        sides.every(
+            (i) =>
+                chapterUsage(
+                    clips as TimelineClip[],
+                    meetingVxid,
+                    chapters[i]!,
+                    chapterFps,
+                ).state !== "none",
+        )
+    );
+}
+
+/**
+ * "Keep gaps" switched on: adds every gap with a used chapter on every side
+ * (between two used chapters, or before the first / after the last when
+ * that chapter is used), the parts of it not in yet, each in meeting order.
+ * The same array when nothing is missing.
+ */
+export function addGapsBetweenUsed<T extends TimelineClip>(
+    clips: T[],
+    meetingVxid: string,
+    chapters: readonly TimelineChapter[],
+    gaps: readonly SourceGap[],
+    chapterFps: number,
+    make: (clip: TimelineClip) => T,
+): T[] {
+    let out = clips;
+    for (const g of gaps) {
+        // judged on the cut before any gap is added
+        if (!gapKept(clips, meetingVxid, chapters, g, chapterFps)) continue;
+        out = addChapter(out, meetingVxid, g, chapterFps, make).clips;
+    }
+    return out === clips
+        ? clips
+        : foldShortGaps(out, meetingVxid, gaps, chapterFps);
+}
+
+/**
+ * "Keep gaps" switched off: takes every gap (between, before and after the
+ * chapters) out of the cut. The same array when no clip covers one.
+ */
+export function removeGaps<T extends TimelineClip>(
+    clips: T[],
+    meetingVxid: string,
+    gaps: readonly SourceGap[],
+    chapterFps: number,
+): T[] {
+    let out = clips;
+    for (const g of gaps) out = removeChapter(out, meetingVxid, g, chapterFps);
+    return out;
+}
+
+/**
+ * Whether a clip is wholly outside the meeting's chapters (a gap): from the
+ * meeting, with chapters, overlapping none of them.
+ */
+export function isGapClip(
+    clip: TimelineClip,
+    meetingVxid: string,
+    chapters: readonly TimelineChapter[],
+    chapterFps: number,
+): boolean {
+    if (clip.VXID !== meetingVxid || !chapters.length) return false;
+    if (clip.timebase <= 0 || chapterFps <= 0) return false;
+    const scale = chapterFps / clip.timebase;
+    const lo = Number(clip.inSamples) * scale;
+    const hi = Number(clip.outSamples) * scale;
+    return !chapters.some(
+        (c) =>
+            Math.min(hi, Number(c.outFrames)) >
+            Math.max(lo, Number(c.inFrames)),
+    );
 }
