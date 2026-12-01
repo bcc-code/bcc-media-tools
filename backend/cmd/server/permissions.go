@@ -10,8 +10,11 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 )
 
 type PermissionsAPI struct{}
@@ -115,17 +118,53 @@ func writePermissionsFile(permissions map[string]*apiv1.Permissions) error {
 	return nil
 }
 
+// permissionsCache keeps the parsed permissions file until it changes on
+// disk (another modification time or size), so permission checks on every
+// request don't read and parse it each time. Keyed by path, as tests point
+// PermissionsFile elsewhere.
+var permissionsCache struct {
+	sync.Mutex
+	path    string
+	modTime time.Time
+	size    int64
+	perms   map[string]*apiv1.Permissions
+}
+
+// cachedPermissions returns the permissions file as parsed, or nil when it
+// can't be read. The map is shared: callers must not change it.
+func cachedPermissions() map[string]*apiv1.Permissions {
+	info, err := os.Stat(PermissionsFile)
+	if err != nil {
+		return nil
+	}
+	c := &permissionsCache
+	c.Lock()
+	defer c.Unlock()
+	if c.perms != nil && c.path == PermissionsFile && c.modTime.Equal(info.ModTime()) && c.size == info.Size() {
+		return c.perms
+	}
+	perms, err := readPermissionsFile()
+	if err != nil {
+		return nil
+	}
+	c.path, c.modTime, c.size, c.perms = PermissionsFile, info.ModTime(), info.Size(), perms
+	return perms
+}
+
 func PermissionsForEmail(email string) *apiv1.Permissions {
 	email = strings.ToLower(email)
-	permissions, _ := readPermissionsFile()
-	if permissions != nil {
-		if perms, ok := permissions[email]; ok {
-			sort.Slice(perms.Bmm.Podcasts, func(i, j int) bool {
-				return perms.Bmm.Podcasts[i] > perms.Bmm.Podcasts[j]
-			})
-			perms.Email = email
-			return perms
+	if cached, ok := cachedPermissions()[email]; ok {
+		// A copy: the cached entry is shared between requests.
+		perms := proto.Clone(cached).(*apiv1.Permissions)
+		// An entry written by hand may have no bmm block.
+		if perms.Bmm == nil {
+			perms.Bmm = &apiv1.BMMPermission{}
 		}
+		sort.Slice(perms.Bmm.Podcasts, func(i, j int) bool {
+			return perms.Bmm.Podcasts[i] > perms.Bmm.Podcasts[j]
+		})
+		perms.Email = email
+		return perms
 	}
 
 	return &apiv1.Permissions{

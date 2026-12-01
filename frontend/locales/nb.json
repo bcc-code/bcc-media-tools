@@ -712,7 +712,12 @@
             "loadFailed": "Kunne ikke laste intro- og outro-listene.",
             "removeConfirm": "Fjerne den fra listen for alle? Klipp som bruker den, beholder den.",
             "addShort": "Legg til",
-            "cantUse": "Bare videoer i 25 eller 50 fps kan brukes, ikke et klipp."
+            "cantUse": "Bare videoer i 25 eller 50 fps kan brukes, ikke et klipp.",
+            "emptyAskAdmin": {
+                "intro": "Ingen intro ennå. En tools-admin kan legge dem til.",
+                "outro": "Ingen outro ennå. En tools-admin kan legge dem til."
+            },
+            "adminsOnly": "Bare tools-admins kan endre intro- og outro-listene."
         },
         "assetSearch": {
             "label": "VXID",

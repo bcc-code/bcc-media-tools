@@ -3,6 +3,8 @@ package main
 import (
 	apiv1 "bcc-media-tools/api/v1"
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -10,6 +12,21 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// actAsToolsAdmin makes the test user (roughCutTestEmail) a tools admin, or
+// an ordinary user when admin is false.
+func actAsToolsAdmin(t *testing.T, admin bool) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "permissions.json")
+	body := `{"` + roughCutTestEmail + `":{"bmm":{},"admin":false}}`
+	if admin {
+		body = `{"` + roughCutTestEmail + `":{"bmm":{},"admin":true}}`
+	}
+	require.NoError(t, os.WriteFile(path, []byte(body), 0644))
+	old := PermissionsFile
+	PermissionsFile = path
+	t.Cleanup(func() { PermissionsFile = old })
+}
 
 func addIntroOutro(api *RoughCutAPI, kind, vxID string) (*apiv1.IntroOutro, error) {
 	res, err := api.AddIntroOutro(context.Background(), connect.NewRequest(&apiv1.AddIntroOutroRequest{Kind: kind, VXID: vxID}))
@@ -29,6 +46,7 @@ func listIntroOutro(t *testing.T, api *RoughCutAPI) []*apiv1.IntroOutro {
 func TestIntroOutroLists(t *testing.T) {
 	ctx := context.Background()
 	api := newTestRoughCutAPI(t, newFakeWriter(), nil)
+	actAsToolsAdmin(t, true)
 	items := api.items.(*fakeItems)
 	items.infos["VX-OUTRO"] = itemInfo{Title: "Avslutning"}
 
@@ -69,6 +87,7 @@ func TestIntroOutroLists(t *testing.T) {
 
 func TestIntroOutroRefuses(t *testing.T) {
 	api := newTestRoughCutAPI(t, newFakeWriter(), nil)
+	actAsToolsAdmin(t, true)
 	items := api.items.(*fakeItems)
 	items.addCut(t, "VX-OLD", "Old cut", time.Now(), seqClip{VXID: "VX-MEET", In: 0, Out: 250, Timebase: 25, Channels: 2})
 
@@ -94,6 +113,7 @@ func TestIntroOutroRefuses(t *testing.T) {
 func TestIntroOutroRemovedStaysInDraft(t *testing.T) {
 	ctx := context.Background()
 	api := newTestRoughCutAPI(t, newFakeWriter(), nil)
+	actAsToolsAdmin(t, true)
 	entry, err := addIntroOutro(api, "intro", "VX-INTRO")
 	require.NoError(t, err)
 
@@ -111,6 +131,7 @@ func TestIntroOutroRemovedStaysInDraft(t *testing.T) {
 func TestContinueMediabankenCutFindsIntroOutro(t *testing.T) {
 	ctx := context.Background()
 	api := newTestRoughCutAPI(t, newFakeWriter(), nil)
+	actAsToolsAdmin(t, true)
 	items := api.items.(*fakeItems)
 	items.infos["VX-OUTRO"] = itemInfo{Title: "Avslutning"}
 	_, err := addIntroOutro(api, "intro", "VX-INTRO")
@@ -178,4 +199,40 @@ func kindsAndVxids(list []*apiv1.IntroOutro) []string {
 		out[i] = e.Kind + ":" + e.VXID
 	}
 	return out
+}
+
+func TestIntroOutroOnlyToolsAdmins(t *testing.T) {
+	ctx := context.Background()
+	api := newTestRoughCutAPI(t, newFakeWriter(), nil)
+
+	actAsToolsAdmin(t, true)
+	entry, err := addIntroOutro(api, "intro", "VX-INTRO")
+	require.NoError(t, err)
+	res, err := api.ListIntroOutro(ctx, connect.NewRequest(&apiv1.Void{}))
+	require.NoError(t, err)
+	assert.True(t, res.Msg.CanManage)
+
+	// Everyone else sees and picks from the lists, but can't change them,
+	// whatever client they use.
+	actAsToolsAdmin(t, false)
+	res, err = api.ListIntroOutro(ctx, connect.NewRequest(&apiv1.Void{}))
+	require.NoError(t, err)
+	assert.False(t, res.Msg.CanManage)
+	require.Len(t, res.Msg.Entries, 1)
+
+	_, err = addIntroOutro(api, "outro", "VX-INTRO")
+	assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+	_, err = api.RemoveIntroOutro(ctx, connect.NewRequest(&apiv1.RemoveIntroOutroRequest{Id: entry.Id}))
+	assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+	assert.Len(t, listIntroOutro(t, api), 1, "nothing removed")
+
+	cut := createTestRoughCut(t, api)
+	cut.IntroVxid = entry.VXID
+	saved := saveTestRoughCut(t, api, cut, meetSeg(0, 250))
+	assert.Equal(t, "VX-INTRO", saved.IntroVxid, "picking still works")
+
+	// Someone not in the permissions file at all is no admin either.
+	t.Setenv("DEBUG_AUTH_EMAIL", "stranger@bcc.media")
+	_, err = addIntroOutro(api, "outro", "VX-INTRO")
+	assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 }

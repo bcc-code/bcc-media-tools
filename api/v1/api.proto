@@ -963,9 +963,12 @@ message IntroOutro {
 message ListIntroOutroResponse {
   // by kind, then oldest first (the editor sorts by title)
   repeated IntroOutro entries = 1;
+  // the caller may add and remove entries (tools admins only)
+  bool can_manage = 2;
 }
 
-// Adds a video to the intro or outro list. Fails with INVALID_ARGUMENT for
+// Adds a video to the intro or outro list (tools admins only, else
+// PERMISSION_DENIED). Fails with INVALID_ARGUMENT for
 // an item that can't be cut (a cut itself, no video, not 25/50 fps),
 // NOT_FOUND when it isn't in Mediabanken and ALREADY_EXISTS when it is in
 // that list already.
@@ -975,7 +978,8 @@ message AddIntroOutroRequest {
   string VXID = 2;
 }
 
-// Removes an entry from its list. Drafts that use it keep it.
+// Removes an entry from its list (tools admins only, else
+// PERMISSION_DENIED). Drafts that use it keep it.
 message RemoveIntroOutroRequest {
   string id = 1;
 }

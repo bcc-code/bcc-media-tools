@@ -712,7 +712,12 @@
             "loadFailed": "Couldn't load the intro and outro lists.",
             "removeConfirm": "Remove it from the list for everyone? Cuts that use it keep it.",
             "addShort": "Add",
-            "cantUse": "Only videos of 25 or 50 fps can be used, not a cut."
+            "cantUse": "Only videos of 25 or 50 fps can be used, not a cut.",
+            "emptyAskAdmin": {
+                "intro": "No intros yet. A tools admin can add them.",
+                "outro": "No outros yet. A tools admin can add them."
+            },
+            "adminsOnly": "Only tools admins can change the intro and outro lists."
         },
         "assetSearch": {
             "label": "VXID",

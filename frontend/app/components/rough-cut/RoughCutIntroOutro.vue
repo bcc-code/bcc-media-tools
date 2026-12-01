@@ -2,8 +2,9 @@
 // The intro and outro of the cut, chosen from the common Intro and Outro
 // lists (docs/rough-cut-editor-plan.md, decision 5). The lists start empty;
 // "+" opens a VXID search whose Add puts the video in that list, and entries
-// can be removed. They are shared by everyone, so they are read again when
-// the tab is shown. Removing an entry doesn't change cuts that use it: a
+// can be removed; only tools admins add and remove (the backend says so in
+// can_manage), everyone picks. They are shared by everyone, so they are read
+// again when the tab is shown. Removing an entry doesn't change cuts that use it: a
 // chosen video that is no longer listed stays chosen, marked as such.
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { IntroOutro, RoughCutAsset } from "~~/src/gen/api/v1/api_pb";
@@ -28,10 +29,19 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
+const { isAdmin } = usePermissions();
 const api = useAPI();
 const toaster = useToast();
 
 const entries = ref<IntroOutro[]>([]);
+/** this user may add and remove entries (tools admins). Until the lists
+ * load it is what the app knows of the user, so an admin's buttons don't
+ * pop in; from then on the backend's can_manage decides. */
+const canManage = ref(isAdmin.value);
+const heard = ref(false);
+watch(isAdmin, (v) => {
+    if (!heard.value) canManage.value = v;
+});
 const loading = ref(true);
 const loadFailed = ref(false);
 
@@ -42,6 +52,8 @@ async function load() {
         const res = await api.listIntroOutro({});
         if (mine !== loads) return;
         entries.value = res.entries;
+        canManage.value = res.canManage;
+        heard.value = true;
         loadFailed.value = false;
     } catch {
         if (mine === loads) loadFailed.value = true;
@@ -132,13 +144,17 @@ async function add(kind: Kind, asset: RoughCutAsset) {
             title:
                 ce.code === Code.AlreadyExists
                     ? t(`roughCut.introOutro.inList.${kind}`)
-                    : t("roughCut.introOutro.addFailed"),
+                    : ce.code === Code.PermissionDenied
+                      ? t("roughCut.introOutro.adminsOnly")
+                      : t("roughCut.introOutro.addFailed"),
             description:
                 ce.code === Code.InvalidArgument
                     ? t("roughCut.introOutro.cantUse")
                     : "",
             type: "error",
         });
+        // No longer an admin: learn it, which closes the dialog.
+        if (ce.code === Code.PermissionDenied) void load();
     } finally {
         adding.value = undefined;
     }
@@ -166,6 +182,13 @@ useEventListener(
             confirming.value = undefined;
     },
 );
+// No longer an admin (seen on a reload of the lists): close what changes them.
+watch(canManage, (can) => {
+    if (can) return;
+    addOpen.value = false;
+    confirming.value = undefined;
+});
+
 async function remove(entry: IntroOutro) {
     removing.value = entry.id;
     try {
@@ -173,13 +196,17 @@ async function remove(entry: IntroOutro) {
         entries.value = entries.value.filter((e) => e.id !== entry.id);
     } catch (err) {
         // Removed elsewhere already: the list is just out of date.
-        if (ConnectError.from(err).code !== Code.NotFound) {
+        const code = ConnectError.from(err).code;
+        if (code !== Code.NotFound) {
             toaster.create({
-                title: t("roughCut.introOutro.removeFailed"),
+                title:
+                    code === Code.PermissionDenied
+                        ? t("roughCut.introOutro.adminsOnly")
+                        : t("roughCut.introOutro.removeFailed"),
                 type: "error",
             });
         }
-        void load();
+        void load(); // also learns can_manage again
     } finally {
         removing.value = undefined;
         confirming.value = undefined;
@@ -262,7 +289,10 @@ function optionsOf(kind: Kind): Option[] {
                 >
                     {{ t(`roughCut.introOutro.${kind}`) }}
                 </h3>
-                <DesignTooltip :content="t(`roughCut.introOutro.add.${kind}`)">
+                <DesignTooltip
+                    v-if="canManage"
+                    :content="t(`roughCut.introOutro.add.${kind}`)"
+                >
                     <DesignButton
                         variant="tertiary"
                         size="small"
@@ -350,7 +380,7 @@ function optionsOf(kind: Kind): Option[] {
                         </span>
                     </label>
                     <DesignTooltip
-                        v-if="opt.entry"
+                        v-if="opt.entry && canManage"
                         :content="t('roughCut.introOutro.removeHint')"
                     >
                         <!-- Just the icon, no background: it turns red on
@@ -373,7 +403,7 @@ function optionsOf(kind: Kind): Option[] {
                         </button>
                     </DesignTooltip>
                     <div
-                        v-if="opt.entry && confirming === opt.key"
+                        v-if="opt.entry && canManage && confirming === opt.key"
                         class="border-border-1 mx-2 mb-2 flex basis-full flex-col gap-2 border-t pt-2"
                     >
                         <span class="text-caption-1 text-text-muted">
@@ -398,10 +428,14 @@ function optionsOf(kind: Kind): Option[] {
                     </div>
                 </div>
                 <p
-                    v-if="!loading && !listOf(kind).length"
+                    v-if="!loading && !loadFailed && !listOf(kind).length"
                     class="text-caption-1 text-text-hint px-2 pt-1"
                 >
-                    {{ t(`roughCut.introOutro.empty.${kind}`) }}
+                    {{
+                        canManage
+                            ? t(`roughCut.introOutro.empty.${kind}`)
+                            : t(`roughCut.introOutro.emptyAskAdmin.${kind}`)
+                    }}
                 </p>
             </div>
         </section>

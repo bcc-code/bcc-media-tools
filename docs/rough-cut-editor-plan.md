@@ -91,8 +91,8 @@ are in §9.
 | 2 | Proxy formats | Use the Cantemo preview URL as the editorial tool does; verify in Phase 0 | Already proxied with `Range` |
 | 3 | A2 music bed | Out of v1 | Pipeline ignores audio tracks |
 | 4 | Where drafts live | Tools SQLite (`editorial.db`, new tables) | Drafts change every few seconds; Cantemo stays clean until Save to Mediabanken |
-| 5 | Intro/outro list | **Decided:** managed in the editor (by everyone in v1, see 6). A "+" on the Intro / Outro headers opens a Mediabanken search; "Add as intro/outro" adds the video; entries can be removed. Stored in the tools database | Changed without a deploy |
-| 6 | Users / approval | **Decided:** v1 is open to everyone who can log in to tools (cut, save, manage intro/outro lists); no approval step; the save button opens a summary dialog. Restrict later if needed: keep all access checks in one helper (e.g. `canUseRoughCut` / `canManageIntroOutro`, returning true for now) so a `rough_cut` permission (access + admin) can be added without touching handlers | No access list needed to start; easy to tighten later |
+| 5 | Intro/outro list | **Decided:** managed in the editor, by tools admins only (changed 2026-12-01, see 6); everyone picks from them. A "+" on the Intro / Outro headers opens a Mediabanken search; "Add as intro/outro" adds the video; entries can be removed. Stored in the tools database | Changed without a deploy |
+| 6 | Users / approval | **Decided:** v1 is open to everyone who can log in to tools (cut, save, pick an intro/outro); only tools admins (`admin` in the permissions) add to and remove from the intro/outro lists, to keep them tidy (changed 2026-12-01); no approval step; the save button opens a summary dialog. Restrict later if needed: keep all access checks in one helper (e.g. `canUseRoughCut` / `canManageIntroOutro`, returning true for now) so a `rough_cut` permission (access + admin) can be added without touching handlers | No access list needed to start; easy to tighten later |
 | 7 | Players | **Decided:** one player with a Source / Program toggle | Bigger player, cleaner screen; revisit side-by-side after user feedback |
 | 8 | Meeting already has a cut | **Decided:** ask "Continue or start new?", and say the meeting already has a cut (title, who, when) | No surprises, one extra click |
 | 9 | Where a ticked chapter lands | **Decided:** in meeting order | Matches how meetings are cut; editors can still drag |
@@ -181,9 +181,12 @@ browser cancels (every seek) does not. Each route keeps its own access check; th
 `canUseRoughCut`, so it streams any item, including search results not yet in
 the cut. Waveforms reuse `/vault/waveform`.
 
-**Permissions** — none in v1: everyone logged in to tools has access (decision 6).
-Route every check through one helper (`canUseRoughCut`, `canManageIntroOutro`
-in `roughcut_intro_outro.go`, both `true` for now). If access is restricted later, add `RoughCutPermission`
+**Permissions** — everyone logged in to tools uses the editor (decision 6);
+only tools admins change the intro/outro lists. Every check goes through one
+helper: `canUseRoughCut` (true for everyone logged in) and
+`canManageIntroOutro` (`roughcut_intro_outro.go`, tools admins). The editor
+learns the second from `ListIntroOutroResponse.can_manage`, so it never
+repeats the rule. If access is restricted further, add `RoughCutPermission`
 to the `Permissions` message, the admin UI and `permissions.example.json`, and
 change only the helper.
 
@@ -251,6 +254,7 @@ with blocked-by links. Mapping to the phases below:
 | [Intro and outro lists](https://app.clickup.com/t/124kk1zfwu5) (**done** 2026-12-01) | 4 | Timeline |
 | [Drafts](https://app.clickup.com/t/124kk1zfwu6) (**done** 2026-11-30) | 5 | Save a cut, Open a meeting |
 | [Save to Mediabanken dialog](https://app.clickup.com/t/124kk1zfwu7) (**done** 2026-11-30) | 5 | Save a cut, Timeline |
+| [Only admins manage the intro and outro lists](https://app.clickup.com/t/124kk1zge92) (**done** 2026-12-01) | 4 | Intro and outro lists |
 | [Test with editors on a real meeting](https://app.clickup.com/t/124kk1zfwu8) | 5 | Chapters, Add clips, Intro/outro, Drafts, Save dialog |
 
 ### Phase 0 — Spikes and confirmations (done)
@@ -668,6 +672,36 @@ Done in [Intro and outro lists](https://app.clickup.com/t/124kk1zfwu5)
   so it got its own line; and continuing a cut picked the intro/outro as
   the meeting when they were longer than the meeting's clips (the meeting
   is now chosen after they are taken out).
+
+Done in [Only admins manage the intro and outro lists](https://app.clickup.com/t/124kk1zge92):
+
+- `canManageIntroOutro` is now "tools admin" (`PermissionsForEmail(email).Admin`);
+  `AddIntroOutro` and `RemoveIntroOutro` refuse everyone else with
+  `PERMISSION_DENIED`, from any client. `ListIntroOutro` stays open and says
+  `can_manage`.
+- The panel shows "+" and the trash icons only with `can_manage`; others
+  pick as before, and an empty list tells them a tools admin can add one.
+  Rights lost while the editor is open: the next refused change says
+  "Only tools admins can change the intro and outro lists", reloads the
+  lists and hides the buttons.
+- Tests: Go (`TestIntroOutroOnlyToolsAdmins`: admin can, non-admin and an
+  unknown user can't add or remove, but can list and pick). The other
+  intro/outro tests act as an admin (`actAsToolsAdmin`).
+- `PermissionsForEmail` (shared by every tool) no longer panics on an
+  entry without a `bmm` block, and keeps the parsed `permissions.json` until
+  the file changes (modification time and size), so the check on every list
+  doesn't read the file each time; callers get a copy
+  (`permissions_test.go`).
+- Admins see their buttons at once: until the lists load, the panel uses
+  what the app knows of the user (`usePermissions().isAdmin`), then the
+  backend's `can_manage`. When the lists can't be loaded, the empty-list
+  text is hidden (it told admins to ask an admin).
+- Checked in the browser (test backend, `DEBUG_AUTH_EMAIL` set to a
+  non-admin): as admin both "+" and the trash icons show; as non-admin none
+  do, picking an intro saves, and `AddIntroOutro` / `RemoveIntroOutro` sent
+  straight to the API answer `permission_denied` with the lists unchanged.
+  The non-admin empty-list text was not seen in the browser (the test lists
+  weren't empty).
 
 Still to do in Phase 4:
 

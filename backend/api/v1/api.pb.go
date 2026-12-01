@@ -7606,7 +7606,9 @@ func (x *IntroOutro) GetAddedAt() *timestamppb.Timestamp {
 type ListIntroOutroResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// by kind, then oldest first (the editor sorts by title)
-	Entries       []*IntroOutro `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	Entries []*IntroOutro `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	// the caller may add and remove entries (tools admins only)
+	CanManage     bool `protobuf:"varint,2,opt,name=can_manage,json=canManage,proto3" json:"can_manage,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7648,7 +7650,15 @@ func (x *ListIntroOutroResponse) GetEntries() []*IntroOutro {
 	return nil
 }
 
-// Adds a video to the intro or outro list. Fails with INVALID_ARGUMENT for
+func (x *ListIntroOutroResponse) GetCanManage() bool {
+	if x != nil {
+		return x.CanManage
+	}
+	return false
+}
+
+// Adds a video to the intro or outro list (tools admins only, else
+// PERMISSION_DENIED). Fails with INVALID_ARGUMENT for
 // an item that can't be cut (a cut itself, no video, not 25/50 fps),
 // NOT_FOUND when it isn't in Mediabanken and ALREADY_EXISTS when it is in
 // that list already.
@@ -7705,7 +7715,8 @@ func (x *AddIntroOutroRequest) GetVXID() string {
 	return ""
 }
 
-// Removes an entry from its list. Drafts that use it keep it.
+// Removes an entry from its list (tools admins only, else
+// PERMISSION_DENIED). Drafts that use it keep it.
 type RemoveIntroOutroRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -8494,9 +8505,11 @@ const file_api_v1_api_proto_rawDesc = "" +
 	"frame_rate\x18\x05 \x01(\x05R\tframeRate\x12'\n" +
 	"\x0fduration_frames\x18\x06 \x01(\x03R\x0edurationFrames\x12\x19\n" +
 	"\badded_by\x18\a \x01(\tR\aaddedBy\x125\n" +
-	"\badded_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\aaddedAt\"F\n" +
+	"\badded_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\aaddedAt\"e\n" +
 	"\x16ListIntroOutroResponse\x12,\n" +
-	"\aentries\x18\x01 \x03(\v2\x12.api.v1.IntroOutroR\aentries\">\n" +
+	"\aentries\x18\x01 \x03(\v2\x12.api.v1.IntroOutroR\aentries\x12\x1d\n" +
+	"\n" +
+	"can_manage\x18\x02 \x01(\bR\tcanManage\">\n" +
 	"\x14AddIntroOutroRequest\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04VXID\x18\x02 \x01(\tR\x04VXID\")\n" +

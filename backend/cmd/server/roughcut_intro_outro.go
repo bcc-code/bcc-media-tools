@@ -22,10 +22,11 @@ const (
 	introOutroOutro = "outro"
 )
 
-// canManageIntroOutro: in v1 everyone who can use the editor manages the
-// lists (plan decision 6). Restricting it later means changing only this.
+// canManageIntroOutro: only tools admins add to and remove from the lists,
+// to keep them tidy; everyone who can use the editor picks from them (plan
+// decision 6). The editor learns it from ListIntroOutroResponse.can_manage.
 func canManageIntroOutro(email string) bool {
-	return canUseRoughCut(email)
+	return canUseRoughCut(email) && PermissionsForEmail(email).GetAdmin()
 }
 
 func requireIntroOutroAdmin[T any](req *connect.Request[T]) (string, error) {
@@ -34,20 +35,21 @@ func requireIntroOutroAdmin[T any](req *connect.Request[T]) (string, error) {
 		return "", err
 	}
 	if !canManageIntroOutro(email) {
-		return "", connect.NewError(connect.CodePermissionDenied, fmt.Errorf("not allowed to change the intro and outro lists"))
+		return "", connect.NewError(connect.CodePermissionDenied, fmt.Errorf("only tools admins can change the intro and outro lists"))
 	}
 	return email, nil
 }
 
 func (r RoughCutAPI) ListIntroOutro(ctx context.Context, req *connect.Request[apiv1.Void]) (*connect.Response[apiv1.ListIntroOutroResponse], error) {
-	if _, err := requireRoughCut(req); err != nil {
+	email, err := requireRoughCut(req)
+	if err != nil {
 		return nil, err
 	}
 	rows, err := r.queries.ListIntroOutro(ctx)
 	if err != nil {
 		return nil, roughCutErr(fmt.Errorf("list intro/outro: %w", err))
 	}
-	resp := &apiv1.ListIntroOutroResponse{}
+	resp := &apiv1.ListIntroOutroResponse{CanManage: canManageIntroOutro(email)}
 	for _, row := range rows {
 		resp.Entries = append(resp.Entries, introOutroToProto(row))
 	}
