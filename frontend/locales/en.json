@@ -556,7 +556,7 @@
                 "title": "Already in the cut",
                 "description": "Some of this video is in the cut already. Add it again? Those parts will then be in the cut twice.",
                 "cancel": "Cancel",
-                "add": "Add again"
+                "add": "Add"
             },
             "introOutro": "Intro and outro",
             "timeline": "Timeline",
@@ -611,6 +611,23 @@
                     "at": "Position in the cut",
                     "end": "Length of the cut"
                 }
+            },
+            "marks": {
+                "drag": "Drag onto the timeline to put it between two clips",
+                "clear": "Clear in and out ({alt}X)",
+                "inLabel": "In",
+                "outLabel": "Out",
+                "in": "Set in to this frame (I) · clear with {alt}I",
+                "out": "Set out to this frame (O) · clear with {alt}O",
+                "lengthMarked": "Length of the marked part",
+                "lengthWhole": "Nothing marked: the whole video is added",
+                "hint": "Press I and O to mark",
+                "insert": "Insert at playhead",
+                "append": "Add to end",
+                "whatMarked": "the marked part",
+                "whatWhole": "the whole video",
+                "insertHint": "Puts {what} into the cut at the playhead, between two clips (,)",
+                "appendHint": "Puts {what} after the last clip of the cut"
             }
         },
         "timeline": {
@@ -622,8 +639,8 @@
             "zoomOut": "Zoom out",
             "zoomIn": "Zoom in",
             "fit": "Show the whole cut",
-            "empty": "The cut is empty. Drag the source here, or tick chapters.",
-            "emptyNoChapters": "The cut is empty. Drag the source here.",
+            "empty": "The cut is empty. Drag the source here, mark a part in Source (I, O), or tick chapters.",
+            "emptyNoChapters": "The cut is empty. Drag the source here, or mark a part in Source (I, O).",
             "intro": "Intro",
             "outro": "Outro",
             "trimIn": "Drag to trim the start",

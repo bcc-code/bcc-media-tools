@@ -148,6 +148,25 @@ export function clipsDragData(clips: readonly TimelineClip[]): string {
 }
 
 /**
+ * Starts dragging clips onto the timeline (CLIP_DRAG_TYPE); with image,
+ * that element follows the pointer instead of a picture of the dragged one.
+ * Without clips the drag is cancelled.
+ */
+export function startClipsDrag(
+    e: DragEvent,
+    clips: readonly TimelineClip[],
+    image?: HTMLElement | null,
+): void {
+    if (!clips.length || !e.dataTransfer) {
+        e.preventDefault();
+        return;
+    }
+    e.dataTransfer.setData(CLIP_DRAG_TYPE, clipsDragData(clips));
+    e.dataTransfer.effectAllowed = "copy";
+    if (image) e.dataTransfer.setDragImage(image, 12, 12);
+}
+
+/**
  * The clips in drag data, or undefined unless it is a non-empty list of
  * usable clips (whole frames, an int32 timebase, int64 samples).
  */
@@ -236,6 +255,33 @@ export function gapTime(program: Program, gap: number): number {
     const before =
         clipsIn.at(-1) ?? program.entries.find((e) => e.kind === "intro");
     return before ? before.endSec : 0;
+}
+
+/**
+ * The gap clips added from Source go into: after the last clip ("end"), or
+ * the gap nearest the playhead at program time sec ("playhead"), never over
+ * a clip.
+ */
+export function sourceInsertGap(
+    program: Program,
+    clipCount: number,
+    where: "playhead" | "end",
+    sec: number,
+): number {
+    return where === "end" ? clipCount : gapAtTime(program, clipCount, sec);
+}
+
+/**
+ * Where the playhead goes after `count` clips were inserted at the playhead
+ * into gap `gap`: the end of the new clips, in the program after the insert,
+ * so the next insert lands after them.
+ */
+export function playheadAfterInsert(
+    after: Program,
+    gap: number,
+    count: number,
+): number {
+    return gapTime(after, gap + count);
 }
 
 /**

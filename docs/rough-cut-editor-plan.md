@@ -1,6 +1,6 @@
 # Rough Cut Editor — Implementation Plan
 
-> Status: **Building** (backend save, opening a meeting, the player, the timeline, drafts, the save dialog, chapters and the intro/outro lists done) · Owner: Edvin Covaci · Target: internal/backoffice
+> Status: **Building** (backend save, opening a meeting, the player, the timeline, drafts, the save dialog, chapters, the intro/outro lists and marking in Source done) · Owner: Edvin Covaci · Target: internal/backoffice
 >
 > **Source of truth for building the Rough Cut Editor (RCE).** What it does for
 > users: the ClickUp doc [RCE - First version](https://app.clickup.com/9004075864/docs/8cayjur-708495).
@@ -220,7 +220,7 @@ Components in `components/rough-cut/`:
 | `RoughCutAssetSearch` | A VXID box: paste an ID, show that item (title, length, FPS) with a slot for what to do with it; no browsing or filters (decision 19). **Done** for the intro/outro lists; Add clips adds "load into Source" |
 | `RoughCutChapterList` | `DesignCheckbox` rows, partial state "2:17 of 2:40" (**done**, see Phase 4) |
 | `RoughCutSourceClip` | The whole source as one row, the chapters (and gaps) under it: drag it onto the timeline, or "+" to add it at the end; a tick adds it in chapters (**done**, see Phase 4) |
-| `RoughCutPlayer` | Source / Program via `DesignSegmentGroup`; two `<video>` elements that preload and swap at cuts; playback speed control (`playbackRate`); shows the asset's FPS (**done**, see Phase 2) |
+| `RoughCutPlayer` | Source / Program via `DesignSegmentGroup`; two `<video>` elements that preload and swap at cuts; playback speed control (`playbackRate`); shows the asset's FPS (**done**, see Phase 2); I/O marks in Source, dragged or added to the cut (**done**, see Phase 4) |
 | `RoughCutSequenceInfo` | Title, FPS and duration of the cut |
 | `RoughCutTimeline` | Ruler, chapter lane, V1; split, trim handles, drag reorder, zoom, snap (**done**, see Phase 3). A1 waveform later |
 | `RoughCutIntroOutro` | Two radio lists incl. "None"; "+" opens search with "Add as intro/outro"; remove entries (**done**, see Phase 4) |
@@ -250,11 +250,12 @@ with blocked-by links. Mapping to the phases below:
 | [Player](https://app.clickup.com/t/124kk1zfwu1) (**done** 2026-11-27) | 2 | Check saving |
 | [Timeline](https://app.clickup.com/t/124kk1zfwu2) (**done** 2026-11-27) | 3 | Player |
 | [Chapters](https://app.clickup.com/t/124kk1zfwu3) (**done** 2026-11-30) | 4 | Timeline |
-| [Add clips from other videos](https://app.clickup.com/t/124kk1zfwu4) | 4 | Timeline |
+| [Add clips from other videos](https://app.clickup.com/t/124kk1zfwu4) | 4 | Timeline, Mark in and out |
 | [Intro and outro lists](https://app.clickup.com/t/124kk1zfwu5) (**done** 2026-12-01) | 4 | Timeline |
 | [Drafts](https://app.clickup.com/t/124kk1zfwu6) (**done** 2026-11-30) | 5 | Save a cut, Open a meeting |
 | [Save to Mediabanken dialog](https://app.clickup.com/t/124kk1zfwu7) (**done** 2026-11-30) | 5 | Save a cut, Timeline |
 | [Only admins manage the intro and outro lists](https://app.clickup.com/t/124kk1zge92) (**done** 2026-12-01) | 4 | Intro and outro lists |
+| [Mark in and out in Source](https://app.clickup.com/t/124kk1zgdxa) (**done** 2026-12-01) | 4 | Timeline |
 | [Test with editors on a real meeting](https://app.clickup.com/t/124kk1zfwu8) | 5 | Chapters, Add clips, Intro/outro, Drafts, Save dialog |
 
 ### Phase 0 — Spikes and confirmations (done)
@@ -605,8 +606,8 @@ the chapters and `chapter_id` were already there.
   labelled "Gap", dashed and fainter; the chapter lane is empty above it.
 - **Adding what is already in the cut** (decided 2026-12-01): when + or a
   drop would add parts of an item the cut already has, a dialog asks first
-  ("Already in the cut … Add it again?", Cancel / Add again); nothing
-  changes until Add again. First built as a toast with Undo; Edvin
+  ("Already in the cut … Add it again?", Cancel / Add; the button was
+  "Add again" until the Mark in and out ticket); nothing changes until Add. First built as a toast with Undo; Edvin
   preferred asking first.
 - Drag data is a list of clips (`application/x-rough-cut-clips`); the
   timeline emits `drop` and the page inserts, so + and drop share the
@@ -703,10 +704,86 @@ Done in [Only admins manage the intro and outro lists](https://app.clickup.com/t
   The non-admin empty-list text was not seen in the browser (the test lists
   weren't empty).
 
+Done in [Mark in and out in Source](https://app.clickup.com/t/124kk1zgdxa)
+(`RoughCutPlayer.vue`, `utils/roughCutMarks.ts`, `addFromSource` in
+`pages/rough-cut/[id].vue`). Frontend only.
+
+- **Marks:** in Source, `I` marks the frame shown as the start and `O` as
+  the end (that frame included, as in Premiere); `Alt+I`, `Alt+O`, `Alt+X`
+  clear the start, the end, or both. A mark is the frame on screen: after
+  a pause the Source time is read back from the video (the play loop only
+  updates it while playing, so it could lag a frame). The Alt keys go by `event.code`
+  (`KeyI`…): on a Mac Alt+I types "ˆ". Setting one mark past the other
+  clears the other. Marks are whole frames of the item in Source, cleared
+  when it changes (ready for Add clips), and not saved with the draft. I
+  and O do nothing in Cut view (marking the cut would be lift/extract, not
+  in v1), but `,` works in both: moving the playhead on the timeline
+  switches the player to Cut (as in single-viewer editors: Final Cut,
+  Resolve's single viewer), so "mark, click where it goes, press ," must
+  work there.
+- **Shown:** a band over the scrub bar (square ends where a mark is; one
+  mark runs to the start or end), and under it one card for the part to
+  add (rebuilt after review; the first version, a chip with "The whole
+  video", two bracket icons and "At playhead / At end", was hard to read):
+  grip, **In** and **Out** as Mediabanken timecode (`--:--:--:--` when not
+  set, like the In/Out fields of editing apps; clicking one sets it to the
+  frame shown), the length of what will be added (the whole video's when
+  nothing is marked), then × (clear) or the hint "Press I and O to mark",
+  and the two actions in the same card, **Insert at playhead** and **Add
+  to end**, whose tooltips say what goes where ("Puts the marked part into
+  the cut at the playhead, between two clips (,)"). The buttons have no
+  icons (a download arrow and a plus read as something else); Insert at
+  playhead shows its key, `,`, as a small key badge. Keeping the part and
+  its actions in one card is what says *what* the buttons add.
+- **Scrub bar knob:** dark on the dark panel before, hard to see.
+  `DesignSlider` got a `prominent` prop (a thick accent ring around a dark
+  gray centre, a bit larger on hover; a light centre was tried first); the
+  player uses it. Other sliders (editorial,
+  shorts, timeline zoom) keep the old knob.
+- **Adding:** drag the card by its grip or its length (the rest of the card
+  is buttons, so a press there is always a click) onto the timeline (the source card's drag type,
+  so it lands between clips, never over one; while dragging, a small label
+  with the part's start, end and length follows the pointer
+  (`setDragImage`), not a picture of the whole card), `,` or **Insert at playhead**
+  inserts it in the gap nearest the playhead (`gapAtTime`), **Add to end**
+  adds it at the end. After an insert at the playhead the playhead moves to the
+  end of the new clips, so the next `,` lands after them. All three go
+  through `addClips`: the "Already in the cut" dialog, one undo step, the
+  new clip selected. Where it goes and where the playhead ends up are
+  `sourceInsertGap` / `playheadAfterInsert` in `utils/roughCutTimeline.ts`;
+  the drag is `startClipsDrag` (shared with the source card), and the ⌘/⌥
+  labels `useModifierLabels` (shared with the timeline).
+- **What is added** (`markedClips`, decided for this ticket): without marks
+  the whole video exactly as the source card adds it (a clip per chapter,
+  and per gap with Keep gaps). With marks exactly the marked part, cut at
+  the chapter edges and tagged with its chapter; the parts between
+  chapters are always included, also with Keep gaps off (what was marked
+  is what is added).
+- **Not done:** a `.` key for Add to end (the ticket's "+" is the button; add
+  if editors ask).
+- Tests: vitest (`roughCutMarks.spec.ts`: setting and clearing, crossing
+  marks, one frame, one mark only, within the item, 50 fps, the last
+  frame, chapters with and without marks; `roughCutTimeline.spec.ts`:
+  insert gap at the playhead over the intro, mid-clip and over the outro,
+  at the end, into an empty cut, and the playhead after one or two clips).
+- Checked in the browser on the sandbox (`VX-406972`, new draft, against
+  the local dev backend): I/O set the marks and the band; `,` on an empty
+  cut added the 0:30.01 part tagged Førsending; the same part again opened
+  the dialog; a dropped chip (drag events sent from the page) landed
+  before clip 1; At end added at the end; `,` with the playhead in clip 2
+  inserted between clips 2 and 3 and moved the playhead after it; ⌘Z
+  undid it; Alt+I / Alt+X cleared; I in Cut view did nothing. A real
+  mouse drag and a 50 fps item were not tried in the browser (50 fps is
+  in the unit tests).
+- **Surprise:** an in mark on the frame the previous out mark included
+  shares that frame, so the dialog asks; correct (the out frame is in the
+  clip), but editors may trip on it. Ask in the editor test.
+
 Still to do in Phase 4:
 
-- VXID box loading into Source, add whole asset / add at playhead or end
-  (Add clips; reuse `RoughCutAssetSearch`).
+- VXID box loading into Source and a thumbnail for found videos (Add
+  clips; reuse `RoughCutAssetSearch`); marking and adding come from Mark in
+  and out.
 
 ### Phase 5 — Save, drafts, polish
 

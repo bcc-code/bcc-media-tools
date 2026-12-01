@@ -18,6 +18,8 @@ import {
     fitClip,
     gapAtTime,
     gapTime,
+    playheadAfterInsert,
+    sourceInsertGap,
     insertClips,
     isGapClip,
     removeChapterWithGaps,
@@ -257,6 +259,44 @@ describe("fitClip", () => {
     it("drops a clip that starts at or after the end", () => {
         expect(fitClip(c, 100)).toBeUndefined();
         expect(fitClip(c, 50)).toBeUndefined();
+    });
+});
+
+describe("adding from Source", () => {
+    const intro = { vxid: "I", fps: 25, durationFrames: 50 }; // 2 s
+    const outro = { vxid: "O", fps: 25, durationFrames: 25 }; // 1 s
+    // intro 0–2 s, A 2–6 s, B 6–7 s, outro 7–8 s
+    const clips = [clip("A", 100, 200), clip("B", 50, 100, 50)];
+    const before = buildProgram(clips, intro, outro);
+    const x = clip("X", 0, 50); // 2 s
+
+    it("goes at the end, wherever the playhead is", () => {
+        expect(sourceInsertGap(before, 2, "end", 0)).toBe(2);
+        expect(sourceInsertGap(before, 2, "end", 3)).toBe(2);
+    });
+
+    it("goes between clips at the playhead, never over one", () => {
+        expect(sourceInsertGap(before, 2, "playhead", 1)).toBe(0); // intro
+        expect(sourceInsertGap(before, 2, "playhead", 3.9)).toBe(0);
+        expect(sourceInsertGap(before, 2, "playhead", 4.1)).toBe(1);
+        expect(sourceInsertGap(before, 2, "playhead", 7.5)).toBe(2); // outro
+    });
+
+    it("leaves the playhead at the end of what was inserted", () => {
+        const gap = sourceInsertGap(before, 2, "playhead", 4.1);
+        const after = buildProgram(insertClips(clips, gap, [x]), intro, outro);
+        // intro 0–2, A 2–6, X 6–8, B 8–9
+        expect(playheadAfterInsert(after, gap, 1)).toBe(8);
+        // two clips inserted at the start: after both
+        const two = buildProgram(insertClips(clips, 0, [x, x]), intro, outro);
+        expect(playheadAfterInsert(two, 0, 2)).toBe(6);
+    });
+
+    it("into an empty cut: after the intro, then after the new clip", () => {
+        const empty = buildProgram([], intro, outro);
+        expect(sourceInsertGap(empty, 0, "playhead", 0)).toBe(0);
+        const after = buildProgram([x], intro, outro);
+        expect(playheadAfterInsert(after, 0, 1)).toBe(4);
     });
 });
 

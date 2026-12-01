@@ -12,6 +12,7 @@ import {
 import {
     isInDialog,
     isTypingTarget,
+    useModifierLabels,
 } from "~/composables/useVideoKeyboardControls";
 import {
     secondsToFrames,
@@ -85,11 +86,7 @@ const MAX_PX_PER_SEC = 150; // 3 px per frame at 50 fps
 const DRAG_PX = 4; // movement before a press becomes a drag
 const SNAP_PX = 8;
 
-const mod = computed(() =>
-    import.meta.client && /Mac|iPhone|iPad/.test(navigator.platform)
-        ? "⌘"
-        : "Ctrl+",
-);
+const { mod } = useModifierLabels();
 
 // ---- Zoom ------------------------------------------------------------------
 

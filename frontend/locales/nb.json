@@ -556,7 +556,7 @@
                 "title": "Allerede i klippen",
                 "description": "Noe av denne videoen er allerede i klippen. Vil du legge den inn igjen? Da blir de delene med to ganger.",
                 "cancel": "Avbryt",
-                "add": "Legg inn igjen"
+                "add": "Legg til"
             },
             "introOutro": "Intro og outro",
             "timeline": "Tidslinje",
@@ -611,6 +611,23 @@
                     "at": "Posisjon i klippen",
                     "end": "Lengden på klippen"
                 }
+            },
+            "marks": {
+                "drag": "Dra inn på tidslinjen for å legge det mellom to klipp",
+                "clear": "Fjern start og slutt ({alt}X)",
+                "inLabel": "Start",
+                "outLabel": "Slutt",
+                "in": "Sett start til dette bildet (I) · fjern med {alt}I",
+                "out": "Sett slutt til dette bildet (O) · fjern med {alt}O",
+                "lengthMarked": "Lengden på den merkede delen",
+                "lengthWhole": "Ingenting er merket: hele videoen legges til",
+                "hint": "Trykk I og O for å merke",
+                "insert": "Sett inn ved spillehodet",
+                "append": "Legg til på slutten",
+                "whatMarked": "den merkede delen",
+                "whatWhole": "hele videoen",
+                "insertHint": "Setter {what} inn i klippen ved spillehodet, mellom to klipp (,)",
+                "appendHint": "Setter {what} etter det siste klippet i klippen"
             }
         },
         "timeline": {
@@ -622,8 +639,8 @@
             "zoomOut": "Zoom ut",
             "zoomIn": "Zoom inn",
             "fit": "Vis hele klippen",
-            "empty": "Klippen er tom. Dra kilden hit, eller kryss av kapitler.",
-            "emptyNoChapters": "Klippen er tom. Dra kilden hit.",
+            "empty": "Klippen er tom. Dra kilden hit, merk en del i Kilde (I, O), eller kryss av kapitler.",
+            "emptyNoChapters": "Klippen er tom. Dra kilden hit, eller merk en del i Kilde (I, O).",
             "intro": "Intro",
             "outro": "Outro",
             "trimIn": "Dra for å trimme starten",

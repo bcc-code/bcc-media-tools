@@ -316,21 +316,44 @@ const chapters = computed(() => asset.value?.chapters ?? []);
  * selected. If some of them are in the cut already, asks first: adding a
  * part twice can be wanted, but is more often a slip.
  */
-function addClips(added: RoughCutSegment[], at: number) {
-    if (clipsOverlap(added, cut.segments.value))
-        pendingAdd.value = { clips: added, at };
-    else insertNow(added, at);
+function addClips(added: RoughCutSegment[], at: number, playheadAfter = false) {
+    const p = { clips: added, at, playheadAfter };
+    if (clipsOverlap(added, cut.segments.value)) pendingAdd.value = p;
+    else insertNow(p);
 }
 
-function insertNow(added: RoughCutSegment[], at: number) {
+/**
+ * Adds clips marked in the Source player: at the playhead, in the gap
+ * between clips nearest to it (never over a clip), or at the end.
+ */
+function addFromSource(added: RoughCutSegment[], where: "playhead" | "end") {
+    const n = cut.segments.value.length;
+    const gap = sourceInsertGap(program.value, n, where, playhead.time.value);
+    addClips(added, gap, where === "playhead");
+}
+
+function insertNow(p: PendingAdd) {
     const segs = cut.segments.value;
     // The cut may have changed while the dialog was open: keep it in range.
-    const g = Math.min(Math.max(at, 0), segs.length);
-    cut.apply(insertClips([...segs], g, added), g);
+    const g = Math.min(Math.max(p.at, 0), segs.length);
+    cut.apply(insertClips([...segs], g, p.clips), g);
+    // After an insert at the playhead, the playhead goes to the end of the
+    // new clips, so the next insert lands after them.
+    if (p.playheadAfter)
+        playhead.time.value = playheadAfterInsert(
+            program.value,
+            g,
+            p.clips.length,
+        );
 }
 
+interface PendingAdd {
+    clips: RoughCutSegment[];
+    at: number;
+    playheadAfter: boolean;
+}
 // Clips waiting for "Add again" in the dialog.
-const pendingAdd = ref<{ clips: RoughCutSegment[]; at: number }>();
+const pendingAdd = ref<PendingAdd>();
 const confirmAddOpen = computed({
     get: () => pendingAdd.value !== undefined,
     set: (open: boolean) => {
@@ -340,7 +363,7 @@ const confirmAddOpen = computed({
 function confirmAdd() {
     const p = pendingAdd.value;
     pendingAdd.value = undefined;
-    if (p) insertNow(p.clips, p.at);
+    if (p) insertNow(p);
 }
 
 /** Shows the meeting at sec (seconds in the file) in the Source player. */
@@ -589,6 +612,8 @@ const panel =
                         :source="asset"
                         :program="program"
                         :program-fps="fps"
+                        :can-add="!(errorText || unsupported)"
+                        @add="addFromSource"
                     />
                 </section>
                 <!-- No heading: the Intro and Outro labels inside say it. -->

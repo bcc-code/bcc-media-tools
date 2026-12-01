@@ -3,7 +3,7 @@
 // to add it at the end. What it adds (one clip, or one per chapter and gap)
 // is decided by RoughCutSourcePanel and comes in as `clips`.
 import type { RoughCutAsset, RoughCutSegment } from "~~/src/gen/api/v1/api_pb";
-import { CLIP_DRAG_TYPE, clipsDragData } from "~/utils/roughCutTimeline";
+import { startClipsDrag } from "~/utils/roughCutTimeline";
 
 const props = defineProps<{
     asset?: RoughCutAsset;
@@ -26,12 +26,7 @@ const { t } = useI18n();
 const title = computed(() => props.asset?.title || props.vxid);
 
 function onDragStart(e: DragEvent) {
-    if (!props.clips.length || !e.dataTransfer) {
-        e.preventDefault();
-        return;
-    }
-    e.dataTransfer.setData(CLIP_DRAG_TYPE, clipsDragData(props.clips));
-    e.dataTransfer.effectAllowed = "copy";
+    startClipsDrag(e, props.clips);
 }
 </script>
 

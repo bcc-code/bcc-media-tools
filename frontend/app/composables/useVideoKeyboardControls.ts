@@ -8,6 +8,20 @@ interface Options {
 }
 
 /**
+ * Modifier keys as shortcut labels show them: "⌘" and "⌥" on Apple
+ * devices, "Ctrl+" and "Alt+" elsewhere (e.g. `Undo (${mod}Z)`).
+ */
+export function useModifierLabels() {
+    const apple = computed(
+        () => import.meta.client && /Mac|iPhone|iPad/.test(navigator.platform),
+    );
+    return {
+        mod: computed(() => (apple.value ? "⌘" : "Ctrl+")),
+        alt: computed(() => (apple.value ? "⌥" : "Alt+")),
+    };
+}
+
+/**
  * Whether the keystroke was aimed at somewhere text is being typed.
  *
  * Every shortcut here is a bare letter or space, so without this a space in the

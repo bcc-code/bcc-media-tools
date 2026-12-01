@@ -7,10 +7,22 @@
 // its first frame, so a cut doesn't stall on loading. Clips that continue
 // straight on in the same file play through without a switch. The switch
 // happens within about a frame of the cut; the saved cut list is exact.
-import type { RoughCutAsset } from "~~/src/gen/api/v1/api_pb";
+//
+// In Source, I and O mark a part of the item (Alt+I, Alt+O, Alt+X clear the
+// marks). It shows as a band on the scrub bar and as a card under it (In,
+// Out, length); drag the card by its grip onto the timeline, or use its
+// "Insert at playhead" (also "," in Source and Cut) and "Add to end". With
+// no marks the whole item is used (docs/rough-cut-editor-plan.md, Phase 4).
+import { create } from "@bufbuild/protobuf";
+import {
+    RoughCutSegmentSchema,
+    type RoughCutAsset,
+    type RoughCutSegment,
+} from "~~/src/gen/api/v1/api_pb";
 import {
     isInDialog,
     isTypingTarget,
+    useModifierLabels,
 } from "~/composables/useVideoKeyboardControls";
 import {
     programContinues,
@@ -21,6 +33,15 @@ import {
     type Program,
     type ProgramEntry,
 } from "~/utils/roughCutProgram";
+import {
+    markedClips,
+    markedRange,
+    setMarkIn,
+    setMarkOut,
+    type Marks,
+} from "~/utils/roughCutMarks";
+import { framesToDuration } from "~/utils/roughCutTime";
+import { startClipsDrag } from "~/utils/roughCutTimeline";
 
 type Mode = "source" | "program";
 
@@ -32,10 +53,16 @@ interface Props {
     programFps: number;
     /** the playhead in the program, shared with the timeline */
     playhead?: Playhead;
+    /** whether parts of Source can be added to the cut */
+    canAdd?: boolean;
 }
 
 const props = defineProps<Props>();
 const mode = defineModel<Mode>("mode", { default: "source" });
+const emit = defineEmits<{
+    /** add clips from Source at the playhead (between clips) or the end */
+    add: [clips: RoughCutSegment[], where: "playhead" | "end"];
+}>();
 
 const { t } = useI18n();
 const config = useRuntimeConfig();
@@ -79,6 +106,7 @@ const sourceSrc = computed(() =>
     props.source ? previewUrl(props.source.VXID) : undefined,
 );
 watch(sourceSrc, () => {
+    sourceMarks.value = {};
     sourceTime.value = 0;
     sourceMediaDuration.value = 0;
     sourceLoading.value = true;
@@ -96,6 +124,140 @@ function seekSource(sec: number) {
     const t = Math.min(Math.max(sec, 0), end);
     sourceTime.value = t;
     if (el) el.currentTime = t + NUDGE;
+}
+
+// ---- Marks (Source) --------------------------------------------------------
+
+const { alt } = useModifierLabels();
+
+/** in and out in frames of the item in Source; cleared when it changes */
+const sourceMarks = ref<Marks>({});
+// The same setting as the source card's: adding without marks adds what it
+// adds.
+const keepGaps = useLocalStorage("roughCut.keepGaps", true);
+const sourceFrames = computed(() => Number(props.source?.durationFrames ?? 0n));
+const canMark = computed(
+    () =>
+        !!props.source &&
+        !props.source.unsupported &&
+        sourceFps.value > 0 &&
+        sourceFrames.value > 0,
+);
+const marked = computed(() =>
+    markedRange(sourceMarks.value, sourceFrames.value),
+);
+/** what adding from Source puts in the cut; empty while it can't */
+const sourceClips = computed<RoughCutSegment[]>(() => {
+    if (!props.canAdd || !canMark.value || !props.source) return [];
+    return markedClips(
+        props.source.VXID,
+        sourceFrames.value,
+        sourceFps.value,
+        props.source.chapters,
+        sourceMarks.value,
+        keepGaps.value,
+    ).map((c) => create(RoughCutSegmentSchema, c));
+});
+
+/** the frame shown in Source */
+function sourceFrame() {
+    return Math.min(
+        secondsToFrames(sourceTime.value, sourceFps.value),
+        Math.max(0, sourceFrames.value - 1),
+    );
+}
+function markIn() {
+    if (canMark.value)
+        sourceMarks.value = setMarkIn(sourceMarks.value, sourceFrame());
+}
+function markOut() {
+    if (canMark.value)
+        sourceMarks.value = setMarkOut(sourceMarks.value, sourceFrame());
+}
+function clearIn() {
+    sourceMarks.value = { ...sourceMarks.value, in: undefined };
+}
+function clearOut() {
+    sourceMarks.value = { ...sourceMarks.value, out: undefined };
+}
+function clearMarks() {
+    sourceMarks.value = {};
+}
+
+function addFromSource(where: "playhead" | "end") {
+    if (sourceClips.value.length) emit("add", sourceClips.value, where);
+}
+
+function onMarksDragStart(e: DragEvent) {
+    // A small label under the pointer instead of a picture of the card.
+    startClipsDrag(e, sourceClips.value, dragImage.value);
+}
+
+const dragImage = useTemplateRef<HTMLElement>("dragImage");
+const dragClass = computed(() =>
+    sourceClips.value.length ? "cursor-grab active:cursor-grabbing" : "",
+);
+
+// The marked part over the scrub bar, in % of the item.
+const markBand = computed(() => {
+    const r = marked.value;
+    const n = sourceFrames.value;
+    if (mode.value !== "source" || !r || n <= 0) return undefined;
+    return {
+        left: (r.lo / n) * 100,
+        width: ((r.hi - r.lo) / n) * 100,
+        hasIn: sourceMarks.value.in !== undefined,
+        hasOut: sourceMarks.value.out !== undefined,
+    };
+});
+
+/** the card's fields: in and out as Mediabanken's timecode (undefined when
+ * not set), and the length of what adding puts in the cut */
+const marksView = computed(() => {
+    const fpsS = sourceFps.value;
+    const start = Number(props.source?.startFrames ?? 0n);
+    const tc = (f: number) => framesToTimecode(start + f, fpsS);
+    const m = sourceMarks.value;
+    const r = marked.value;
+    return {
+        inTc: m.in !== undefined ? tc(m.in) : undefined,
+        outTc: m.out !== undefined ? tc(m.out - 1) : undefined,
+        length: framesToDuration(
+            r ? r.hi - r.lo : sourceFrames.value,
+            fpsS,
+            true,
+        ),
+        marked: !!r,
+        // what a drag carries: the marked part, else the whole item
+        from: tc(r ? r.lo : 0),
+        to: tc((r ? r.hi : sourceFrames.value) - 1),
+    };
+});
+
+const markFields = computed(() => [
+    {
+        key: "in",
+        label: t("roughCut.player.marks.inLabel"),
+        tc: marksView.value.inTc,
+        title: t("roughCut.player.marks.in", { alt: alt.value }),
+        set: markIn,
+    },
+    {
+        key: "out",
+        label: t("roughCut.player.marks.outLabel"),
+        tc: marksView.value.outTc,
+        title: t("roughCut.player.marks.out", { alt: alt.value }),
+        set: markOut,
+    },
+]);
+
+/** A button's tooltip: what it adds (the marked part, or the whole video)
+ * and where. */
+function addHint(key: "insertHint" | "appendHint") {
+    const what = marksView.value.marked
+        ? t("roughCut.player.marks.whatMarked")
+        : t("roughCut.player.marks.whatWhole");
+    return t(`roughCut.player.marks.${key}`, { what });
 }
 
 // ---- Program ---------------------------------------------------------------
@@ -352,6 +514,21 @@ function pause() {
     playing.value = false;
     cancelAnimationFrame(raf);
     pauseVideos();
+    syncSourceTime();
+}
+
+function onSourcePause() {
+    if (mode.value !== "source") return;
+    playing.value = false;
+    syncSourceTime();
+}
+
+// The loop updates sourceTime only while playing: after a pause the video
+// may have moved on a little, and a mark must be the frame on screen.
+function syncSourceTime() {
+    const el = sourceEl.value;
+    if (mode.value === "source" && el && el.readyState > 0)
+        sourceTime.value = el.currentTime;
 }
 
 function togglePlay() {
@@ -463,7 +640,7 @@ const failedText = computed(() => {
         : "";
 });
 
-const marks = computed(() => {
+const clipMarks = computed(() => {
     const d = props.program.duration;
     if (mode.value !== "program" || d <= 0) return [];
     return entries.value.map((e, i) => ({
@@ -506,6 +683,36 @@ onKeyStroke(["ArrowLeft", "ArrowRight"], (event) => {
     if (shortcutTarget(event) !== "page") return;
     event.preventDefault();
     stepFrames(event.key === "ArrowRight" ? 1 : -1);
+});
+
+// Marks: I / O set, Alt+I / Alt+O / Alt+X clear (Source only); "," inserts
+// the Source marks at the playhead, also in Cut, since moving the playhead
+// on the timeline switches the player to Cut. The Alt keys go by the key's
+// place (event.code): on a Mac Alt+I types "ˆ".
+useEventListener(document, "keydown", (event: KeyboardEvent) => {
+    if (event.repeat) return;
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (isInDialog(event) || isTypingTarget(event)) return;
+    if (!event.altKey && event.key === ",") {
+        if (!sourceClips.value.length) return;
+        event.preventDefault();
+        addFromSource("playhead");
+        return;
+    }
+    if (mode.value !== "source") return;
+    let act: (() => void) | undefined;
+    if (event.altKey) {
+        if (event.code === "KeyI") act = clearIn;
+        else if (event.code === "KeyO") act = clearOut;
+        else if (event.code === "KeyX") act = clearMarks;
+    } else {
+        const k = event.key.toLowerCase();
+        if (k === "i") act = markIn;
+        else if (k === "o") act = markOut;
+    }
+    if (!act) return;
+    event.preventDefault();
+    act();
 });
 
 onMounted(() => {
@@ -576,7 +783,7 @@ defineExpose({ seekProgram, seekSource, pause });
                 @playing="sourceLoading = false"
                 @seeked="sourceLoading = false"
                 @error="sourceFailed = !!sourceSrc"
-                @pause="mode === 'source' && (playing = false)"
+                @pause="onSourcePause"
                 @ended="pause"
             />
             <!-- Written out twice: a string ref inside v-for gives an array. -->
@@ -646,9 +853,9 @@ defineExpose({ seekProgram, seekSource, pause });
         </div>
 
         <div class="flex flex-col gap-1">
-            <div v-if="marks.length" class="relative h-1.5">
+            <div v-if="clipMarks.length" class="relative h-1.5">
                 <div
-                    v-for="m in marks"
+                    v-for="m in clipMarks"
                     :key="m.key"
                     class="absolute inset-y-0 rounded-full border-x border-black/40"
                     :class="[
@@ -660,14 +867,136 @@ defineExpose({ seekProgram, seekSource, pause });
                     :style="{ left: `${m.left}%`, width: `${m.width}%` }"
                 />
             </div>
+            <div v-else-if="mode === 'source'" class="relative h-1.5">
+                <div
+                    v-if="markBand"
+                    class="bg-primary-contrast/60 absolute inset-y-0 border-white"
+                    :class="[
+                        markBand.hasIn
+                            ? 'rounded-l-none border-l-2'
+                            : 'rounded-l-full',
+                        markBand.hasOut
+                            ? 'rounded-r-none border-r-2'
+                            : 'rounded-r-full',
+                    ]"
+                    :style="{
+                        left: `${markBand.left}%`,
+                        width: `${markBand.width}%`,
+                    }"
+                />
+            </div>
             <DesignSlider
                 v-model="scrub"
+                prominent
                 :min="0"
                 :max="Math.max(duration, 0.001)"
                 :step="fps ? 1 / fps : 0.04"
                 :disabled="!duration || empty"
                 :aria-label="t('roughCut.player.position')"
             />
+        </div>
+
+        <!-- The drag image: drawn off screen, only its picture is used. -->
+        <div
+            v-if="mode === 'source' && canMark"
+            ref="dragImage"
+            class="bg-surface-raise border-primary-contrast text-body-3 text-text-default pointer-events-none fixed -top-96 -left-96 flex items-center gap-2 rounded-lg border px-2.5 py-1 font-mono whitespace-nowrap tabular-nums shadow-lg"
+            aria-hidden="true"
+        >
+            <span>{{ marksView.from }} – {{ marksView.to }}</span>
+            <span class="text-caption-1 text-text-hint font-sans">
+                {{ marksView.length }}
+            </span>
+        </div>
+
+        <!-- The part to add, as one card: what it is (in, out, length)
+             and where it can go. Only the grip and the length start a
+             drag, so a press on a button is always a click. -->
+        <div
+            v-if="mode === 'source' && canMark"
+            class="border-border-1 bg-surface-indent/50 flex flex-wrap items-center gap-x-1 gap-y-1 rounded-xl border p-1 transition-colors"
+            :class="
+                sourceClips.length
+                    ? 'hover:border-primary-contrast/60'
+                    : 'opacity-60'
+            "
+        >
+            <span
+                class="text-text-hint flex shrink-0 items-center self-stretch px-1"
+                :class="dragClass"
+                :draggable="sourceClips.length > 0"
+                :title="t('roughCut.player.marks.drag')"
+                @dragstart="onMarksDragStart"
+            >
+                <Icon name="tabler:grip-vertical" aria-hidden="true" />
+            </span>
+            <button
+                v-for="f in markFields"
+                :key="f.key"
+                type="button"
+                class="hover:bg-surface-raise ds-focus-ring flex items-baseline gap-1.5 rounded-lg px-2 py-1 text-left transition-colors"
+                :title="f.title"
+                @click="f.set"
+            >
+                <span class="text-caption-1 text-text-hint">{{ f.label }}</span>
+                <span
+                    class="text-body-3 font-mono tabular-nums"
+                    :class="f.tc ? 'text-text-default' : 'text-text-hint'"
+                >
+                    {{ f.tc ?? "--:--:--:--" }}
+                </span>
+            </button>
+            <span
+                class="text-caption-1 text-text-hint self-stretch px-1 leading-7 tabular-nums"
+                :class="dragClass"
+                :draggable="sourceClips.length > 0"
+                :title="
+                    (marksView.marked
+                        ? t('roughCut.player.marks.lengthMarked')
+                        : t('roughCut.player.marks.lengthWhole')) +
+                    '\n' +
+                    t('roughCut.player.marks.drag')
+                "
+                @dragstart="onMarksDragStart"
+            >
+                {{ marksView.length }}
+            </span>
+            <DesignButton
+                v-if="marksView.inTc || marksView.outTc"
+                variant="tertiary"
+                size="small"
+                icon="tabler:x"
+                :aria-label="t('roughCut.player.marks.clear', { alt })"
+                :title="t('roughCut.player.marks.clear', { alt })"
+                @click="clearMarks"
+            />
+            <span v-else class="text-caption-1 text-text-hint px-1">
+                {{ t("roughCut.player.marks.hint") }}
+            </span>
+            <div class="ml-auto flex items-center gap-1">
+                <DesignButton
+                    variant="secondary"
+                    size="small"
+                    :title="addHint('insertHint')"
+                    :disabled="!sourceClips.length"
+                    @click="addFromSource('playhead')"
+                >
+                    {{ t("roughCut.player.marks.insert") }}
+                    <kbd
+                        class="bg-surface-raise border-border-1 text-body-3 text-text-default ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded border px-1 font-mono leading-none font-bold"
+                        aria-hidden="true"
+                        >,</kbd
+                    >
+                </DesignButton>
+                <DesignButton
+                    variant="secondary"
+                    size="small"
+                    :label="t('roughCut.player.marks.append')"
+                    :title="addHint('appendHint')"
+                    :disabled="!sourceClips.length"
+                    @click="addFromSource('end')"
+                />
+            </div>
         </div>
 
         <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
