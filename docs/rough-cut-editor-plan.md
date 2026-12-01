@@ -216,6 +216,7 @@ Components in `components/rough-cut/`:
 |---|---|
 | `RoughCutAssetSearch` | A VXID box: paste an ID, show that item (title, length, FPS) with a slot for what to do with it; no browsing or filters (decision 19). **Done** for the intro/outro lists; Add clips adds "load into Source" |
 | `RoughCutChapterList` | `DesignCheckbox` rows, partial state "2:17 of 2:40" (**done**, see Phase 4) |
+| `RoughCutSourceClip` | The whole source as one row above the chapters: drag it onto the timeline, or "+" to add it at the end (**done**, see Phase 4) |
 | `RoughCutPlayer` | Source / Program via `DesignSegmentGroup`; two `<video>` elements that preload and swap at cuts; playback speed control (`playbackRate`); shows the asset's FPS (**done**, see Phase 2) |
 | `RoughCutSequenceInfo` | Title, FPS and duration of the cut |
 | `RoughCutTimeline` | Ruler, chapter lane, V1; split, trim handles, drag reorder, zoom, snap (**done**, see Phase 3). A1 waveform later |
@@ -509,6 +510,37 @@ the chapters and `chapter_id` were already there.
   (`portal_mf594493` = `sang`, `tale`, …); `portal_mf457300` (Export as
   Chapter) is set on none of them.
 
+**The whole source as a clip** (added 2026-12-01, after the Chapters ticket;
+`RoughCutSourceClip.vue`, `insertClip` / `clipDragData` /
+`clipFromDragData` / `fitClip` / `gapAtTime` / `gapTime` in
+`utils/roughCutTimeline.ts`):
+
+- **Why:** a draft starts empty, and ticking chapters was the only way to
+  fill it, so a meeting without chapters had no way in until Add clips.
+- **Above the chapters** ("Source"): the source's title, "The whole video"
+  and its length. Drag it onto the timeline (HTML drag and drop, type
+  `application/x-rough-cut-clip`, the clip as JSON) and it lands in the gap
+  under the pointer, with the same marker as a reorder (after the intro if
+  there are no clips yet), and the lane gets a ring while a drop is over it.
+  "+" adds it at the end. While a drop is over the timeline the clips are
+  held like during a reorder (a draft saved elsewhere waits), since the gap
+  is an index into them. Drag data is checked (whole numbers, int32
+  timebase, int64 samples) and the clip is kept within its source's length,
+  as any page can start a drag with that type. Either is one
+  undo step and selects the new clip; split, trim and delete then cut it
+  down. No chapter on the clip; the chapter list still shows chapters as
+  used, since that comes from what the clips cover.
+- The empty timeline says "Drag the source here", and mentions ticking
+  chapters only when the meeting has some.
+- Not filled automatically when there are no chapters: a cut emptied on
+  purpose would come back on the next open.
+- Add clips can reuse the drop for clips from the Source player (with I/O
+  marks) and from other videos.
+- Checked in the browser on the sandbox (`VX-519665`, no chapters): dropped
+  on the empty timeline, "+" added a second at the end, a drop at the start
+  became clip 1; undo three times emptied it again and the draft saved.
+  With only an intro, the drop landed after it.
+
 Done in [Intro and outro lists](https://app.clickup.com/t/124kk1zfwu5)
 (`components/rough-cut/RoughCutIntroOutro.vue`, `RoughCutAssetSearch.vue`,
 `backend/cmd/server/roughcut_intro_outro.go`):
@@ -693,7 +725,7 @@ Still to do in Phase 5:
 - **Go:** unit tests for time maths and sequence building; handler tests with a
   fake `MediaSource` (pattern: `editorial_test.go`).
 - **Frontend:** vitest for `roughCutTime`, `roughCutProgram`, `roughCutTimeline` (split, trim,
-  reorder, chapter spans, snap) and `useRoughCut` (undo/redo, saving) (**done**).
+  reorder, insert, drag data, gap position, chapter spans, snap) and `useRoughCut` (undo/redo, saving) (**done**).
 - **End to end (manual):** cut a real meeting, save, run Export, compare the rendered file
   to the timeline.
 

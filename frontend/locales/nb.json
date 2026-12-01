@@ -529,6 +529,12 @@
             "savedAs": "Lagret i Mediabanken som {vxid}",
             "notSaved": "Ikke lagret i Mediabanken ennå",
             "chapters": "Kapitler",
+            "sourceClip": {
+                "heading": "Kilde",
+                "whole": "Hele videoen",
+                "drag": "Dra til tidslinjen for å legge den inn der",
+                "add": "Legg hele videoen til på slutten av klippen"
+            },
             "chapterList": {
                 "partly": "{used} av {total}",
                 "ofTotal": "av {total}",
@@ -601,7 +607,8 @@
             "zoomOut": "Zoom ut",
             "zoomIn": "Zoom inn",
             "fit": "Vis hele klippen",
-            "empty": "Klippen er tom.",
+            "empty": "Klippen er tom. Dra kilden hit, eller kryss av kapitler.",
+            "emptyNoChapters": "Klippen er tom. Dra kilden hit.",
             "intro": "Intro",
             "outro": "Outro",
             "trimIn": "Dra for å trimme starten",

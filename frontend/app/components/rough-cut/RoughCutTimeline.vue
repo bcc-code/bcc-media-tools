@@ -1,9 +1,14 @@
 <script setup lang="ts">
 // The timeline: one video track (intro, clips, outro) under a ruler and a
 // lane with the meeting's chapters. Split, delete, trim, drag to reorder,
-// zoom, undo/redo. Edits are emitted as a new list of clips (see
+// zoom, undo/redo, and drop a clip dragged in (CLIP_DRAG_TYPE, e.g. the whole
+// source) into a gap. Edits are emitted as a new list of clips (see
 // utils/roughCutTimeline.ts); the page applies them and rebuilds the program.
-import type { RoughCutSegment } from "~~/src/gen/api/v1/api_pb";
+import { create } from "@bufbuild/protobuf";
+import {
+    RoughCutSegmentSchema,
+    type RoughCutSegment,
+} from "~~/src/gen/api/v1/api_pb";
 import {
     isInDialog,
     isTypingTarget,
@@ -17,7 +22,13 @@ import {
     chapterBoundaries,
     chapterEdges,
     chapterSpans,
+    CLIP_DRAG_TYPE,
     clipAt,
+    clipFromDragData,
+    fitClip,
+    gapAtTime,
+    gapTime,
+    insertClip,
     moveClip,
     movedIndex,
     removeClip,
@@ -258,9 +269,12 @@ type Drag =
           frame: number;
       };
 const drag = shallowRef<Drag>();
-// After the handler that ends a drag, so its edit comes first.
+/** the gap a clip dragged in from outside (HTML drag and drop) would land in */
+const dropGap = ref<number>();
+// After the handler that ends a drag, so its edit comes first. A drop holds
+// the clips too: its gap is an index into them.
 watch(
-    () => drag.value !== undefined,
+    () => drag.value !== undefined || dropGap.value !== undefined,
     (on) => emit("dragging", on),
 );
 
@@ -375,20 +389,49 @@ function seekTo(sec: number) {
 
 /** The gap (between clips) nearest to program time sec. */
 function gapAt(sec: number): number {
-    for (const e of props.program.entries) {
-        if (e.kind !== "clip") continue;
-        if (sec < (e.startSec + e.endSec) / 2) return e.clipIndex;
-    }
-    return props.clips.length;
+    return gapAtTime(props.program, props.clips.length, sec);
 }
 
 /** x of a gap's marker */
 function gapX(gap: number): number {
-    const clipsIn = props.program.entries.filter((e) => e.kind === "clip");
-    const at = clipsIn.find((e) => e.clipIndex === gap);
-    if (at) return x(at.startSec);
-    const last = clipsIn.at(-1);
-    return x(last ? last.endSec : 0);
+    return x(gapTime(props.program, gap));
+}
+
+// ---- Drop: a clip dragged in from outside (the whole source) ----------------
+
+function isClipDrag(e: DragEvent) {
+    return !!e.dataTransfer?.types.includes(CLIP_DRAG_TYPE);
+}
+
+function onDragOver(e: DragEvent) {
+    if (!isClipDrag(e) || drag.value) return;
+    e.preventDefault();
+    e.dataTransfer!.dropEffect = "copy";
+    if (duration.value <= 0) {
+        dropGap.value = props.clips.length;
+        return;
+    }
+    const rect = scroller.value!.getBoundingClientRect();
+    dropGap.value = gapAt(secAtView(e.clientX - rect.left));
+}
+
+function onDragLeave(e: DragEvent) {
+    const into = e.relatedTarget as Node | null;
+    if (!into || !(e.currentTarget as Node).contains(into))
+        dropGap.value = undefined;
+}
+
+function onDrop(e: DragEvent) {
+    const gap = dropGap.value;
+    dropGap.value = undefined;
+    if (!isClipDrag(e)) return;
+    e.preventDefault();
+    const data = clipFromDragData(e.dataTransfer!.getData(CLIP_DRAG_TYPE));
+    const clip = data && fitClip(data, props.sourceFrames[data.VXID]);
+    if (!clip || gap === undefined) return;
+    const list = [...props.clips];
+    const at = Math.min(Math.max(gap, 0), list.length);
+    emit("edit", insertClip(list, at, create(RoughCutSegmentSchema, clip)), at);
 }
 
 /** The source frame a trim edge is dragged to, snapped and kept in range. */
@@ -612,14 +655,28 @@ onKeyStroke("Escape", () => {
         <div
             ref="scroller"
             class="bg-surface-indent scrollbar-minimal relative min-h-0 grow overflow-x-auto overflow-y-hidden rounded-xl select-none"
+            :class="
+                dropGap !== undefined
+                    ? 'ring-primary-contrast ring-2 ring-inset'
+                    : ''
+            "
             @scroll="scrollLeft = ($event.target as HTMLElement).scrollLeft"
             @wheel="onWheel"
+            @dragover="onDragOver"
+            @dragleave="onDragLeave"
+            @drop="onDrop"
         >
             <p
                 v-if="duration <= 0"
-                class="text-caption-1 text-text-hint flex h-full items-center justify-center"
+                class="text-caption-1 text-text-hint flex h-full items-center justify-center px-4 text-center"
             >
-                {{ t("roughCut.timeline.empty") }}
+                {{
+                    t(
+                        chapters.length
+                            ? "roughCut.timeline.empty"
+                            : "roughCut.timeline.emptyNoChapters",
+                    )
+                }}
             </p>
             <div
                 v-else
@@ -746,9 +803,11 @@ onKeyStroke("Escape", () => {
 
                 <!-- Where a dragged clip will land -->
                 <div
-                    v-if="drag?.kind === 'move'"
+                    v-if="drag?.kind === 'move' || dropGap !== undefined"
                     class="bg-primary-contrast pointer-events-none absolute top-14 bottom-2 z-20 w-0.5 -translate-x-1/2"
-                    :style="{ left: `${gapX(drag.gap)}px` }"
+                    :style="{
+                        left: `${gapX(drag?.kind === 'move' ? drag.gap : dropGap!)}px`,
+                    }"
                 />
                 <div
                     v-if="trimLabel"

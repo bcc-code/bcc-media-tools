@@ -115,6 +115,111 @@ export function movedIndex(from: number, gap: number): number {
 }
 
 /**
+ * Inserts clip into gap `gap` (0 = before the first clip, clips.length =
+ * after the last; clamped). The clip lands at the clamped gap's index.
+ */
+export function insertClip<T extends TimelineClip>(
+    clips: T[],
+    gap: number,
+    clip: T,
+): T[] {
+    const g = Math.min(Math.max(gap, 0), clips.length);
+    return [...clips.slice(0, g), clip, ...clips.slice(g)];
+}
+
+/**
+ * The drag-and-drop type of a clip dragged onto the timeline (e.g. the
+ * whole source from the chapters panel). Its data is clipDragData's JSON.
+ */
+export const CLIP_DRAG_TYPE = "application/x-rough-cut-clip";
+
+/** A clip as drag data (bigints as strings). */
+export function clipDragData(clip: TimelineClip): string {
+    return JSON.stringify({
+        VXID: clip.VXID,
+        inSamples: clip.inSamples.toString(),
+        outSamples: clip.outSamples.toString(),
+        timebase: clip.timebase,
+        chapterId: clip.chapterId,
+    });
+}
+
+/** The clip in drag data, or undefined if it isn't a usable clip. */
+export function clipFromDragData(data: string): TimelineClip | undefined {
+    try {
+        const v = JSON.parse(data) as Record<string, unknown>;
+        if (typeof v.VXID !== "string" || !v.VXID) return undefined;
+        // a whole number of samples per second (int32 in the API)
+        const tb = v.timebase;
+        if (typeof tb !== "number" || !Number.isInteger(tb) || tb <= 0)
+            return undefined;
+        if (tb > 2 ** 31 - 1) return undefined;
+        const whole = /^\d{1,18}$/; // fits int64
+        if (typeof v.inSamples !== "string" || !whole.test(v.inSamples))
+            return undefined;
+        if (typeof v.outSamples !== "string" || !whole.test(v.outSamples))
+            return undefined;
+        const inSamples = BigInt(v.inSamples);
+        const outSamples = BigInt(v.outSamples);
+        if (outSamples <= inSamples) return undefined;
+        return {
+            VXID: v.VXID,
+            inSamples,
+            outSamples,
+            timebase: tb,
+            chapterId: typeof v.chapterId === "string" ? v.chapterId : "",
+        };
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * The clip kept within its source (0..sourceFrames, as trimClip): the out
+ * point is pulled in to the end; undefined if nothing of it is left. With
+ * sourceFrames unknown the clip is taken as it is.
+ */
+export function fitClip<T extends TimelineClip>(
+    clip: T,
+    sourceFrames?: number,
+): T | undefined {
+    if (!sourceFrames || sourceFrames <= 0) return clip;
+    const end = BigInt(sourceFrames);
+    if (clip.outSamples <= end) return clip;
+    if (clip.inSamples >= end) return undefined;
+    return { ...clip, outSamples: end };
+}
+
+/**
+ * The gap (between clips) nearest to program time sec: the clip whose middle
+ * is after it, else after the last of clipCount clips.
+ */
+export function gapAtTime(
+    program: Program,
+    clipCount: number,
+    sec: number,
+): number {
+    for (const e of program.entries) {
+        if (e.kind !== "clip") continue;
+        if (sec < (e.startSec + e.endSec) / 2) return e.clipIndex;
+    }
+    return clipCount;
+}
+
+/**
+ * Program time of gap `gap`: where clip `gap` starts, else the end of the
+ * last clip, else the end of the intro (no clips yet), else 0.
+ */
+export function gapTime(program: Program, gap: number): number {
+    const clipsIn = program.entries.filter((e) => e.kind === "clip");
+    const at = clipsIn.find((e) => e.clipIndex === gap);
+    if (at) return at.startSec;
+    const before =
+        clipsIn.at(-1) ?? program.entries.find((e) => e.kind === "intro");
+    return before ? before.endSec : 0;
+}
+
+/**
  * The clip at program time t and the source frame shown there, for split at
  * playhead. undefined over the intro, the outro or an empty program.
  */

@@ -9,6 +9,12 @@ import {
     chapterEdges,
     chapterSpans,
     clipAt,
+    clipDragData,
+    clipFromDragData,
+    fitClip,
+    gapAtTime,
+    gapTime,
+    insertClip,
     moveClip,
     movedIndex,
     removeChapter,
@@ -163,6 +169,112 @@ describe("moveClip", () => {
         expect(movedIndex(0, 4)).toBe(3);
         expect(movedIndex(3, 0)).toBe(0);
         expect(movedIndex(2, 1)).toBe(1);
+    });
+});
+
+describe("insertClip", () => {
+    const a = clip("A", 0, 10);
+    const b = clip("B", 0, 10);
+    const n = clip("N", 0, 5);
+    it("inserts into a gap", () => {
+        expect(insertClip([a, b], 0, n)).toEqual([n, a, b]);
+        expect(insertClip([a, b], 1, n)).toEqual([a, n, b]);
+        expect(insertClip([a, b], 2, n)).toEqual([a, b, n]);
+    });
+    it("clamps the gap and fills an empty cut", () => {
+        expect(insertClip([a], 9, n)).toEqual([a, n]);
+        expect(insertClip([a], -1, n)).toEqual([n, a]);
+        expect(insertClip([], 0, n)).toEqual([n]);
+    });
+    it("leaves the list it was given alone", () => {
+        const list = [a, b];
+        insertClip(list, 1, n);
+        expect(list).toEqual([a, b]);
+    });
+});
+
+describe("clip drag data", () => {
+    it("round-trips a clip, bigints included", () => {
+        const c = clip("VX-1", 0, 169_800, 50, "ch");
+        expect(clipFromDragData(clipDragData(c))).toEqual(c);
+    });
+    it("rejects data that isn't a usable clip", () => {
+        const ok = JSON.parse(clipDragData(clip("VX-1", 0, 10)));
+        for (const bad of [
+            "",
+            "not json",
+            "null",
+            JSON.stringify({ ...ok, VXID: "" }),
+            JSON.stringify({ ...ok, timebase: 0 }),
+            JSON.stringify({ ...ok, inSamples: 10 }),
+            JSON.stringify({ ...ok, outSamples: "x" }),
+            JSON.stringify({ ...ok, inSamples: "10", outSamples: "10" }),
+            JSON.stringify({ ...ok, inSamples: "-1" }),
+            JSON.stringify({ ...ok, inSamples: "" }),
+            JSON.stringify({ ...ok, outSamples: "1.5" }),
+            JSON.stringify({ ...ok, outSamples: "1e3" }),
+            JSON.stringify({ ...ok, outSamples: "9".repeat(19) }),
+            JSON.stringify({ ...ok, timebase: 25.5 }),
+            JSON.stringify({ ...ok, timebase: 2 ** 31 }),
+        ])
+            expect(clipFromDragData(bad), bad).toBeUndefined();
+    });
+    it("defaults a missing chapter to none", () => {
+        const { chapterId: _, ...rest } = JSON.parse(
+            clipDragData(clip("VX-1", 0, 10)),
+        );
+        expect(clipFromDragData(JSON.stringify(rest))?.chapterId).toBe("");
+    });
+});
+
+describe("fitClip", () => {
+    const c = clip("A", 100, 500);
+    it("keeps a clip that fits, or with the length unknown", () => {
+        expect(fitClip(c, 500)).toBe(c);
+        expect(fitClip(c, undefined)).toBe(c);
+        expect(fitClip(c, 0)).toBe(c);
+    });
+    it("pulls the out point in to the end of the source", () => {
+        expect(frames([fitClip(c, 300)!])).toEqual([["A", 100, 300]]);
+    });
+    it("drops a clip that starts at or after the end", () => {
+        expect(fitClip(c, 100)).toBeUndefined();
+        expect(fitClip(c, 50)).toBeUndefined();
+    });
+});
+
+describe("gap position", () => {
+    // intro 0–2 s, A 2–6 s, B 6–7 s
+    const withIntro = buildProgram(
+        [clip("A", 100, 200), clip("B", 50, 100, 50)],
+        { vxid: "I", fps: 25, durationFrames: 50 },
+    );
+    it("finds the gap nearest a time, by each clip's middle", () => {
+        expect(gapAtTime(withIntro, 2, 0)).toBe(0); // over the intro
+        expect(gapAtTime(withIntro, 2, 3.9)).toBe(0);
+        expect(gapAtTime(withIntro, 2, 4.1)).toBe(1);
+        expect(gapAtTime(withIntro, 2, 6.6)).toBe(2);
+    });
+    it("places a gap at a clip's start, else after the last clip", () => {
+        expect(gapTime(withIntro, 0)).toBe(2);
+        expect(gapTime(withIntro, 1)).toBe(6);
+        expect(gapTime(withIntro, 2)).toBe(7);
+    });
+    it("places the only gap after the intro, or at 0", () => {
+        const introOnly = buildProgram([], {
+            vxid: "I",
+            fps: 25,
+            durationFrames: 50,
+        });
+        expect(gapAtTime(introOnly, 0, 1)).toBe(0);
+        expect(gapTime(introOnly, 0)).toBe(2);
+        const outroOnly = buildProgram([], undefined, {
+            vxid: "O",
+            fps: 25,
+            durationFrames: 50,
+        });
+        expect(gapTime(outroOnly, 0)).toBe(0);
+        expect(gapTime(buildProgram([]), 0)).toBe(0);
     });
 });
 

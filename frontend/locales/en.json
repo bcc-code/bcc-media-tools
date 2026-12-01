@@ -529,6 +529,12 @@
             "savedAs": "Saved to Mediabanken as {vxid}",
             "notSaved": "Not saved to Mediabanken yet",
             "chapters": "Chapters",
+            "sourceClip": {
+                "heading": "Source",
+                "whole": "The whole video",
+                "drag": "Drag onto the timeline to add it there",
+                "add": "Add the whole video at the end of the cut"
+            },
             "chapterList": {
                 "partly": "{used} of {total}",
                 "ofTotal": "of {total}",
@@ -601,7 +607,8 @@
             "zoomOut": "Zoom out",
             "zoomIn": "Zoom in",
             "fit": "Show the whole cut",
-            "empty": "The cut is empty.",
+            "empty": "The cut is empty. Drag the source here, or tick chapters.",
+            "emptyNoChapters": "The cut is empty. Drag the source here.",
             "intro": "Intro",
             "outro": "Outro",
             "trimIn": "Drag to trim the start",

@@ -11,6 +11,7 @@ import type {
     RoughCutAsset,
     RoughCutChapter,
     RoughCutPresence,
+    RoughCutSegment,
 } from "~~/src/gen/api/v1/api_pb";
 import type { Playhead, ProgramBookend } from "~/utils/roughCutProgram";
 
@@ -308,6 +309,12 @@ function findChapter(clipIndex: number, chapter: RoughCutChapter) {
     if (sec !== undefined) seekProgram(sec);
 }
 
+/** Adds clip at the end of the cut, selected. */
+function addAtEnd(clip: RoughCutSegment) {
+    const segs = cut.segments.value;
+    cut.apply([...segs, clip], segs.length);
+}
+
 /** Shows the meeting at sec (seconds in the file) in the Source player. */
 async function showSource(sec: number) {
     playerMode.value = "source";
@@ -533,6 +540,15 @@ const panel =
             >
                 <section :class="[panel, 'md:min-h-0']">
                     <h2 class="text-title-3 text-text-default">
+                        {{ t("roughCut.editor.sourceClip.heading") }}
+                    </h2>
+                    <RoughCutSourceClip
+                        :asset="asset"
+                        :vxid="draft.sourceVxid"
+                        :disabled="!!(errorText || unsupported)"
+                        @add="addAtEnd"
+                    />
+                    <h2 class="text-title-3 text-text-default mt-2">
                         {{ t("roughCut.editor.chapters") }}
                     </h2>
                     <RoughCutChapterList
