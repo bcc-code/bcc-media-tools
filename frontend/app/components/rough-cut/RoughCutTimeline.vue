@@ -45,6 +45,8 @@ interface Props {
     sourceFrames: Record<string, number>;
     canUndo: boolean;
     canRedo: boolean;
+    /** clips to highlight (indexes), e.g. a chapter hovered in the list */
+    highlight?: readonly number[];
 }
 
 const props = defineProps<Props>();
@@ -58,6 +60,9 @@ const emit = defineEmits<{
     /** a press or drag on a clip is on (true) or over (false); the clips
      * must not change meanwhile, the drag holds their indexes */
     dragging: [on: boolean];
+    /** the clip under the pointer (index), or -1; the chapter list
+     * highlights its chapters */
+    hover: [clipIndex: number];
 }>();
 
 const { t } = useI18n();
@@ -667,6 +672,15 @@ onKeyStroke("Escape", () => {
                         v-for="item in items"
                         :key="item.key"
                         :data-entry="item.index"
+                        @mouseenter="
+                            emit(
+                                'hover',
+                                item.entry.kind === 'clip'
+                                    ? item.entry.clipIndex
+                                    : -1,
+                            )
+                        "
+                        @mouseleave="emit('hover', -1)"
                         class="group absolute inset-y-0 flex flex-col justify-between overflow-hidden"
                         :class="[
                             boxes[item.index]!.narrow
@@ -678,7 +692,10 @@ onKeyStroke("Escape", () => {
                             item.entry.kind === 'clip' &&
                             item.entry.clipIndex === selected
                                 ? 'ring-primary-contrast ring-2'
-                                : '',
+                                : item.entry.kind === 'clip' &&
+                                    highlight?.includes(item.entry.clipIndex)
+                                  ? 'bg-primary-contrast/45'
+                                  : '',
                             drag?.kind === 'move' &&
                             drag.clipIndex === item.entry.clipIndex &&
                             item.entry.kind === 'clip'

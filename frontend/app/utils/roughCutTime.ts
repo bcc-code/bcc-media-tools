@@ -46,3 +46,23 @@ function gcd(a: number, b: number): number {
     while (b) [a, b] = [b, a % b];
     return a;
 }
+
+/** Frames at fps as a short length: "2:17", or "1:02:17" from an hour (whole
+ * seconds, rounded down). withFrames adds the frames: "2:17.12". */
+export function framesToDuration(
+    frames: bigint | number,
+    fps: number,
+    withFrames = false,
+): string {
+    if (!fps || fps <= 0) return "-:--";
+    const all = Math.max(0, Math.floor(Number(frames)));
+    let s = Math.floor(all / fps);
+    const ss = String(s % 60).padStart(2, "0");
+    s = Math.floor(s / 60);
+    const out =
+        s < 60
+            ? `${s}:${ss}`
+            : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}:${ss}`;
+    if (!withFrames) return out;
+    return `${out}.${String(all % fps).padStart(2, "0")}`;
+}

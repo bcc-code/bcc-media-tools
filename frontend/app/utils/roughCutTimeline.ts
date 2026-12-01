@@ -263,3 +263,243 @@ export function rulerStep(pxPerSec: number, minPx = 80): number {
 function clamp(v: bigint, lo: bigint, hi: bigint): bigint {
     return v < lo ? lo : v > hi ? hi : v;
 }
+
+// ── Chapters as checkboxes ────────────────────────────────
+// A chapter is used as far as the meeting's clips cover it, whatever chapter
+// the clips were added from (a split, a trim or a clip added by hand counts
+// too). Frames here are the chapter's: frames at chapterFps from the start
+// of the meeting's file.
+
+/** How much of a chapter the cut uses: frames at the chapter's fps. */
+export interface ChapterUsage {
+    usedFrames: number;
+    totalFrames: number;
+    state: "none" | "partial" | "full";
+}
+
+/** [from, to) in frames at the chapter's fps. */
+type Range = [number, number];
+
+// The last covered ranges worked out per list of clips: the chapter list
+// asks for every chapter of the same (unchanged) list.
+const coveredCache = new WeakMap<
+    readonly TimelineClip[],
+    { meetingVxid: string; chapterFps: number; ranges: Range[] }
+>();
+
+/** The parts of the meeting the clips cover, joined, in meeting order. */
+function coveredRanges(
+    clips: readonly TimelineClip[],
+    meetingVxid: string,
+    chapterFps: number,
+): Range[] {
+    const hit = coveredCache.get(clips);
+    if (hit && hit.meetingVxid === meetingVxid && hit.chapterFps === chapterFps)
+        return hit.ranges;
+    const ranges = computeCoveredRanges(clips, meetingVxid, chapterFps);
+    coveredCache.set(clips, { meetingVxid, chapterFps, ranges });
+    return ranges;
+}
+
+function computeCoveredRanges(
+    clips: readonly TimelineClip[],
+    meetingVxid: string,
+    chapterFps: number,
+): Range[] {
+    const ranges = clips
+        .filter((c) => c.VXID === meetingVxid && c.timebase > 0)
+        .map((c): Range => {
+            const scale = chapterFps / c.timebase;
+            return [
+                Math.round(Number(c.inSamples) * scale),
+                Math.round(Number(c.outSamples) * scale),
+            ];
+        })
+        .filter(([lo, hi]) => hi > lo)
+        .sort((a, b) => a[0] - b[0]);
+    const out: Range[] = [];
+    for (const r of ranges) {
+        const last = out.at(-1);
+        if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
+        else out.push([...r]);
+    }
+    return out;
+}
+
+/** The parts of a chapter the clips don't cover, in meeting order. */
+function chapterGaps(
+    clips: TimelineClip[],
+    meetingVxid: string,
+    chapter: TimelineChapter,
+    chapterFps: number,
+): Range[] {
+    const cIn = Number(chapter.inFrames);
+    const cOut = Number(chapter.outFrames);
+    const gaps: Range[] = [];
+    let at = cIn;
+    for (const [lo, hi] of coveredRanges(clips, meetingVxid, chapterFps)) {
+        if (hi <= at) continue;
+        if (lo >= cOut) break;
+        if (lo > at) gaps.push([at, lo]);
+        at = Math.max(at, hi);
+    }
+    if (at < cOut) gaps.push([at, cOut]);
+    return gaps;
+}
+
+/** How much of the chapter the meeting's clips cover (each frame once). */
+export function chapterUsage(
+    clips: TimelineClip[],
+    meetingVxid: string,
+    chapter: TimelineChapter,
+    chapterFps: number,
+): ChapterUsage {
+    const totalFrames = Math.max(
+        0,
+        Number(chapter.outFrames - chapter.inFrames),
+    );
+    if (chapterFps <= 0 || totalFrames === 0)
+        return { usedFrames: 0, totalFrames, state: "none" };
+    const missing = chapterGaps(clips, meetingVxid, chapter, chapterFps).reduce(
+        (n, [lo, hi]) => n + hi - lo,
+        0,
+    );
+    const usedFrames = totalFrames - missing;
+    return {
+        usedFrames,
+        totalFrames,
+        state:
+            usedFrames <= 0
+                ? "none"
+                : usedFrames >= totalFrames
+                  ? "full"
+                  : "partial",
+    };
+}
+
+/**
+ * Adds the parts of the chapter the cut doesn't use yet (all of it, for an
+ * unused chapter) as clips from the meeting, each in meeting order: before
+ * the first clip from the meeting that starts later in the meeting, else
+ * after the last clip from the meeting, else at the end. `make` builds a
+ * clip of the list's type. Returns the new list and the index of the first
+ * clip added; the same array (and -1) when nothing is missing.
+ */
+export function addChapter<T extends TimelineClip>(
+    clips: T[],
+    meetingVxid: string,
+    chapter: TimelineChapter,
+    chapterFps: number,
+    make: (clip: TimelineClip) => T,
+): { clips: T[]; index: number } {
+    if (chapterFps <= 0) return { clips, index: -1 };
+    const gaps = chapterGaps(clips, meetingVxid, chapter, chapterFps);
+    let out = clips;
+    let first = -1;
+    for (const [lo, hi] of gaps) {
+        const startOf = (c: TimelineClip) =>
+            (Number(c.inSamples) * chapterFps) / c.timebase;
+        let at = out.findIndex(
+            (c) => c.VXID === meetingVxid && c.timebase > 0 && startOf(c) > lo,
+        );
+        if (at < 0) {
+            const last = out.findLastIndex((c) => c.VXID === meetingVxid);
+            at = last < 0 ? out.length : last + 1;
+        }
+        const added = make({
+            VXID: meetingVxid,
+            inSamples: BigInt(lo),
+            outSamples: BigInt(hi),
+            timebase: chapterFps,
+            chapterId: chapter.id,
+        });
+        out = [...out.slice(0, at), added, ...out.slice(at)];
+        if (first < 0 || at <= first) first = at;
+    }
+    return { clips: out, index: first };
+}
+
+/**
+ * Takes the chapter out of the cut: clips from the meeting lose the part
+ * inside it (a clip wholly inside is removed, one that overlaps is trimmed,
+ * one the chapter is in the middle of is split around it). What is left of
+ * a clip added from this chapter is no longer tagged with it. The same
+ * array when no clip covers the chapter.
+ */
+export function removeChapter<T extends TimelineClip>(
+    clips: T[],
+    meetingVxid: string,
+    chapter: TimelineChapter,
+    chapterFps: number,
+): T[] {
+    if (chapterFps <= 0) return clips;
+    let changed = false;
+    const out: T[] = [];
+    for (const c of clips) {
+        if (c.VXID !== meetingVxid || c.timebase <= 0) {
+            out.push(c);
+            continue;
+        }
+        // The chapter in the clip's own frames.
+        const scale = c.timebase / chapterFps;
+        const cIn = BigInt(Math.round(Number(chapter.inFrames) * scale));
+        const cOut = BigInt(Math.round(Number(chapter.outFrames) * scale));
+        if (cOut <= c.inSamples || cIn >= c.outSamples) {
+            out.push(c);
+            continue;
+        }
+        changed = true;
+        const chapterId = c.chapterId === chapter.id ? "" : c.chapterId;
+        if (cIn > c.inSamples) out.push({ ...c, outSamples: cIn, chapterId });
+        if (cOut < c.outSamples) out.push({ ...c, inSamples: cOut, chapterId });
+    }
+    return changed ? out : clips;
+}
+
+/**
+ * The clips (indexes, in cut order) that hold part of the chapter: clips
+ * from the meeting that overlap it by at least a frame.
+ */
+export function chapterClips(
+    clips: readonly TimelineClip[],
+    meetingVxid: string,
+    chapter: TimelineChapter,
+    chapterFps: number,
+): number[] {
+    if (chapterFps <= 0) return [];
+    const out: number[] = [];
+    clips.forEach((c, i) => {
+        if (c.VXID !== meetingVxid || c.timebase <= 0) return;
+        const scale = chapterFps / c.timebase;
+        const lo = Math.max(
+            Number(c.inSamples) * scale,
+            Number(chapter.inFrames),
+        );
+        const hi = Math.min(
+            Number(c.outSamples) * scale,
+            Number(chapter.outFrames),
+        );
+        if (hi > lo) out.push(i);
+    });
+    return out;
+}
+
+/**
+ * Where the chapter starts in clip clipIndex, in program seconds: the
+ * chapter's own start, or the clip's start when the clip begins inside the
+ * chapter. undefined when the clip isn't in the program.
+ */
+export function chapterStartInClip(
+    program: Program,
+    clipIndex: number,
+    chapter: TimelineChapter,
+    chapterFps: number,
+): number | undefined {
+    const e = program.entries.find(
+        (x) => x.kind === "clip" && x.clipIndex === clipIndex,
+    );
+    if (!e || chapterFps <= 0) return undefined;
+    const start = (Number(chapter.inFrames) * e.fps) / chapterFps;
+    const frame = Math.min(Math.max(start, e.inFrame), e.outFrame);
+    return e.startSec + (frame - e.inFrame) / e.fps;
+}

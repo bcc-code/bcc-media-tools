@@ -529,6 +529,14 @@
             "savedAs": "Saved to Mediabanken as {vxid}",
             "notSaved": "Not saved to Mediabanken yet",
             "chapters": "Chapters",
+            "chapterList": {
+                "partly": "{used} of {total}",
+                "ofTotal": "of {total}",
+                "none": "This meeting has no chapters in Mediabanken.",
+                "show": "Show {title} in Source",
+                "clips": "Clip {n} | Clips {n}",
+                "find": "Find {title} in the cut"
+            },
             "introOutro": "Intro and outro",
             "timeline": "Timeline",
             "comingSoon": "Coming in a later version of the editor.",

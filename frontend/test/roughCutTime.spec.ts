@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { clipsFrames, framesToTimecode } from "~/utils/roughCutTime";
+import {
+    clipsFrames,
+    framesToDuration,
+    framesToTimecode,
+} from "~/utils/roughCutTime";
 
 describe("framesToTimecode", () => {
     it("formats frames at the frame rate", () => {
@@ -35,5 +39,19 @@ describe("clipsFrames", () => {
         expect(
             clipsFrames([{ inSamples: 0n, outSamples: 3n, timebase: 50 }], 0),
         ).toBe(0);
+    });
+});
+
+describe("framesToDuration", () => {
+    it("shows minutes and seconds, with hours from an hour", () => {
+        expect(framesToDuration(137 * 25 + 24, 25)).toBe("2:17");
+        expect(framesToDuration(0, 50)).toBe("0:00");
+        expect(framesToDuration((3600 + 2 * 60 + 5) * 25, 25)).toBe("1:02:05");
+        expect(framesToDuration(100, 0)).toBe("-:--");
+    });
+
+    it("adds frames when asked", () => {
+        expect(framesToDuration(160 * 25 + 12, 25, true)).toBe("2:40.12");
+        expect(framesToDuration(3, 25, true)).toBe("0:00.03");
     });
 });

@@ -1,6 +1,6 @@
 # Rough Cut Editor — Implementation Plan
 
-> Status: **Building** (backend save, opening a meeting, the player, the timeline, drafts and the save dialog done) · Owner: Edvin Covaci · Target: internal/backoffice
+> Status: **Building** (backend save, opening a meeting, the player, the timeline, drafts, the save dialog and chapters done) · Owner: Edvin Covaci · Target: internal/backoffice
 >
 > **Source of truth for building the Rough Cut Editor (RCE).** What it does for
 > users: the ClickUp doc [RCE - First version](https://app.clickup.com/9004075864/docs/8cayjur-708495).
@@ -214,7 +214,7 @@ Components in `components/rough-cut/`:
 | Component | Notes |
 |---|---|
 | `RoughCutAssetSearch` | A VXID box: paste an ID, show that item (title, length, FPS) and load it into Source; no browsing or filters (decision 19) |
-| `RoughCutChapterList` | `DesignCheckbox` rows, partial state "2:17 of 2:40" |
+| `RoughCutChapterList` | `DesignCheckbox` rows, partial state "2:17 of 2:40" (**done**, see Phase 4) |
 | `RoughCutPlayer` | Source / Program via `DesignSegmentGroup`; two `<video>` elements that preload and swap at cuts; playback speed control (`playbackRate`); shows the asset's FPS (**done**, see Phase 2) |
 | `RoughCutSequenceInfo` | Title, FPS and duration of the cut |
 | `RoughCutTimeline` | Ruler, chapter lane, V1; split, trim handles, drag reorder, zoom, snap (**done**, see Phase 3). A1 waveform later |
@@ -244,7 +244,7 @@ with blocked-by links. Mapping to the phases below:
 | [Open a meeting in the editor](https://app.clickup.com/t/124kk1zfwu0) (**done** 2026-11-27) | 2 | Save a cut |
 | [Player](https://app.clickup.com/t/124kk1zfwu1) (**done** 2026-11-27) | 2 | Check saving |
 | [Timeline](https://app.clickup.com/t/124kk1zfwu2) (**done** 2026-11-27) | 3 | Player |
-| [Chapters](https://app.clickup.com/t/124kk1zfwu3) | 4 | Timeline |
+| [Chapters](https://app.clickup.com/t/124kk1zfwu3) (**done** 2026-11-30) | 4 | Timeline |
 | [Add clips from other videos](https://app.clickup.com/t/124kk1zfwu4) | 4 | Timeline |
 | [Intro and outro lists](https://app.clickup.com/t/124kk1zfwu5) | 4 | Timeline |
 | [Drafts](https://app.clickup.com/t/124kk1zfwu6) (**done** 2026-11-30) | 5 | Save a cut, Open a meeting |
@@ -440,7 +440,76 @@ Done in [Timeline](https://app.clickup.com/t/124kk1zfwu2)
 
 ### Phase 4 — Chapters, search, intro/outro
 
-- Chapter checkboxes ↔ segments, partial state.
+Done in [Chapters](https://app.clickup.com/t/124kk1zfwu3)
+(`components/rough-cut/RoughCutChapterList.vue`, `chapterUsage` /
+`addChapter` / `removeChapter` in `utils/roughCutTimeline.ts`). Frontend only:
+the chapters and `chapter_id` were already there.
+
+- **Ticked comes from the cut, not from `chapter_id`:** a chapter is as used
+  as the meeting's clips cover it (overlapping clips count once), whichever
+  chapter they were added from. So splits, trims and clips added by hand show
+  in the list too. Fully used → ticked; partly → a dash (`DesignCheckbox`
+  got an `indeterminate` prop) and "2:17 of 2:40" (`framesToDuration`,
+  whole seconds rounded down); unused → the chapter's length.
+- **Ticking** adds the parts of the chapter the cut doesn't use yet (all of
+  it, or the missing parts of a partly used one, decided for this ticket) as
+  clips from the meeting tagged with the chapter. Each goes in meeting order
+  (decision 9): before the first meeting clip that starts later in the
+  meeting, else after the last meeting clip, else at the end; clips from
+  other videos don't count. Missing parts are added as clips of their own
+  next to the existing ones (they play straight on, and the chapter lane
+  joins them), not by lengthening a clip. The first clip added is selected.
+- **Unticking** takes the chapter out of every meeting clip: a clip inside
+  it is removed, one that overlaps is trimmed, one it is in the middle of is
+  split around it. What is left of a clip added from that chapter loses the
+  tag (its title falls back to the item's).
+- Each tick or untick is one undo step and is saved like any edit.
+- **The list stays in meeting order**, also after clips are reordered on
+  the timeline (decided after the first version). Unticked chapters have no
+  place in the cut, a chapter can be in several clips, and meeting order
+  makes it predictable where a ticked chapter lands. Instead the list shows
+  where each chapter is in the cut:
+  - **Clip numbers:** under a used chapter, the numbers of the clips that
+    hold part of it, as on the timeline ("Clip 3", "Clips 2, 5";
+    `chapterClips`). They follow reorders.
+  - **Hover** (or keyboard focus) on a row highlights those clips on the
+    timeline with a background (`highlight` prop on `RoughCutTimeline`).
+  - **The other way round, the same way:** hovering a clip on the timeline
+    gives its chapters a background in the list (`hover` event,
+    `highlightClip`); the selected clip (clicked) gives them a border
+    (`selectedClip`), as a selected clip has on the timeline. The first
+    such chapter is scrolled into view.
+  - **Clicking the title** of a used chapter selects its first clip in the
+    cut and moves the playhead to where the chapter starts in it
+    (`chapterStartInClip`); for an unused chapter it shows the chapter's
+    start in the Source player.
+- No chapters (or they couldn't be read) → "This meeting has no chapters in
+  Mediabanken."
+- Tests: vitest (`roughCutTimeline.spec.ts`: usage incl. overlap and 50 fps
+  clips, meeting order when ticked out of order, filling a partly used
+  chapter, untick removing / trimming / splitting, other items left alone;
+  `chapterClips`, `chapterStartInClip`; `roughCutTime.spec.ts`:
+  `framesToDuration`).
+- Checked in the browser on the sandbox (`VX-465120`, three chapters, draft
+  of one clip over all three): unticking the 2nd and 1st left the gap clips,
+  ticking them back put them in meeting order (8:22:15 again); a split and
+  delete showed "0:48 of 1:48" with a dash, ticking it filled the missing
+  part; the title opened Source at the chapter; undo restored the draft.
+  `VX-465120` has no preview on the sandbox (the preview route answers 404).
+- **Test meeting with chapters that plays:** `VX-406972` (14 min, 25 fps,
+  8 chapters with small gaps between them; it also has an old-editor cut,
+  `VX-406983`). Ticking two chapters out of order put them in meeting order
+  and the cut played; with all 8 ticked, hovering a chapter highlighted its
+  clip and clicking it selected the clip and moved the playhead there;
+  hovering clip 5 gave its chapter a background in the list, and
+  selecting clip 6 gave its chapter a border. Other sandbox items with chapters and a preview:
+  `VX-401634` (33 min, 6), `VX-399900` (66 min, 8), `VX-424917` (83 min,
+  13). Found by searching Vidispine for the subclip type field
+  (`portal_mf594493` = `sang`, `tale`, …); `portal_mf457300` (Export as
+  Chapter) is set on none of them.
+
+Still to do in Phase 4:
+
 - VXID box (paste an ID, load it into Source), add whole asset / add at playhead or end.
 - Intro/outro picker, shown as first/last timeline items.
 

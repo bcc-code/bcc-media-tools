@@ -3,12 +3,13 @@
 // the cut; the player and timeline edit and play it. The page watches the
 // draft while it is open: who else has it open, and saves made elsewhere
 // (the last save wins). Save to Mediabanken opens RoughCutSaveDialog. The
-// chapters and intro/outro panels are filled in by later tickets
+// intro/outro panel is filled in by a later ticket
 // (docs/rough-cut-editor-plan.md §4 and §5).
 import { Code, ConnectError } from "@connectrpc/connect";
 import type {
     RoughCut,
     RoughCutAsset,
+    RoughCutChapter,
     RoughCutPresence,
 } from "~~/src/gen/api/v1/api_pb";
 import type { Playhead, ProgramBookend } from "~/utils/roughCutProgram";
@@ -30,9 +31,10 @@ const errorText = ref("");
 const playerMode = ref<"source" | "program">("source");
 // Not read in this template, so the page doesn't re-render as it moves.
 const playhead: Playhead = markRaw({ time: ref(0) });
-const player = useTemplateRef<{ seekProgram: (sec: number) => unknown }>(
-    "player",
-);
+const player = useTemplateRef<{
+    seekProgram: (sec: number) => unknown;
+    seekSource: (sec: number) => unknown;
+}>("player");
 
 const cut = useRoughCut({ onTake: toastTaken });
 const { canUseVault } = usePermissions();
@@ -286,6 +288,33 @@ function seekProgram(sec: number) {
     }
 }
 
+// The clips of the chapter hovered in the chapter list, and the clip
+// hovered on the timeline (its chapters are highlighted in the list).
+const highlighted = ref<number[]>([]);
+const hoveredClip = ref(-1);
+// An edit re-creates the timeline's clips without a mouseleave, so the
+// hovered index may now be another clip: forget it until the pointer moves.
+watch(cut.segments, () => (hoveredClip.value = -1));
+
+/** Selects clip clipIndex and shows where the chapter starts in it. */
+function findChapter(clipIndex: number, chapter: RoughCutChapter) {
+    cut.selected.value = clipIndex;
+    const sec = chapterStartInClip(
+        program.value,
+        clipIndex,
+        chapter,
+        asset.value?.frameRate ?? 0,
+    );
+    if (sec !== undefined) seekProgram(sec);
+}
+
+/** Shows the meeting at sec (seconds in the file) in the Source player. */
+async function showSource(sec: number) {
+    playerMode.value = "source";
+    await nextTick();
+    player.value?.seekSource(sec);
+}
+
 // The cut is shown at the meeting's frame rate.
 const fps = computed(() => asset.value?.frameRate ?? 0);
 const cutLength = computed(() =>
@@ -502,13 +531,23 @@ const panel =
             <div
                 class="grid min-h-0 grow grid-cols-1 gap-3 p-3 md:grid-cols-[16rem_1fr_16rem] md:grid-rows-[1fr_15rem]"
             >
-                <section :class="panel">
+                <section :class="[panel, 'md:min-h-0']">
                     <h2 class="text-title-3 text-text-default">
                         {{ t("roughCut.editor.chapters") }}
                     </h2>
-                    <p class="text-caption-1 text-text-hint">
-                        {{ t("roughCut.editor.comingSoon") }}
-                    </p>
+                    <RoughCutChapterList
+                        :chapters="asset?.chapters ?? []"
+                        :clips="cut.segments.value"
+                        :meeting-vxid="draft.sourceVxid"
+                        :fps="fps"
+                        :disabled="!!(errorText || unsupported)"
+                        @edit="cut.apply"
+                        @show="showSource"
+                        @find="findChapter"
+                        @highlight="highlighted = $event"
+                        :highlight-clip="hoveredClip"
+                        :selected-clip="cut.selected.value"
+                    />
                 </section>
                 <section :class="[panel, 'min-h-80']">
                     <RoughCutPlayer
@@ -542,11 +581,13 @@ const panel =
                         :source-frames="cutItems.sourceFrames"
                         :can-undo="cut.canUndo.value"
                         :can-redo="cut.canRedo.value"
+                        :highlight="highlighted"
                         @edit="cut.apply"
                         @seek="seekProgram"
                         @undo="cut.undo()"
                         @redo="cut.redo()"
                         @dragging="cut.hold"
+                        @hover="hoveredClip = $event"
                     />
                 </section>
             </div>

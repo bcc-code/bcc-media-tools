@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { buildProgram } from "~/utils/roughCutProgram";
 import {
+    addChapter,
     chapterBoundaries,
+    chapterClips,
+    chapterStartInClip,
+    chapterUsage,
     chapterEdges,
     chapterSpans,
     clipAt,
     moveClip,
     movedIndex,
+    removeChapter,
     removeClip,
     rulerStep,
     snapTime,
@@ -341,5 +346,191 @@ describe("rulerStep", () => {
         expect(rulerStep(1)).toBe(120);
         expect(rulerStep(0.01)).toBe(3600);
         expect(rulerStep(0)).toBe(3600);
+    });
+});
+
+const make = (c: TimelineClip) => c;
+const tagged = (clips: TimelineClip[]) =>
+    clips.map((c) => [
+        c.VXID,
+        Number(c.inSamples),
+        Number(c.outSamples),
+        c.chapterId,
+    ]);
+
+describe("chapterUsage", () => {
+    const ch = chapter("a", 100, 200);
+
+    it("is none, partial or full by the meeting clips covering it", () => {
+        expect(chapterUsage([], "M", ch, 25)).toEqual({
+            usedFrames: 0,
+            totalFrames: 100,
+            state: "none",
+        });
+        expect(chapterUsage([clip("M", 150, 300)], "M", ch, 25)).toEqual({
+            usedFrames: 50,
+            totalFrames: 100,
+            state: "partial",
+        });
+        expect(
+            chapterUsage([clip("M", 150, 200), clip("M", 0, 150)], "M", ch, 25)
+                .state,
+        ).toBe("full");
+    });
+
+    it("counts overlapping clips once and ignores other items", () => {
+        const clips = [
+            clip("M", 100, 160),
+            clip("M", 120, 170),
+            clip("X", 100, 200),
+        ];
+        expect(chapterUsage(clips, "M", ch, 25).usedFrames).toBe(70);
+    });
+
+    it("converts clips at another timebase to the chapter's frames", () => {
+        // 50 fps clip over frames 100..150 at 25 fps
+        expect(
+            chapterUsage([clip("M", 200, 300, 50)], "M", ch, 25).usedFrames,
+        ).toBe(50);
+    });
+});
+
+describe("addChapter", () => {
+    it("adds an unused chapter at the end of an empty cut", () => {
+        const out = addChapter([], "M", chapter("a", 100, 200), 25, make);
+        expect(tagged(out.clips)).toEqual([["M", 100, 200, "a"]]);
+        expect(out.index).toBe(0);
+    });
+
+    it("places chapters in meeting order, whatever order they are ticked in", () => {
+        let clips: TimelineClip[] = [];
+        for (const c of [
+            chapter("c", 500, 600),
+            chapter("a", 100, 200),
+            chapter("b", 300, 400),
+        ]) {
+            clips = addChapter(clips, "M", c, 25, make).clips;
+        }
+        expect(tagged(clips).map((c) => c[3])).toEqual(["a", "b", "c"]);
+    });
+
+    it("goes after the last meeting clip when nothing later is in the cut", () => {
+        const clips = [clip("M", 0, 50), clip("X", 0, 10)];
+        const out = addChapter(clips, "M", chapter("a", 100, 200), 25, make);
+        expect(out.index).toBe(1);
+        expect(tagged(out.clips).map((c) => c[0])).toEqual(["M", "M", "X"]);
+    });
+
+    it("goes before the first meeting clip that starts later, past other items", () => {
+        const clips = [clip("X", 0, 10), clip("M", 300, 400)];
+        const out = addChapter(clips, "M", chapter("a", 100, 200), 25, make);
+        expect(out.index).toBe(1);
+        expect(frames(out.clips)).toEqual([
+            ["X", 0, 10],
+            ["M", 100, 200],
+            ["M", 300, 400],
+        ]);
+    });
+
+    it("fills in only the missing parts of a partly used chapter", () => {
+        const clips = [clip("M", 130, 160, 25, "a")];
+        const out = addChapter(clips, "M", chapter("a", 100, 200), 25, make);
+        expect(tagged(out.clips)).toEqual([
+            ["M", 100, 130, "a"],
+            ["M", 130, 160, "a"],
+            ["M", 160, 200, "a"],
+        ]);
+        expect(out.index).toBe(0);
+        expect(
+            chapterUsage(out.clips, "M", chapter("a", 100, 200), 25).state,
+        ).toBe("full");
+    });
+
+    it("changes nothing for a fully used chapter", () => {
+        const clips = [clip("M", 0, 300)];
+        const out = addChapter(clips, "M", chapter("a", 100, 200), 25, make);
+        expect(out.clips).toBe(clips);
+        expect(out.index).toBe(-1);
+    });
+});
+
+describe("removeChapter", () => {
+    const ch = chapter("a", 100, 200);
+
+    it("removes, trims and splits meeting clips around the chapter", () => {
+        const clips = [
+            clip("M", 120, 180, 25, "a"),
+            clip("M", 50, 150),
+            clip("X", 100, 200),
+            clip("M", 0, 300, 25, "b"),
+        ];
+        expect(tagged(removeChapter(clips, "M", ch, 25))).toEqual([
+            ["M", 50, 100, ""],
+            ["X", 100, 200, ""],
+            ["M", 0, 100, "b"],
+            ["M", 200, 300, "b"],
+        ]);
+    });
+
+    it("untags what is left of a clip added from the chapter", () => {
+        const out = removeChapter([clip("M", 150, 250, 25, "a")], "M", ch, 25);
+        expect(tagged(out)).toEqual([["M", 200, 250, ""]]);
+    });
+
+    it("converts the chapter to a clip's own timebase", () => {
+        const out = removeChapter([clip("M", 0, 500, 50)], "M", ch, 25);
+        expect(frames(out)).toEqual([
+            ["M", 0, 200],
+            ["M", 400, 500],
+        ]);
+    });
+
+    it("returns the same array when the chapter isn't in the cut", () => {
+        const clips = [clip("M", 0, 100), clip("X", 100, 200)];
+        expect(removeChapter(clips, "M", ch, 25)).toBe(clips);
+    });
+});
+
+describe("chapterClips", () => {
+    it("lists the meeting clips that hold part of the chapter, in cut order", () => {
+        const clips = [
+            clip("M", 150, 250),
+            clip("X", 100, 200),
+            clip("M", 0, 100),
+            clip("M", 90, 120, 25, "a"),
+            clip("M", 400, 500, 50), // frames 200..250 at 25 fps
+        ];
+        expect(chapterClips(clips, "M", chapter("a", 100, 200), 25)).toEqual([
+            0, 3,
+        ]);
+        expect(chapterClips(clips, "M", chapter("b", 220, 300), 25)).toEqual([
+            0, 4,
+        ]);
+        expect(chapterClips(clips, "M", chapter("c", 600, 700), 25)).toEqual(
+            [],
+        );
+    });
+});
+
+describe("chapterStartInClip", () => {
+    const program = buildProgram([clip("M", 0, 50), clip("M", 150, 250)]);
+
+    it("is the chapter's start in the clip, in program seconds", () => {
+        // clip 1 starts at 2 s; the chapter starts 50 frames into it
+        expect(chapterStartInClip(program, 1, chapter("a", 200, 300), 25)).toBe(
+            4,
+        );
+    });
+
+    it("is the clip's start when the clip begins inside the chapter", () => {
+        expect(chapterStartInClip(program, 1, chapter("a", 100, 300), 25)).toBe(
+            2,
+        );
+    });
+
+    it("is undefined for a clip that isn't there", () => {
+        expect(
+            chapterStartInClip(program, 5, chapter("a", 0, 10), 25),
+        ).toBeUndefined();
     });
 });

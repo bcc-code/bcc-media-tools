@@ -529,6 +529,14 @@
             "savedAs": "Lagret i Mediabanken som {vxid}",
             "notSaved": "Ikke lagret i Mediabanken ennå",
             "chapters": "Kapitler",
+            "chapterList": {
+                "partly": "{used} av {total}",
+                "ofTotal": "av {total}",
+                "none": "Dette møtet har ingen kapitler i Mediabanken.",
+                "show": "Vis {title} i Kilde",
+                "clips": "Klipp {n} | Klipp {n}",
+                "find": "Finn {title} i klippen"
+            },
             "introOutro": "Intro og outro",
             "timeline": "Tidslinje",
             "comingSoon": "Kommer i en senere versjon av editoren.",
