@@ -932,8 +932,25 @@ Done in [Add clips from other videos](https://app.clickup.com/t/124kk1zfwu4)
   version (same player code). Keep gaps per source: switching the second
   video's off took out only its 5 gap clips (18 → 13 clips; the meeting's
   gaps stayed), ⌘Z / ⇧⌘Z undid and redid switch and clips together, and
-  the setting was there after a reload. Save to Mediabanken was not run again:
-  the sources are not part of the sequence, and saving is unchanged.
+  the setting was there after a reload.
+- **Saved to Mediabanken with three videos** (checked 2026-12-02 on the
+  sandbox, after the commit): a draft with 19 clips from the meeting
+  (`VX-406972`, 8), a second video (`VX-401634`, 10) and a third
+  (`VX-519623`, 1), the third also as whole intro and outro, saved from
+  the dialog ("19 clips · from 3 videos") as `VX-519717`. The sequence had
+  all 21 segments in order, every in/out the draft's 25 fps frame doubled
+  to 1/50, back to back (48:51.64, the editor's 00:48:51:16); 16 audio
+  tracks (the 2-channel video only on the first two); one link from each
+  of the three videos to the cut (type `unknown`, `sequenceId`); and the
+  cut was listed from all three (`ListMediabankenCuts`). Continued from
+  Mediabanken (`ContinueMediabankenCut`, with the draft's link cleared in
+  the test database so the sequence was really read): the same 19 clips
+  and frames, the third video found again as intro and outro. Chapter tags
+  don't come back (a sequence has none). Its Sources showed the meeting
+  and the second video, not the third, which is the intro/outro (decided
+  in the code review), although one ordinary clip is from it too. Item and
+  its three relations deleted afterwards; the videos' relations are as
+  before the test.
 - **Found:** in a pane about 1024 px wide the app's top menu is wider than
   the window, so the page scrolls sideways a little (not the editor's).
 
