@@ -48,13 +48,45 @@ export function isInDialog(event: KeyboardEvent): boolean {
     );
 }
 
+/**
+ * Where a key press is aimed, for the editors' keyboard shortcuts:
+ * - "ignore": text being typed, a dialog, or an open list (a select's
+ *   options, which take letters, Space and the arrows): no shortcut acts;
+ * - "control": a slider, radio group or panel divider, which use the arrow
+ *   keys themselves: other shortcuts still act;
+ * - "page": anywhere else.
+ * Modifier keys are left to each shortcut (some use Alt, ⌘ or Ctrl).
+ */
+export function shortcutTarget(
+    event: KeyboardEvent,
+): "ignore" | "control" | "page" {
+    if (isTypingTarget(event) || isInDialog(event)) return "ignore";
+    const el = event.target;
+    if (!(el instanceof HTMLElement)) return "page";
+    if (el.closest("[data-scope=select]")) return "ignore";
+    if (
+        el.closest(
+            // A panel divider (RoughCutPanels) moves with the arrows.
+            "[role=slider],[role=radio],[role=radiogroup],input[type=radio],[role=separator]",
+        )
+    ) {
+        return "control";
+    }
+    return "page";
+}
+
+/** Alt, Ctrl or ⌘ is held: the browser's or the system's shortcut. */
+export function hasModifier(event: KeyboardEvent): boolean {
+    return event.altKey || event.ctrlKey || event.metaKey;
+}
+
 function onVideoKey(
     keys: string | string[],
     handler: (() => void) | undefined,
 ) {
     if (!handler) return;
     onKeyStroke(keys, (event) => {
-        if (isTypingTarget(event) || isInDialog(event)) return;
+        if (shortcutTarget(event) === "ignore") return;
         handler();
     });
 }

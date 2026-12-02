@@ -103,13 +103,6 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 SELECT * FROM rough_cuts
 WHERE id = ?;
 
--- name: GetRoughCutBySavedVxid :one
--- The draft that saves to this Mediabanken cut (the most recent if several).
-SELECT * FROM rough_cuts
-WHERE saved_vxid = ?
-ORDER BY updated_at DESC
-LIMIT 1;
-
 -- name: ListRoughCutsSavedTo :many
 -- The drafts that save to these Mediabanken cuts, newest first.
 SELECT id, saved_vxid FROM rough_cuts

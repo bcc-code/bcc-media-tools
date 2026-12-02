@@ -3,8 +3,7 @@ package main
 import (
 	apiv1 "bcc-media-tools/api/v1"
 	"context"
-	"os"
-	"path/filepath"
+	"fmt"
 	"testing"
 	"time"
 
@@ -17,15 +16,7 @@ import (
 // an ordinary user when admin is false.
 func actAsToolsAdmin(t *testing.T, admin bool) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "permissions.json")
-	body := `{"` + roughCutTestEmail + `":{"bmm":{},"admin":false}}`
-	if admin {
-		body = `{"` + roughCutTestEmail + `":{"bmm":{},"admin":true}}`
-	}
-	require.NoError(t, os.WriteFile(path, []byte(body), 0644))
-	old := PermissionsFile
-	PermissionsFile = path
-	t.Cleanup(func() { PermissionsFile = old })
+	usePermissionsFile(t, fmt.Sprintf(`{%q:{"bmm":{},"admin":%t}}`, roughCutTestEmail, admin))
 }
 
 func addIntroOutro(api *RoughCutAPI, kind, vxID string) (*apiv1.IntroOutro, error) {
@@ -47,8 +38,6 @@ func TestIntroOutroLists(t *testing.T) {
 	ctx := context.Background()
 	api := newTestRoughCutAPI(t, newFakeWriter(), nil)
 	actAsToolsAdmin(t, true)
-	items := api.items.(*fakeItems)
-	items.infos["VX-OUTRO"] = itemInfo{Title: "Avslutning"}
 
 	assert.Empty(t, listIntroOutro(t, api), "empty at the start")
 
@@ -133,7 +122,6 @@ func TestContinueMediabankenCutFindsIntroOutro(t *testing.T) {
 	api := newTestRoughCutAPI(t, newFakeWriter(), nil)
 	actAsToolsAdmin(t, true)
 	items := api.items.(*fakeItems)
-	items.infos["VX-OUTRO"] = itemInfo{Title: "Avslutning"}
 	_, err := addIntroOutro(api, "intro", "VX-INTRO")
 	require.NoError(t, err)
 	_, err = addIntroOutro(api, "outro", "VX-OUTRO")

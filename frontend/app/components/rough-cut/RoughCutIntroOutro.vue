@@ -287,7 +287,7 @@ function optionsOf(kind: Kind): Option[] {
                     :id="`rce-${kind}-heading`"
                     class="text-caption-1 text-text-default font-medium tracking-wide uppercase"
                 >
-                    {{ t(`roughCut.introOutro.${kind}`) }}
+                    {{ t(`roughCut.timeline.${kind}`) }}
                 </h3>
                 <DesignTooltip
                     v-if="canManage"
@@ -446,34 +446,16 @@ function optionsOf(kind: Kind): Option[] {
             </div>
         </section>
 
-        <DesignDialog
+        <!-- One Add: to the list whose "+" opened this. -->
+        <RoughCutAddVideoDialog
             v-model:open="addOpen"
             :title="t(`roughCut.introOutro.add.${addKind}`)"
             :description="t('roughCut.introOutro.addHint')"
-        >
-            <template #default="{ initialFocus }">
-                <RoughCutAssetSearch :initial-focus="initialFocus">
-                    <template #actions="{ asset, usable }">
-                        <!-- One Add: to the list whose "+" opened this. -->
-                        <div class="flex items-center justify-end gap-3">
-                            <span
-                                v-if="listed(addKind, asset.VXID)"
-                                class="text-caption-1 text-text-hint"
-                            >
-                                {{ t(`roughCut.introOutro.inList.${addKind}`) }}
-                            </span>
-                            <DesignButton
-                                :label="t('roughCut.introOutro.addShort')"
-                                :disabled="
-                                    !usable || listed(addKind, asset.VXID)
-                                "
-                                :loading="!!adding"
-                                @click="add(addKind, asset)"
-                            />
-                        </div>
-                    </template>
-                </RoughCutAssetSearch>
-            </template>
-        </DesignDialog>
+            :is-listed="(vxid) => listed(addKind, vxid)"
+            :in-list-text="t(`roughCut.introOutro.inList.${addKind}`)"
+            :add-label="t('roughCut.introOutro.addShort')"
+            :loading="!!adding"
+            @add="add(addKind, $event)"
+        />
     </div>
 </template>

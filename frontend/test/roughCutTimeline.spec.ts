@@ -34,37 +34,9 @@ import {
     snapTime,
     splitClip,
     trimClip,
-    type TimelineChapter,
     type TimelineClip,
 } from "~/utils/roughCutTimeline";
-
-function clip(
-    VXID: string,
-    inFrames: number,
-    outFrames: number,
-    timebase = 25,
-    chapterId = "",
-): TimelineClip {
-    return {
-        VXID,
-        inSamples: BigInt(inFrames),
-        outSamples: BigInt(outFrames),
-        timebase,
-        chapterId,
-    };
-}
-
-const frames = (clips: TimelineClip[]) =>
-    clips.map((c) => [c.VXID, Number(c.inSamples), Number(c.outSamples)]);
-
-function chapter(id: string, inFrames: number, outFrames: number) {
-    return {
-        id,
-        title: id.toUpperCase(),
-        inFrames: BigInt(inFrames),
-        outFrames: BigInt(outFrames),
-    } satisfies TimelineChapter;
-}
+import { chapter, clip, frames } from "./helpers/roughCut";
 
 describe("splitClip", () => {
     it("splits a clip in two at a frame inside it, keeping its chapter", () => {
@@ -137,6 +109,15 @@ describe("trimClip", () => {
             1000,
         ]);
         expect(frames(trimClip(clips, 0, "out", 50, 1000))[0]).toEqual([
+            "A",
+            100,
+            101,
+        ]);
+    });
+
+    it("keeps a clip a frame long when its source now ends before it", () => {
+        // the source got shorter (frame 80) than the clip's in point (100)
+        expect(frames(trimClip(clips, 0, "out", 300, 80))[0]).toEqual([
             "A",
             100,
             101,
@@ -678,6 +659,15 @@ describe("chapterClips", () => {
         expect(chapterClips(clips, "M", chapter("c", 600, 700), 25)).toEqual(
             [],
         );
+    });
+
+    it("agrees with chapterUsage on clips at another frame rate", () => {
+        // 201..300 at 50 fps is frames 100.5..150 at 25: rounded, it starts
+        // at 101, after a chapter that ends at 101
+        const clips = [clip("M", 201, 300, 50)];
+        const ch = chapter("a", 50, 101);
+        expect(chapterUsage(clips, "M", ch, 25).state).toBe("none");
+        expect(chapterClips(clips, "M", ch, 25)).toEqual([]);
     });
 });
 

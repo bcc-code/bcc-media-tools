@@ -3,8 +3,6 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 
@@ -27,11 +25,7 @@ func thumbnailGet(h http.Handler, vxid, email string) *httptest.ResponseRecorder
 // permission needed), Vault's are not, and both share one cache.
 func TestRoughCutThumbnailAccess(t *testing.T) {
 	t.Setenv("DEBUG_AUTH_EMAIL", "")
-	path := filepath.Join(t.TempDir(), "permissions.json")
-	require.NoError(t, os.WriteFile(path, []byte(`{"volunteer@bcc.media":{"bmm":{}}}`), 0644))
-	old := PermissionsFile
-	PermissionsFile = path
-	t.Cleanup(func() { PermissionsFile = old })
+	usePermissionsFile(t, `{"volunteer@bcc.media":{"bmm":{}}}`)
 
 	fetches := &atomic.Int32{}
 	cache, _ := lru.New[string, cachedThumbnail](16)

@@ -22,31 +22,6 @@ export function framesToTimecode(frames: bigint | number, fps: number): string {
     return [hh, mm, ss, ff].map((n) => String(n).padStart(2, "0")).join(":");
 }
 
-/** Total length of the clips in frames at fps (rounded down). Exact: the
- * clips are summed over a common timebase in integers, never float seconds. */
-export function clipsFrames(clips: RoughCutClip[], fps: number): number {
-    if (!fps || fps <= 0) return 0;
-    const used = clips.filter((c) => c.timebase > 0);
-    // Least common multiple of the timebases (25 and 50 → 50).
-    const common = used.reduce(
-        (l, c) => (l * c.timebase) / gcd(l, c.timebase),
-        1,
-    );
-    let total = 0n; // frames at fps, times `common`
-    for (const c of used) {
-        total +=
-            (c.outSamples - c.inSamples) *
-            BigInt(fps) *
-            BigInt(common / c.timebase);
-    }
-    return Number(total / BigInt(common));
-}
-
-function gcd(a: number, b: number): number {
-    while (b) [a, b] = [b, a % b];
-    return a;
-}
-
 /** Frames at fps as a short length: "2:17", or "1:02:17" from an hour (whole
  * seconds, rounded down). withFrames adds the frames: "2:17.12". */
 export function framesToDuration(

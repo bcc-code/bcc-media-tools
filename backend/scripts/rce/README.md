@@ -1,35 +1,36 @@
 # RCE sandbox scripts
 
-Helpers used to test saving a rough cut on the sandbox Vidispine. Findings
+Helpers for checking rough cuts on the sandbox Vidispine. Findings
 are in [docs/rough-cut-editor-plan.md](../../../docs/rough-cut-editor-plan.md) §9.
 Credentials are read from `backend/.env` and never printed.
 
-**Sandbox only.** These write to Vidispine; don't point `backend/.env` at
+**Sandbox only.** The test and `vs.sh` can write to Vidispine; don't point `backend/.env` at
 production while using them.
 
 ## Test save
 
+Saving a cut is the Go integration test: it builds the cut with the editor's
+own code (`buildSequence`, `sequenceMetadata`), creates the item, writes the
+sequence, reads it back and checks the links Vidispine made, then deletes
+what it created.
+
 ```bash
-cd backend/scripts/rce
-
-# 1. Create a sequence item (prints its VXID)
-./vs.sh POST 'import/placeholder?container=1' placeholder-metadata.xml
-
-# 2. Build a cut and write it to the new item.
-#    Clip = VXID:IN:OUT[:FPS[:CHANNELS]], frames at FPS (default 50, 8 channels)
-python3 mkseq.py /tmp/seq.xml VX-516952:0:500:50:8 VX-519332:7500:9000:25:16
-./vs.sh PUT item/VX-NEW/sequence/vidispine /tmp/seq.xml
-
-# 3. Check it and the links Vidispine created
-./vs.sh GET item/VX-NEW/sequence/vidispine
-./vs.sh GET item/VX-516952/relation
+cd backend
+VIDISPINE_TEST_URL=http://c6.lan.bcc.media:8080/API \
+  go test -tags integration ./cmd/server/ -run TestRoughCutAgainstVidispine -v
 ```
 
-To create the cut as a person instead of the service account, set `RUN_AS`
-to their Vidispine username (the Cantemo username):
+`RCE_TEST_MEETING` and `RCE_TEST_INTRO` pick other sources,
+`RCE_TEST_EMAIL` creates the cut as that Cantemo user (RunAs), and
+`VIDISPINE_TEST_KEEP=1` keeps the items to look at in Cantemo (clean up
+below). The test file lists the details.
+
+Look at a cut and the links on a source with `vs.sh`:
 
 ```bash
-RUN_AS=some.user ./vs.sh POST 'import/placeholder?container=1' placeholder-metadata.xml
+cd backend/scripts/rce
+./vs.sh GET item/VX-NEW/sequence/vidispine
+./vs.sh GET item/VX-516952/relation
 ```
 
 ## Check how Export reads a cut

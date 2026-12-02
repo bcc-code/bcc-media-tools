@@ -65,11 +65,37 @@ export function removeClip<T extends TimelineClip>(
 }
 
 /**
- * Moves the in or out point of clip index to source frame `frame`, kept
- * within the source (0..sourceFrames; with sourceFrames unknown the out
- * point can only move in, as the source may end there) and at least one
- * frame long. The clips after it move (ripple). Unchanged
- * (the same array) when the point doesn't move.
+ * Where a trim edge of the clip [inFrame, outFrame) may go, [lowest,
+ * highest] in source frames: the in point from 0 to a frame before the out
+ * point, the out point from a frame after the in point to the end of the
+ * source (sourceFrames; unknown: only in, as the source may end there). The
+ * clip stays at least one frame long, also when the source now ends before
+ * its in point. The timeline's drag and trimClip both use it.
+ */
+export function trimLimits(
+    inFrame: number,
+    outFrame: number,
+    edge: "in" | "out",
+    sourceFrames?: number,
+): [number, number] {
+    if (edge === "in") return [0, outFrame - 1];
+    const lowest = inFrame + 1;
+    const end = sourceFrames && sourceFrames > 0 ? sourceFrames : outFrame;
+    return [lowest, Math.max(end, lowest)];
+}
+
+/** frame moved into [lowest, highest] (trimLimits). */
+export function clampFrame(
+    frame: number,
+    [lowest, highest]: [number, number],
+): number {
+    return Math.min(Math.max(frame, lowest), highest);
+}
+
+/**
+ * Moves the in or out point of clip index to source frame `frame`, within
+ * trimLimits. The clips after it move (ripple). Unchanged (the same array)
+ * when the point doesn't move.
  */
 export function trimClip<T extends TimelineClip>(
     clips: T[],
@@ -80,22 +106,19 @@ export function trimClip<T extends TimelineClip>(
 ): T[] {
     const c = clips[index];
     if (!c) return clips;
-    const f = BigInt(Math.round(frame));
-    let next: T;
+    const limits = trimLimits(
+        Number(c.inSamples),
+        Number(c.outSamples),
+        edge,
+        sourceFrames,
+    );
+    const v = BigInt(clampFrame(Math.round(frame), limits));
     if (edge === "in") {
-        const v = clamp(f, 0n, c.outSamples - 1n);
         if (v === c.inSamples) return clips;
-        next = { ...c, inSamples: v };
-    } else {
-        const max =
-            sourceFrames && sourceFrames > 0
-                ? BigInt(sourceFrames)
-                : c.outSamples;
-        const v = clamp(f, c.inSamples + 1n, max);
-        if (v === c.outSamples) return clips;
-        next = { ...c, outSamples: v };
+        return clips.map((x, i) => (i === index ? { ...c, inSamples: v } : x));
     }
-    return clips.map((x, i) => (i === index ? next : x));
+    if (v === c.outSamples) return clips;
+    return clips.map((x, i) => (i === index ? { ...c, outSamples: v } : x));
 }
 
 /**
@@ -438,10 +461,6 @@ export function rulerStep(pxPerSec: number, minPx = 80): number {
     );
 }
 
-function clamp(v: bigint, lo: bigint, hi: bigint): bigint {
-    return v < lo ? lo : v > hi ? hi : v;
-}
-
 // ── Chapters as checkboxes ────────────────────────────────
 // A chapter is used as far as the meeting's clips cover it, whatever chapter
 // the clips were added from (a split, a trim or a clip added by hand counts
@@ -457,6 +476,28 @@ export interface ChapterUsage {
 
 /** [from, to) in frames at the chapter's fps. */
 type Range = [number, number];
+
+/**
+ * The frames of its source a clip shows, at fps (a chapter's), rounded to
+ * whole frames. Every comparison of clips with chapters goes through it, so
+ * the checkboxes, the clip numbers and the gaps agree.
+ */
+function clipFrames(c: TimelineClip, fps: number): Range {
+    const scale = fps / c.timebase;
+    return [
+        Math.round(Number(c.inSamples) * scale),
+        Math.round(Number(c.outSamples) * scale),
+    ];
+}
+
+function chapterFrames(c: TimelineChapter): Range {
+    return [Number(c.inFrames), Number(c.outFrames)];
+}
+
+/** Whether two ranges share at least a frame. */
+function overlaps([a0, a1]: Range, [b0, b1]: Range): boolean {
+    return Math.min(a1, b1) > Math.max(a0, b0);
+}
 
 // The last covered ranges worked out per list of clips: the chapter list
 // asks for every chapter of the same (unchanged) list.
@@ -486,13 +527,7 @@ function computeCoveredRanges(
 ): Range[] {
     const ranges = clips
         .filter((c) => c.VXID === meetingVxid && c.timebase > 0)
-        .map((c): Range => {
-            const scale = chapterFps / c.timebase;
-            return [
-                Math.round(Number(c.inSamples) * scale),
-                Math.round(Number(c.outSamples) * scale),
-            ];
-        })
+        .map((c) => clipFrames(c, chapterFps))
         .filter(([lo, hi]) => hi > lo)
         .sort((a, b) => a[0] - b[0]);
     const out: Range[] = [];
@@ -575,10 +610,11 @@ export function addChapter<T extends TimelineClip>(
     let out = clips;
     let first = -1;
     for (const [lo, hi] of gaps) {
-        const startOf = (c: TimelineClip) =>
-            (Number(c.inSamples) * chapterFps) / c.timebase;
         let at = out.findIndex(
-            (c) => c.VXID === meetingVxid && c.timebase > 0 && startOf(c) > lo,
+            (c) =>
+                c.VXID === meetingVxid &&
+                c.timebase > 0 &&
+                clipFrames(c, chapterFps)[0] > lo,
         );
         if (at < 0) {
             const last = out.findLastIndex((c) => c.VXID === meetingVxid);
@@ -646,18 +682,10 @@ export function chapterClips(
 ): number[] {
     if (chapterFps <= 0) return [];
     const out: number[] = [];
+    const ch = chapterFrames(chapter);
     clips.forEach((c, i) => {
         if (c.VXID !== meetingVxid || c.timebase <= 0) return;
-        const scale = chapterFps / c.timebase;
-        const lo = Math.max(
-            Number(c.inSamples) * scale,
-            Number(chapter.inFrames),
-        );
-        const hi = Math.min(
-            Number(c.outSamples) * scale,
-            Number(chapter.outFrames),
-        );
-        if (hi > lo) out.push(i);
+        if (overlaps(clipFrames(c, chapterFps), ch)) out.push(i);
     });
     return out;
 }
@@ -713,7 +741,7 @@ export function clipsOverlap(
  * Gaps shorter than this are "short": not listed, and when added they are
  * folded into the clip next to them rather than being a clip of their own.
  */
-export const MIN_GAP_SEC = 1;
+const MIN_GAP_SEC = 1;
 
 /**
  * A part of the source outside every chapter: between two chapters, or
@@ -855,11 +883,9 @@ function sameFrames(
     g: TimelineChapter,
     chapterFps: number,
 ): boolean {
-    const scale = chapterFps / c.timebase;
-    return (
-        Math.round(Number(c.inSamples) * scale) === Number(g.inFrames) &&
-        Math.round(Number(c.outSamples) * scale) === Number(g.outFrames)
-    );
+    const [lo, hi] = clipFrames(c, chapterFps);
+    const [gLo, gHi] = chapterFrames(g);
+    return lo === gLo && hi === gHi;
 }
 
 /** Whether b starts in the source exactly where a ends. */
@@ -1014,12 +1040,6 @@ export function isGapClip(
 ): boolean {
     if (clip.VXID !== meetingVxid || !chapters.length) return false;
     if (clip.timebase <= 0 || chapterFps <= 0) return false;
-    const scale = chapterFps / clip.timebase;
-    const lo = Number(clip.inSamples) * scale;
-    const hi = Number(clip.outSamples) * scale;
-    return !chapters.some(
-        (c) =>
-            Math.min(hi, Number(c.outFrames)) >
-            Math.max(lo, Number(c.inFrames)),
-    );
+    const frames = clipFrames(clip, chapterFps);
+    return !chapters.some((c) => overlaps(frames, chapterFrames(c)));
 }

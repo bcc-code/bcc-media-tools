@@ -6,7 +6,7 @@
 // ones they started; the cut in Mediabanken stays.
 import type { RoughCut } from "~~/src/gen/api/v1/api_pb";
 
-const { t, locale } = useI18n();
+const { t } = useI18n();
 const api = useAPI();
 
 useHead({ title: computed(() => t("roughCut.title")) });
@@ -86,12 +86,16 @@ function onDeleted(id: string) {
     toDeleteId.value = "";
 }
 
-function editingNow(d: RoughCut): string {
-    return t(
-        "roughCut.drafts.editingNow",
-        { names: listNames(d.openBy, locale.value) },
-        d.openBy.length,
-    );
+// "From VX-1 → VX-2 · Updated by Kari Nordmann, 2 Dec 2026, 10:09"
+function draftMeta(d: RoughCut): string {
+    const from = t("roughCut.drafts.from", { vxid: d.sourceVxid });
+    return [
+        d.savedVxid ? `${from} → ${d.savedVxid}` : from,
+        t("roughCut.drafts.updatedBy", {
+            name: displayName(d.updatedBy || d.createdBy),
+            date: formatDateTime(d.updatedAt),
+        }),
+    ].join(" · ");
 }
 </script>
 
@@ -160,52 +164,22 @@ function editingNow(d: RoughCut): string {
         </p>
 
         <ul v-else class="flex flex-col gap-2">
-            <li
+            <RoughCutDraftRow
                 v-for="d in drafts"
                 :key="d.id"
-                class="bg-surface-raise gradient-border shadow-resting flex items-center justify-between gap-4 rounded-2xl px-4 py-3"
+                :kind="d.savedVxid ? 'saved' : 'draft'"
+                :meta="draftMeta(d)"
+                :open-by="d.openBy"
             >
-                <div class="min-w-0">
-                    <div class="flex min-w-0 items-center gap-2">
-                        <NuxtLink
-                            :to="`/rough-cut/${d.id}`"
-                            class="text-title-2 text-text-default ds-focus-ring truncate rounded hover:underline"
-                        >
-                            {{ d.title || t("roughCut.untitled") }}
-                        </NuxtLink>
-                        <DesignBadge
-                            :variant="d.savedVxid ? 'success' : 'neutral'"
-                            class="shrink-0"
-                        >
-                            {{
-                                d.savedVxid
-                                    ? t("roughCut.existing.savedToMediabanken")
-                                    : t("roughCut.existing.draft")
-                            }}
-                        </DesignBadge>
-                    </div>
-                    <p class="text-caption-1 text-text-hint truncate">
-                        {{ t("roughCut.drafts.from", { vxid: d.sourceVxid }) }}
-                        <template v-if="d.savedVxid">
-                            → {{ d.savedVxid }}
-                        </template>
-                        ·
-                        {{
-                            t("roughCut.drafts.updatedBy", {
-                                name: displayName(d.updatedBy || d.createdBy),
-                                date: formatDateTime(d.updatedAt),
-                            })
-                        }}
-                    </p>
-                    <p
-                        v-if="d.openBy.length"
-                        class="text-caption-1 text-semantic-info mt-0.5 flex items-center gap-1"
+                <template #title>
+                    <NuxtLink
+                        :to="`/rough-cut/${d.id}`"
+                        class="text-title-2 text-text-default ds-focus-ring truncate rounded hover:underline"
                     >
-                        <Icon name="tabler:users" class="shrink-0" />
-                        {{ editingNow(d) }}
-                    </p>
-                </div>
-                <div class="flex shrink-0 items-center gap-1">
+                        {{ d.title || t("roughCut.untitled") }}
+                    </NuxtLink>
+                </template>
+                <template #actions>
                     <DesignButton
                         v-if="d.canDelete"
                         size="small"
@@ -226,8 +200,8 @@ function editingNow(d: RoughCut): string {
                     >
                         {{ t("roughCut.drafts.open") }}
                     </DesignButton>
-                </div>
-            </li>
+                </template>
+            </RoughCutDraftRow>
         </ul>
 
         <RoughCutDeleteDialog

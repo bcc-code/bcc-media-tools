@@ -120,14 +120,25 @@ func newTestRoughCutAPI(t *testing.T, writer *fakeWriter, users cantemoUsers) *R
 	t.Cleanup(func() { _ = db.Close() })
 	t.Setenv("DEBUG_AUTH_EMAIL", roughCutTestEmail)
 
-	shapes := fakeShapes{
-		"VX-MEET":  {FPS: 25, Duration: 169256, Channels: 16},
-		"VX-INTRO": {FPS: 50, Duration: 500, Channels: 8},
-		"VX-OUTRO": {FPS: 50, Duration: 250, Channels: 8},
-		"VX-NTSC":  {FPS: 30, Duration: 900, Channels: 2},
-		"VX-AUDIO": {FPS: 0, Channels: 2},
+	shapes := fakeShapes{}
+	for vxID, v := range testVideos {
+		shapes[vxID] = v.src
 	}
 	return NewRoughCutAPI(db, shapes, writer, users, newFakeItems())
+}
+
+// testVideos are the Mediabanken items the rough cut tests use: what
+// fakeItems answers about them, and the frame rate, length and audio
+// channels fakeShapes answers.
+var testVideos = map[string]struct {
+	info itemInfo
+	src  sourceInfo
+}{
+	"VX-MEET":  {itemInfo{Title: "Søndag 11:00", StartTimecode: "900000@50"}, sourceInfo{FPS: 25, Duration: 169256, Channels: 16}},
+	"VX-INTRO": {itemInfo{Title: "Intro"}, sourceInfo{FPS: 50, Duration: 500, Channels: 8}},
+	"VX-OUTRO": {itemInfo{Title: "Avslutning"}, sourceInfo{FPS: 50, Duration: 250, Channels: 8}},
+	"VX-NTSC":  {itemInfo{Title: "29.97"}, sourceInfo{FPS: 30, Duration: 900, Channels: 2}},
+	"VX-AUDIO": {itemInfo{Title: "Sound"}, sourceInfo{FPS: 0, Channels: 2}},
 }
 
 func createTestRoughCut(t *testing.T, api *RoughCutAPI) *apiv1.RoughCut {
@@ -484,7 +495,7 @@ func TestSequenceWriterRunAsRefused(t *testing.T) {
 			w.Header().Set("Content-Type", "application/xml")
 			_, _ = w.Write([]byte(`<ItemDocument xmlns="http://xml.vidispine.com/schema/vidispine" id="VX-9"/>`))
 		}))
-		w := newSequenceWriter(srv.URL, "u", "p")
+		w := newVidispineREST(srv.URL, "u", "p")
 		_, err := w.CreateSequenceItem(context.Background(), "t", "some.user")
 		assert.ErrorIs(t, err, errRunAsRefused, "status %d", status)
 		id, err := w.CreateSequenceItem(context.Background(), "t", "")

@@ -94,22 +94,4 @@ func writeThumbnail(w http.ResponseWriter, c cachedThumbnail, cacheStatus string
 	_, _ = w.Write(c.data)
 }
 
-// vaultPreviewHandler proxies an item's preview shape through the server so no
-// upstream (Cantemo) URL is exposed to the browser. GET /vault/preview?vxid=VX-123.
-type vaultPreviewHandler struct {
-	previews *previewProxy
-}
-
-func (h vaultPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !PermissionsForEmail(getEmailFromHttp(r)).CanVault() {
-		http.Error(w, "forbidden", http.StatusForbidden)
-		return
-	}
-
-	vxID := r.URL.Query().Get("vxid")
-	if vxID == "" {
-		http.Error(w, "missing vxid", http.StatusBadRequest)
-		return
-	}
-	h.previews.serve(w, r, vxID, "vault")
-}
+// The Vault preview is vxidPreviewHandler (preview_proxy.go).

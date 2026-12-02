@@ -6,7 +6,6 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
@@ -45,20 +44,6 @@ type sequenceWriter interface {
 // (unknown, or not allowed to create items).
 var errRunAsRefused = errors.New("runas user refused")
 
-type restSequenceWriter struct{ rest *resty.Client }
-
-func newVidispineRest(baseURL, username, password string) *resty.Client {
-	return resty.New().
-		SetBaseURL(strings.TrimRight(baseURL, "/")).
-		SetBasicAuth(username, password).
-		SetTimeout(60 * time.Second).
-		SetDisableWarn(true)
-}
-
-func newSequenceWriter(baseURL, username, password string) sequenceWriter {
-	return restSequenceWriter{rest: newVidispineRest(baseURL, username, password)}
-}
-
 // mediabankenReader reads what opening a meeting needs: the item itself, the
 // cuts that use it, and a cut's sequence.
 type mediabankenReader interface {
@@ -86,80 +71,27 @@ type itemInfo struct {
 	IsSequence bool
 }
 
-type restMediabankenReader struct{ rest *resty.Client }
-
-func newMediabankenReader(baseURL, username, password string) mediabankenReader {
-	return restMediabankenReader{rest: newVidispineRest(baseURL, username, password)}
-}
-
-func (m restMediabankenReader) ItemInfo(ctx context.Context, vxID string) (itemInfo, error) {
-	resp, err := m.rest.R().SetContext(ctx).
-		SetHeader("Accept", "application/json").
-		SetPathParam("id", vxID).
-		Get("/item/{id}?content=metadata&terse=true&field=title,user,created,startTimeCode,__sequence_size")
-	if err != nil {
-		return itemInfo{}, fmt.Errorf("read %s: %w", vxID, err)
-	}
-	if resp.StatusCode() == http.StatusNotFound {
-		return itemInfo{}, fmt.Errorf("read %s: %w", vxID, errItemNotFound)
-	}
-	if !resp.IsSuccess() {
-		return itemInfo{}, fmt.Errorf("read %s: %s", vxID, resp.Status())
-	}
-	return parseItemInfo(resp.Body())
-}
-
-func (m restMediabankenReader) CutsUsing(ctx context.Context, vxID string) ([]string, error) {
-	resp, err := m.rest.R().SetContext(ctx).
-		SetHeader("Accept", "application/json").
-		SetPathParam("id", vxID).
-		Get("/item/{id}/relation")
-	if err != nil {
-		return nil, fmt.Errorf("read relations of %s: %w", vxID, err)
-	}
-	// An item with no relations may answer 404.
-	if resp.StatusCode() == http.StatusNotFound {
-		return nil, nil
-	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("read relations of %s: %s", vxID, resp.Status())
-	}
-	return parseCutRelations(resp.Body(), vxID)
-}
-
-func (m restMediabankenReader) ReadSequence(ctx context.Context, vxID string) (*sequenceDocument, error) {
-	resp, err := m.rest.R().SetContext(ctx).
-		SetHeader("Accept", "application/xml").
-		SetPathParam("id", vxID).
-		Get("/item/{id}/sequence/vidispine")
-	if err != nil {
-		return nil, fmt.Errorf("read sequence of %s: %w", vxID, err)
-	}
-	if resp.StatusCode() == http.StatusNotFound {
-		return nil, fmt.Errorf("read sequence of %s: %w", vxID, errItemNotFound)
-	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("read sequence of %s: %s", vxID, resp.Status())
-	}
-	var doc sequenceDocument
-	if err := xml.Unmarshal(resp.Body(), &doc); err != nil {
-		return nil, fmt.Errorf("read sequence of %s: %w", vxID, err)
-	}
-	return &doc, nil
-}
-
-// parseItemInfo reads Vidispine's terse metadata JSON.
+// parseItemInfo reads Vidispine's terse metadata JSON (vidispineREST.ItemInfo).
 func parseItemInfo(body []byte) (itemInfo, error) {
 	var res struct {
 		Terse map[string][]struct {
 			Value string `json:"value"`
+			Start string `json:"start"`
 		} `json:"terse"`
 	}
 	if err := json.Unmarshal(body, &res); err != nil {
 		return itemInfo{}, fmt.Errorf("unexpected item metadata: %w", err)
 	}
+	// The item's own value: a field can also have timed values (a chapter's
+	// title is a "title" in the Subclips group), listed with it.
 	first := func(key string) string {
-		if v := res.Terse[key]; len(v) > 0 {
+		v := res.Terse[key]
+		for _, x := range v {
+			if x.Start == "-INF" {
+				return x.Value
+			}
+		}
+		if len(v) > 0 {
 			return v[0].Value
 		}
 		return ""
@@ -231,81 +163,6 @@ func sequenceMetadata(title string) ([]byte, error) {
 		return nil, err
 	}
 	return append([]byte(xml.Header), b...), nil
-}
-
-func (w restSequenceWriter) CreateSequenceItem(ctx context.Context, title, runAs string) (string, error) {
-	body, err := sequenceMetadata(title)
-	if err != nil {
-		return "", err
-	}
-	r := w.rest.R().SetContext(ctx).
-		SetHeader("Content-Type", "application/xml").
-		SetHeader("Accept", "application/xml").
-		SetBody(body)
-	if runAs != "" {
-		r.SetHeader("RunAs", runAs)
-	}
-	resp, err := r.Post("/import/placeholder?container=1")
-	if err != nil {
-		return "", fmt.Errorf("create sequence item: %w", err)
-	}
-	// 401: no such user. 403: the user may not create items. Either way the
-	// caller falls back to the service account.
-	if runAs != "" && (resp.StatusCode() == http.StatusUnauthorized || resp.StatusCode() == http.StatusForbidden) {
-		return "", fmt.Errorf("create sequence item as %s: %w: %s", runAs, errRunAsRefused, resp.String())
-	}
-	if !resp.IsSuccess() {
-		return "", fmt.Errorf("create sequence item: %s: %s", resp.Status(), resp.String())
-	}
-	var item struct {
-		ID string `xml:"id,attr"`
-	}
-	if err := xml.Unmarshal(resp.Body(), &item); err != nil || item.ID == "" {
-		return "", fmt.Errorf("create sequence item: no id in response: %s", resp.String())
-	}
-	return item.ID, nil
-}
-
-func (w restSequenceWriter) SetSequenceTitle(ctx context.Context, vxID, title string) error {
-	body, err := sequenceMetadata(title)
-	if err != nil {
-		return err
-	}
-	resp, err := w.rest.R().SetContext(ctx).
-		SetHeader("Content-Type", "application/xml").
-		SetHeader("Accept", "application/xml").
-		SetPathParam("id", vxID).
-		SetBody(body).
-		Put("/item/{id}/metadata")
-	if err != nil {
-		return fmt.Errorf("set title of %s: %w", vxID, err)
-	}
-	if resp.StatusCode() == http.StatusNotFound {
-		return fmt.Errorf("set title of %s: %w", vxID, errItemNotFound)
-	}
-	if !resp.IsSuccess() {
-		return fmt.Errorf("set title of %s: %s: %s", vxID, resp.Status(), resp.String())
-	}
-	return nil
-}
-
-func (w restSequenceWriter) PutSequence(ctx context.Context, vxID string, doc []byte) error {
-	resp, err := w.rest.R().SetContext(ctx).
-		SetHeader("Content-Type", "application/xml").
-		SetHeader("Accept", "application/xml").
-		SetPathParam("id", vxID).
-		SetBody(doc).
-		Put("/item/{id}/sequence/vidispine")
-	if err != nil {
-		return fmt.Errorf("write sequence to %s: %w", vxID, err)
-	}
-	if resp.StatusCode() == http.StatusNotFound {
-		return fmt.Errorf("write sequence to %s: %w", vxID, errItemNotFound)
-	}
-	if !resp.IsSuccess() {
-		return fmt.Errorf("write sequence to %s: %s: %s", vxID, resp.Status(), resp.String())
-	}
-	return nil
 }
 
 // cantemoUsers finds a person's Cantemo (= Vidispine) username. Usernames are

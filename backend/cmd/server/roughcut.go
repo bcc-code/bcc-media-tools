@@ -28,12 +28,12 @@ type RoughCutAPI struct {
 	queries *editorial.Queries
 	// shapes gives a source's frame rate, length and audio channels.
 	shapes shapeReader
-	// writer writes cuts to Mediabanken; nil when Vidispine isn't configured.
+	// writer writes cuts to Mediabanken.
 	writer sequenceWriter
-	// users maps a login email to a Cantemo username for RunAs; may be nil.
+	// users maps a login email to a Cantemo username; nil in tests that
+	// don't need it (cantemoUsername).
 	users cantemoUsers
-	// items reads items and existing cuts in Mediabanken; nil when
-	// Vidispine isn't configured.
+	// items reads items and existing cuts in Mediabanken.
 	items mediabankenReader
 	// saving holds one lock per draft, so a double click on Save can't
 	// create two items. Continuing a cut locks "continue:<cut>", so a double
@@ -148,7 +148,8 @@ func (r RoughCutAPI) readDraft(ctx context.Context, q *editorial.Queries, id str
 	for _, s := range rows {
 		sources = append(sources, &apiv1.RoughCutSource{Vxid: s.Vxid, KeepGaps: s.KeepGaps != 0})
 	}
-	// Drafts saved before the Sources panel have no rows: just the meeting.
+	// A draft never saved with its panel (new, or continued from a cut) has
+	// no rows: just the meeting.
 	draft.Sources = panelSources(cut.SourceVxid, sources)
 	return draft, nil
 }
@@ -303,15 +304,24 @@ const maxRoughCutSources = 50
 // VX- and an id: digits in Mediabanken; letters too in the tests.
 var vxidPattern = regexp.MustCompile(`^VX-[0-9A-Za-z]+$`)
 
+// vxidErr says what is wrong with a VXID field named name: nil when it is a
+// VXID, or empty and not required.
+func vxidErr(name, v string, required bool) error {
+	switch {
+	case v == "" && required:
+		return fmt.Errorf("missing %s", name)
+	case v != "" && !vxidPattern.MatchString(v):
+		return fmt.Errorf("%s: %q is not a VXID", name, v)
+	}
+	return nil
+}
+
 // checkVXID refuses a missing or malformed VXID with INVALID_ARGUMENT, so
 // no draft is stored with a VXID its autosave would then refuse (a meeting
-// opened as "vx-123", say).
+// opened as "vx-123", say), and nothing malformed is sent to Vidispine.
 func checkVXID(name, v string) error {
-	if v == "" {
-		return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing %s", name))
-	}
-	if !vxidPattern.MatchString(v) {
-		return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s: %q is not a VXID", name, v))
+	if err := vxidErr(name, v, true); err != nil {
+		return connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	return nil
 }
@@ -323,8 +333,8 @@ func validateSources(sources []*apiv1.RoughCutSource) error {
 		return fmt.Errorf("too many sources (%d, at most %d)", len(sources), maxRoughCutSources)
 	}
 	for i, s := range sources {
-		if v := s.GetVxid(); v != "" && !vxidPattern.MatchString(v) {
-			return fmt.Errorf("source %d: %q is not a VXID", i+1, v)
+		if err := vxidErr(fmt.Sprintf("source %d", i+1), s.GetVxid(), false); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -346,23 +356,21 @@ func validateDraft(msg *apiv1.SaveRoughCutRequest) error {
 			return fmt.Errorf("segment %d: %w", i+1, err)
 		}
 	}
-	for name, v := range map[string]string{"intro": msg.GetIntroVxid(), "outro": msg.GetOutroVxid()} {
-		if v != "" && !vxidPattern.MatchString(v) {
-			return fmt.Errorf("%s: %q is not a VXID", name, v)
-		}
+	if err := vxidErr("intro", msg.GetIntroVxid(), false); err != nil {
+		return err
+	}
+	if err := vxidErr("outro", msg.GetOutroVxid(), false); err != nil {
+		return err
 	}
 	return validateSources(msg.GetSources())
 }
 
 func validateSegment(s *apiv1.RoughCutSegment) error {
-	if s.GetVXID() == "" {
-		return fmt.Errorf("missing VXID")
-	}
-	if !vxidPattern.MatchString(s.GetVXID()) {
-		return fmt.Errorf("%q is not a VXID", s.GetVXID())
+	if err := vxidErr("VXID", s.GetVXID(), true); err != nil {
+		return err
 	}
 	if !roughCutFrameRates[int64(s.GetTimebase())] {
-		return fmt.Errorf("timebase %d is not supported (25 or 50)", s.GetTimebase())
+		return fmt.Errorf("timebase %d: only 25 and 50 fps can be used", s.GetTimebase())
 	}
 	if s.GetInSamples() < 0 || s.GetOutSamples() <= s.GetInSamples() {
 		return fmt.Errorf("out must be after in")
@@ -379,9 +387,6 @@ func (r RoughCutAPI) SaveRoughCutToMediabanken(ctx context.Context, req *connect
 	email, err := requireRoughCut(req)
 	if err != nil {
 		return nil, err
-	}
-	if r.writer == nil || r.shapes == nil {
-		return nil, connect.NewError(connect.CodeUnavailable, fmt.Errorf("Mediabanken is not configured"))
 	}
 	id := req.Msg.GetId()
 	unlock := r.saving.lock(id)
@@ -491,21 +496,13 @@ func (r RoughCutAPI) mayOverwrite(ctx context.Context, cut editorial.RoughCut, e
 	if cut.SavedHere != 0 || PermissionsForEmail(email).GetAdmin() {
 		return nil
 	}
-	creator := ""
-	if r.items != nil {
-		info, err := r.items.ItemInfo(ctx, cut.SavedVxid)
-		if err != nil {
-			return mediabankenErr(err, cut.SavedVxid)
-		}
-		creator = info.User
+	info, err := r.items.ItemInfo(ctx, cut.SavedVxid)
+	if err != nil {
+		return mediabankenErr(err, cut.SavedVxid)
 	}
-	if creator != "" && r.users != nil {
-		username, ok, err := r.users.UsernameByEmail(ctx, email)
-		if err != nil {
-			log.L.Warn().Err(err).Msg("rough cut: Cantemo user lookup failed; can't tell who may save over the cut")
-		} else if ok && strings.EqualFold(username, creator) {
-			return nil
-		}
+	creator := info.User
+	if creator != "" && strings.EqualFold(r.cantemoUsername(ctx, email), creator) {
+		return nil
 	}
 	who := "whoever made it"
 	if creator != "" {
@@ -538,21 +535,33 @@ func mediabankenErr(err error, vxID string) error {
 // Vidispine refuses RunAs, the service account creates it; saved_by in the
 // tools database still records who saved.
 func (r RoughCutAPI) createItem(ctx context.Context, title, email string) (string, error) {
-	runAs := ""
-	if r.users != nil {
-		username, ok, err := r.users.UsernameByEmail(ctx, email)
-		if err != nil {
-			log.L.Warn().Err(err).Msg("rough cut: Cantemo user lookup failed; saving as the service account")
-		} else if ok {
-			runAs = username
-		}
-	}
+	runAs := r.cantemoUsername(ctx, email)
 	vxID, err := r.writer.CreateSequenceItem(ctx, title, runAs)
 	if runAs != "" && errors.Is(err, errRunAsRefused) {
 		log.L.Warn().Err(err).Msg("rough cut: RunAs refused; saving as the service account")
 		vxID, err = r.writer.CreateSequenceItem(ctx, title, "")
 	}
 	return vxID, err
+}
+
+// cantemoUsername is the caller's Cantemo (= Vidispine) username, for
+// creating a cut as them (RunAs) and telling whether they made one; "" when
+// they match no one Cantemo user or the lookup fails (logged): the cut is
+// then created by the service account, and only tools admins save over a cut
+// made elsewhere.
+func (r RoughCutAPI) cantemoUsername(ctx context.Context, email string) string {
+	if r.users == nil {
+		return ""
+	}
+	username, ok, err := r.users.UsernameByEmail(ctx, email)
+	if err != nil {
+		log.L.Warn().Err(err).Msg("rough cut: Cantemo user lookup failed")
+		return ""
+	}
+	if !ok {
+		return ""
+	}
+	return username
 }
 
 // sequenceFor builds the cut's SequenceDocument: intro, segments, outro.
@@ -610,26 +619,44 @@ func (r RoughCutAPI) sequenceFor(ctx context.Context, cut editorial.RoughCut, se
 	return doc, nil
 }
 
+// errReadSource: reading a source's shapes failed (Vidispine), as opposed to
+// a source that can't be cut.
+var errReadSource = errors.New("can't read the video")
+
+// readSource reads a source's frame rate, length and audio channels and
+// checks that v1 can cut it (plan §8, Known limits). Errors: errReadSource,
+// errNoVideo, or frameRateError, which comes with the info when the rate is
+// a whole number of frames per second.
+func (r RoughCutAPI) readSource(vxID string) (sourceInfo, error) {
+	shapes, err := r.shapes.GetShapes(vxID)
+	if err != nil {
+		return sourceInfo{}, fmt.Errorf("read %s: %w: %w", vxID, errReadSource, err)
+	}
+	i, err := sourceInfoFromShapes(vxID, shapes)
+	if err != nil {
+		return sourceInfo{}, err
+	}
+	if !roughCutFrameRates[i.FPS] {
+		return i, frameRateError{vxid: vxID, num: int(i.FPS), den: 1}
+	}
+	return i, nil
+}
+
 // sourceLookup returns a reader of source info for one request: it caches
-// per item and refuses frame rates v1 can't save (plan §8, Known limits).
-// Errors are connect errors.
+// per item, and its errors are connect errors (a source that can't be cut
+// is FAILED_PRECONDITION).
 func (r RoughCutAPI) sourceLookup() func(vxID string) (sourceInfo, error) {
 	infos := map[string]sourceInfo{}
 	return func(vxID string) (sourceInfo, error) {
 		if i, ok := infos[vxID]; ok {
 			return i, nil
 		}
-		shapes, err := r.shapes.GetShapes(vxID)
-		if err != nil {
-			return sourceInfo{}, connect.NewError(connect.CodeInternal, fmt.Errorf("read %s: %w", vxID, err))
+		i, err := r.readSource(vxID)
+		if errors.Is(err, errReadSource) {
+			return sourceInfo{}, connect.NewError(connect.CodeInternal, err)
 		}
-		i, err := sourceInfoFromShapes(vxID, shapes)
 		if err != nil {
 			return sourceInfo{}, connect.NewError(connect.CodeFailedPrecondition, err)
-		}
-		if !roughCutFrameRates[i.FPS] {
-			return sourceInfo{}, connect.NewError(connect.CodeFailedPrecondition,
-				fmt.Errorf("%s is %d fps; only 25 and 50 fps videos can be used", vxID, i.FPS))
 		}
 		infos[vxID] = i
 		return i, nil

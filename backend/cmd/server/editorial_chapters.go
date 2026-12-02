@@ -13,7 +13,6 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/bcc-code/bcc-media-flows/services/vidispine/vscommon"
-	"github.com/go-resty/resty/v2"
 )
 
 // Chapters in Mediabanken are Cantemo subclips: Vidispine timed metadata in
@@ -47,52 +46,11 @@ var cantemoSubclipTypes = map[string]string{
 	"intervju":     "intervju",
 }
 
-// vidispineMetadata reads and writes an item's metadata documents.
+// vidispineMetadata reads and writes an item's metadata documents
+// (vidispineREST).
 type vidispineMetadata interface {
 	GetItemMetadata(ctx context.Context, vxID string) ([]byte, error)
 	PutItemMetadata(ctx context.Context, vxID string, doc []byte) error
-}
-
-type restVidispineMetadata struct{ rest *resty.Client }
-
-// newVidispineMetadata talks to Vidispine directly, like the Vault tool.
-func newVidispineMetadata(baseURL, username, password string) vidispineMetadata {
-	rest := resty.New().
-		SetBaseURL(strings.TrimRight(baseURL, "/")).
-		SetBasicAuth(username, password).
-		SetTimeout(60 * time.Second).
-		SetDisableWarn(true)
-	return restVidispineMetadata{rest: rest}
-}
-
-func (v restVidispineMetadata) GetItemMetadata(ctx context.Context, vxID string) ([]byte, error) {
-	resp, err := v.rest.R().SetContext(ctx).
-		SetHeader("Accept", "application/xml").
-		SetPathParam("id", vxID).
-		Get("/item/{id}/metadata")
-	if err != nil {
-		return nil, fmt.Errorf("get metadata for %s: %w", vxID, err)
-	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("get metadata for %s: %s: %s", vxID, resp.Status(), resp.String())
-	}
-	return resp.Body(), nil
-}
-
-func (v restVidispineMetadata) PutItemMetadata(ctx context.Context, vxID string, doc []byte) error {
-	resp, err := v.rest.R().SetContext(ctx).
-		SetHeader("Content-Type", "application/xml").
-		SetHeader("Accept", "application/xml").
-		SetPathParam("id", vxID).
-		SetBody(doc).
-		Put("/item/{id}/metadata")
-	if err != nil {
-		return fmt.Errorf("set metadata for %s: %w", vxID, err)
-	}
-	if !resp.IsSuccess() {
-		return fmt.Errorf("set metadata for %s: %s: %s", vxID, resp.Status(), resp.String())
-	}
-	return nil
 }
 
 // ExportEditorialChapters writes the session's markers to its asset as

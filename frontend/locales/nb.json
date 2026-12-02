@@ -540,10 +540,8 @@
             "chapterList": {
                 "heading": "Kapitler",
                 "partly": "{used} av {total}",
-                "show": "Vis {title} i Kilde",
                 "clips": "Klipp {n} | Klipp {n}",
                 "find": "Finn {title} i klippen",
-                "gap": "Mellomrom",
                 "keepGaps": "Behold mellomrom",
                 "keepGapsHint": "Beholder delene av denne videoen mellom kapitlene, hver som et eget klipp. På: når du krysser av et kapittel, legges mellomrommene ved siden av inn, og fjerner du haken, tas de ut igjen. Slår du det på, legges mellomrommene mellom denne videoens kapitler i klippen inn; slår du det av, tas mellomrommene dens ut. Lagres med utkastet.",
                 "settings": "Hvordan kapitler legges inn",
@@ -614,7 +612,6 @@
             "mute": "Slå av lyd (M)",
             "unmute": "Slå på lyd (M)",
             "noSource": "Ingen video å vise.",
-            "retry": "Prøv igjen",
             "time": {
                 "source": {
                     "at": "Tidskode i videoen",
@@ -713,8 +710,6 @@
             "failed": "Kunne ikke kopiere. Merk VXID-en og kopier den selv."
         },
         "introOutro": {
-            "intro": "Intro",
-            "outro": "Outro",
             "none": "Ingen",
             "add": {
                 "intro": "Legg til i intro-listen",

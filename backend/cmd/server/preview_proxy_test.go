@@ -16,7 +16,7 @@ import (
 )
 
 // previewTestSetup serves a fake proxy file and counts preview URL lookups.
-func previewTestSetup(t *testing.T, upstreamStatus *atomic.Int32) (roughCutPreviewHandler, *atomic.Int32, *atomic.Value) {
+func previewTestSetup(t *testing.T, upstreamStatus *atomic.Int32) (vxidPreviewHandler, *atomic.Int32, *atomic.Value) {
 	t.Helper()
 	configureTestLogger.Do(func() { log.ConfigureGlobalLogger(zerolog.WarnLevel) })
 	gotRange := &atomic.Value{}
@@ -44,7 +44,7 @@ func previewTestSetup(t *testing.T, upstreamStatus *atomic.Int32) (roughCutPrevi
 		}
 		return upstream.URL + "/" + vxid + ".mp4", nil
 	}, "secret")
-	return roughCutPreviewHandler{previews: proxy}, lookups, gotRange
+	return vxidPreviewHandler{previews: proxy, allowed: canUseRoughCut, logName: "rough cut"}, lookups, gotRange
 }
 
 func previewGet(h http.Handler, vxid, email string) *httptest.ResponseRecorder {
@@ -120,7 +120,7 @@ func TestRoughCutPreviewKeepsURLWhenTheBrowserCancels(t *testing.T) {
 	t.Cleanup(func() { close(release); upstream.Close() })
 
 	lookups := &atomic.Int32{}
-	h := roughCutPreviewHandler{previews: newPreviewProxy(func(vxid string) (string, error) {
+	h := vxidPreviewHandler{allowed: canUseRoughCut, logName: "rough cut", previews: newPreviewProxy(func(vxid string) (string, error) {
 		lookups.Add(1)
 		return upstream.URL + "/" + vxid + ".mp4", nil
 	}, "")}

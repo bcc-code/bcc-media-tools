@@ -4,16 +4,15 @@ import (
 	apiv1 "bcc-media-tools/api/v1"
 	"bcc-media-tools/editorial"
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"sort"
-	"sync"
 	"time"
 
 	"connectrpc.com/connect"
 	"github.com/bcc-code/mediabank-bridge/log"
 	"github.com/google/uuid"
+	"golang.org/x/sync/errgroup"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -28,13 +27,6 @@ const (
 	unsupportedFrameRate = "frame_rate"
 )
 
-func (r RoughCutAPI) requireMediabanken() error {
-	if r.items == nil || r.shapes == nil {
-		return connect.NewError(connect.CodeUnavailable, fmt.Errorf("Mediabanken is not configured"))
-	}
-	return nil
-}
-
 func notInMediabanken(err error, vxID string) error {
 	if errors.Is(err, errItemNotFound) {
 		return connect.NewError(connect.CodeNotFound, fmt.Errorf("%s is not in Mediabanken", vxID))
@@ -48,9 +40,6 @@ func (r RoughCutAPI) GetRoughCutAsset(ctx context.Context, req *connect.Request[
 	}
 	vxID := req.Msg.GetVXID()
 	if err := checkVXID("VXID", vxID); err != nil {
-		return nil, err
-	}
-	if err := r.requireMediabanken(); err != nil {
 		return nil, err
 	}
 	out, err := r.lookupAsset(ctx, vxID, true)
@@ -72,28 +61,25 @@ func (r RoughCutAPI) lookupAsset(ctx context.Context, vxID string, withChapters 
 		return out, nil
 	}
 
-	shapes, err := r.shapes.GetShapes(vxID)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("read %s: %w", vxID, err))
-	}
-	src, err := sourceInfoFromShapes(vxID, shapes)
+	src, err := r.readSource(vxID)
 	var frameRate frameRateError
 	switch {
 	case errors.As(err, &frameRate):
 		out.FrameRate = int32(frameRate.rounded())
 		out.Unsupported = unsupportedFrameRate
-		return out, nil
 	case errors.Is(err, errNoVideo):
 		out.Unsupported = unsupportedNoVideo
 		return out, nil
 	case err != nil:
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
-	out.FrameRate = int32(src.FPS)
-	out.DurationFrames = src.Duration
-	out.StartFrames = startFrames(info.StartTimecode, src.FPS)
-	if !roughCutFrameRates[src.FPS] {
-		out.Unsupported = unsupportedFrameRate
+	// Also for a whole rate v1 can't cut (30 fps): length and start are known.
+	if src.FPS > 0 {
+		out.FrameRate = int32(src.FPS)
+		out.DurationFrames = src.Duration
+		out.StartFrames = startFrames(info.StartTimecode, src.FPS)
+	}
+	if out.Unsupported != "" {
 		return out, nil
 	}
 	if !withChapters {
@@ -103,7 +89,7 @@ func (r RoughCutAPI) lookupAsset(ctx context.Context, vxID string, withChapters 
 	if subclips, err := r.items.Chapters(ctx, vxID); err != nil {
 		log.L.Warn().Err(err).Str("vxid", vxID).Msg("rough cut: could not read chapters")
 	} else {
-		out.Chapters = roughCutChapters(subclips, src.FPS, out.StartFrames, src.Duration)
+		out.Chapters = roughCutChapters(subclips, src.FPS, info.StartTimecode, src.Duration)
 	}
 	return out, nil
 }
@@ -117,10 +103,7 @@ func (r RoughCutAPI) ListMediabankenCuts(ctx context.Context, req *connect.Reque
 		return nil, err
 	}
 	vxID := req.Msg.GetSourceVxid()
-	if vxID == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing source_vxid"))
-	}
-	if err := r.requireMediabanken(); err != nil {
+	if err := checkVXID("source_vxid", vxID); err != nil {
 		return nil, err
 	}
 	ids, err := r.items.CutsUsing(ctx, vxID)
@@ -133,19 +116,16 @@ func (r RoughCutAPI) ListMediabankenCuts(ctx context.Context, req *connect.Reque
 		err  error
 	}
 	results := make([]found, len(ids))
-	var wg sync.WaitGroup
-	limit := make(chan struct{}, 8)
+	var g errgroup.Group
+	g.SetLimit(8)
 	for i, id := range ids {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			limit <- struct{}{}
-			defer func() { <-limit }()
+		g.Go(func() error {
 			info, err := r.items.ItemInfo(ctx, id)
-			results[i] = found{info, err}
-		}()
+			results[i] = found{info, err} // one bad cut never stops the rest
+			return nil
+		})
 	}
-	wg.Wait()
+	_ = g.Wait()
 
 	// The draft that saves to each cut (the most recent if several), from
 	// one query rather than one per cut.
@@ -209,23 +189,18 @@ func (r RoughCutAPI) ContinueMediabankenCut(ctx context.Context, req *connect.Re
 			return nil, err
 		}
 	}
-	if err := r.requireMediabanken(); err != nil {
-		return nil, err
-	}
 	unlock := r.saving.lock("continue:" + vxID)
 	defer unlock()
 
-	// The draft that saves to the cut, if there is one. One deleted between
-	// finding and reading it is passed over: then the next, or a new draft.
-	for {
-		draft, err := r.queries.GetRoughCutBySavedVxid(ctx, vxID)
-		if errors.Is(err, sql.ErrNoRows) {
-			break
-		}
-		if err != nil {
-			return nil, roughCutErr(fmt.Errorf("find draft of %s: %w", vxID, err))
-		}
-		res, err := r.loadRoughCut(ctx, draft.ID)
+	// The draft that saves to the cut, if there is one (the most recent if
+	// several). One deleted between finding and reading it is passed over:
+	// then the next, or a new draft.
+	drafts, err := r.queries.ListRoughCutsSavedTo(ctx, []string{vxID})
+	if err != nil {
+		return nil, roughCutErr(fmt.Errorf("find draft of %s: %w", vxID, err))
+	}
+	for _, d := range drafts {
+		res, err := r.loadRoughCut(ctx, d.ID)
 		if connect.CodeOf(err) != connect.CodeNotFound {
 			return res, err
 		}

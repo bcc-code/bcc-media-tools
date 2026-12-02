@@ -20,6 +20,7 @@ const open = defineModel<boolean>("open", { default: false });
 const { t } = useI18n();
 const api = useAPI();
 const { canUseVault } = usePermissions();
+const { withReason } = useRoughCutMessages();
 
 type Phase = "summary" | "saving" | "done";
 const phase = ref<Phase>("summary");
@@ -141,9 +142,7 @@ function describe(err: unknown): string {
         case Code.PermissionDenied:
             return refuse("notYours");
     }
-    return e.rawMessage
-        ? `${t("roughCut.saveDialog.failed")}: ${e.rawMessage}`
-        : t("roughCut.saveDialog.failed");
+    return withReason(e, t("roughCut.saveDialog.failed"));
 }
 
 function refuse(why: Refusal): string {

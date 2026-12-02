@@ -10,8 +10,7 @@ import {
     type RoughCutSegment,
 } from "~~/src/gen/api/v1/api_pb";
 import {
-    isInDialog,
-    isTypingTarget,
+    shortcutTarget,
     useModifierLabels,
 } from "~/composables/useVideoKeyboardControls";
 import {
@@ -23,6 +22,7 @@ import {
     chapterBoundaries,
     chapterEdges,
     chapterSpans,
+    clampFrame,
     CLIP_DRAG_TYPE,
     clipAt,
     clipsFromDragData,
@@ -37,6 +37,7 @@ import {
     snapTime,
     splitClip,
     trimClip,
+    trimLimits,
     type SourceChapters,
 } from "~/utils/roughCutTimeline";
 
@@ -476,14 +477,14 @@ function trimFrame(d: Extract<Drag, { kind: "trim" }>, sec: number): number {
     const snapped = snapTime(sec, targets, SNAP_PX / pxPerSec.value);
     const frame =
         entry.inFrame + Math.round((snapped - entry.startSec) * entry.fps);
-    if (d.edge === "in") {
-        return Math.min(Math.max(frame, 0), entry.outFrame - 1);
-    }
-    // Unknown source length: only shorten (the source may end here).
-    const end = props.sourceFrames[entry.vxid];
-    return Math.max(
-        Math.min(frame, end && end > 0 ? end : entry.outFrame),
-        entry.inFrame + 1,
+    return clampFrame(
+        frame,
+        trimLimits(
+            entry.inFrame,
+            entry.outFrame,
+            d.edge,
+            props.sourceFrames[entry.vxid],
+        ),
     );
 }
 
@@ -557,7 +558,7 @@ function remove() {
 // No edits from the keyboard while a drag is on: the drag holds clip
 // indexes that an edit would shift.
 function shortcutOk(e: KeyboardEvent) {
-    return !e.repeat && !isTypingTarget(e) && !isInDialog(e) && !drag.value;
+    return !e.repeat && shortcutTarget(e) !== "ignore" && !drag.value;
 }
 onKeyStroke(["s", "S"], (e) => {
     if (e.altKey || e.ctrlKey || e.metaKey || !shortcutOk(e)) return;
@@ -572,8 +573,7 @@ onKeyStroke(["Delete", "Backspace"], (e) => {
 });
 onKeyStroke(["z", "Z", "y", "Y"], (e) => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-    if (isTypingTarget(e) || isInDialog(e)) return;
-    if (drag.value) return;
+    if (shortcutTarget(e) === "ignore" || drag.value) return;
     e.preventDefault();
     if (e.key.toLowerCase() === "y" || e.shiftKey) emit("redo");
     else emit("undo");

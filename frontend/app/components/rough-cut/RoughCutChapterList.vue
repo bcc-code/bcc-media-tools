@@ -78,7 +78,7 @@ const items = computed(() =>
             key: gap.key,
             index: -1,
             chapter: gap as TimelineChapter,
-            title: t("roughCut.editor.chapterList.gap"),
+            title: t("roughCut.timeline.gap"),
             name: gapName(gap),
         })),
     ].sort(
@@ -100,7 +100,7 @@ function gapName(gap: SourceGap): string {
         return t("roughCut.editor.chapterList.gapBefore", {
             title: after.title,
         });
-    return t("roughCut.editor.chapterList.gap");
+    return t("roughCut.timeline.gap");
 }
 
 const rows = computed(() =>
@@ -264,7 +264,7 @@ function openLabel(row: Row) {
     const action = t(
         row.clips.length
             ? "roughCut.editor.chapterList.find"
-            : "roughCut.editor.chapterList.show",
+            : "roughCut.sources.show",
         { title: row.name },
     );
     // The label replaces the button's text, so it carries the clips too.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/big"
 	"sort"
 	"strconv"
 	"strings"
@@ -183,15 +184,22 @@ type sourceInfo struct {
 // file, a placeholder still waiting for its file, …).
 var errNoVideo = errors.New("no video")
 
-// frameRateError: the video's frame rate is unknown or not a whole number of
-// frames per second (e.g. 29.97 = 30000/1001).
+// frameRateError: the video's frame rate can't be used: unknown, not a whole
+// number of frames per second (e.g. 29.97 = 30000/1001), or not 25 or 50
+// (roughCutFrameRates). Its message is the one the editor shows for all of
+// them.
 type frameRateError struct {
 	vxid     string
 	num, den int
 }
 
 func (e frameRateError) Error() string {
-	return fmt.Sprintf("%s: unsupported frame rate %d/%d", e.vxid, e.num, e.den)
+	if e.num <= 0 || e.den <= 0 {
+		return fmt.Sprintf("%s: the frame rate is unknown; only 25 and 50 fps videos can be used", e.vxid)
+	}
+	fps := strconv.FormatFloat(float64(e.num)/float64(e.den), 'f', 2, 64)
+	fps = strings.TrimSuffix(strings.TrimRight(fps, "0"), ".")
+	return fmt.Sprintf("%s is %s fps; only 25 and 50 fps videos can be used", e.vxid, fps)
 }
 
 // rounded is the nearest whole frame rate, for messages; 0 when unknown.
@@ -344,14 +352,34 @@ func startFrames(tc string, fps int64) int64 {
 	return samples * num * fps / den
 }
 
-// timepointFrames converts a Vidispine time position (as startFrames
-// takes, or "123456789@1000000") to the nearest frame at fps.
-func timepointFrames(tc string, fps int64) (int64, bool) {
-	samples, num, den, ok := parseTimepoint(tc)
+// framesBetween is the time from Vidispine time position from to to (as
+// startFrames takes, or "123456789@1000000"), in frames at fps rounded to
+// the nearest frame (negative when to is earlier). Measured between the two
+// points, not frame by frame, so a start timecode between frames doesn't move
+// what follows it by a frame. A from that isn't understood counts as 0; ok is
+// false when to isn't understood.
+func framesBetween(from, to string, fps int64) (int64, bool) {
+	t, ok := timepointSeconds(to)
 	if !ok || fps <= 0 {
 		return 0, false
 	}
-	return (2*samples*num*fps + den) / (2 * den), true
+	if f, ok := timepointSeconds(from); ok {
+		t.Sub(t, f)
+	}
+	x := t.Mul(t, new(big.Rat).SetInt64(fps))
+	// Round half up: floor(x + 1/2).
+	x.Add(x, big.NewRat(1, 2))
+	q := new(big.Int).Div(x.Num(), x.Denom()) // floors for a positive denominator
+	return q.Int64(), true
+}
+
+// timepointSeconds is a Vidispine time position in exact seconds.
+func timepointSeconds(tc string) (*big.Rat, bool) {
+	samples, num, den, ok := parseTimepoint(tc)
+	if !ok {
+		return nil, false
+	}
+	return new(big.Rat).SetFrac(big.NewInt(samples*num), big.NewInt(den)), true
 }
 
 // parseTimepoint splits a Vidispine time position into samples of num/den

@@ -286,37 +286,6 @@ func (q *Queries) GetRoughCut(ctx context.Context, id string) (RoughCut, error) 
 	return i, err
 }
 
-const getRoughCutBySavedVxid = `-- name: GetRoughCutBySavedVxid :one
-SELECT id, title, source_vxid, intro_vxid, outro_vxid, version, created_by, created_at, updated_at, saved_vxid, saved_by, saved_at, pending_vxid, updated_by, saved_here FROM rough_cuts
-WHERE saved_vxid = ?
-ORDER BY updated_at DESC
-LIMIT 1
-`
-
-// The draft that saves to this Mediabanken cut (the most recent if several).
-func (q *Queries) GetRoughCutBySavedVxid(ctx context.Context, savedVxid string) (RoughCut, error) {
-	row := q.db.QueryRowContext(ctx, getRoughCutBySavedVxid, savedVxid)
-	var i RoughCut
-	err := row.Scan(
-		&i.ID,
-		&i.Title,
-		&i.SourceVxid,
-		&i.IntroVxid,
-		&i.OutroVxid,
-		&i.Version,
-		&i.CreatedBy,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.SavedVxid,
-		&i.SavedBy,
-		&i.SavedAt,
-		&i.PendingVxid,
-		&i.UpdatedBy,
-		&i.SavedHere,
-	)
-	return i, err
-}
-
 const getSession = `-- name: GetSession :one
 SELECT id, vxid, title, status, created_by, created_at, updated_at, playout_event_id, recording_start_ms, recording_end_ms, kind, clock_start_ms FROM sessions
 WHERE id = ?

@@ -27,7 +27,9 @@ export interface UseRoughCutSaveSummaryOptions {
     /** the loaded item, the meeting included; undefined while loading */
     assetOf: (vxid: string) => RoughCutAsset | undefined;
     /** items that couldn't be loaded */
-    failedAssets: Ref<string[]>;
+    failedAssets: Readonly<Ref<readonly string[]>>;
+    /** the intro or outro, if it couldn't be loaded */
+    bookendFailed: Readonly<Ref<string[]>>;
     /** emails of the other people with the draft open */
     othersEditing: Ref<string[]>;
     /** why the meeting can't be cut (not found, frame rate, …); empty if it can */
@@ -46,12 +48,16 @@ export function useRoughCutSaveSummary(o: UseRoughCutSaveSummaryOptions) {
     const titleOf = (vxid: string) =>
         vxid ? assetOf(vxid)?.title || vxid : "";
 
+    /** the videos the clips come from, once each */
+    const clipVxids = computed(() => [
+        ...new Set(cut.segments.value.map((s) => s.VXID)),
+    ]);
     /** every item in the cut, intro and outro included, once each */
     const items = computed(() => [
         ...new Set(
             [
                 cut.introVxid.value,
-                ...cut.segments.value.map((s) => s.VXID),
+                ...clipVxids.value,
                 cut.outroVxid.value,
             ].filter((v) => v !== ""),
         ),
@@ -93,10 +99,7 @@ export function useRoughCutSaveSummary(o: UseRoughCutSaveSummaryOptions) {
 
     const warnings = computed(() => {
         const out: string[] = [];
-        const failed = o.failedAssets.value;
-        const bookends = [cut.introVxid.value, cut.outroVxid.value].filter(
-            (v) => v && failed.includes(v),
-        );
+        const bookends = o.bookendFailed.value;
         if (bookends.length) {
             out.push(
                 t("roughCut.saveDialog.bookendFailed", {
@@ -104,8 +107,9 @@ export function useRoughCutSaveSummary(o: UseRoughCutSaveSummaryOptions) {
                 }),
             );
         }
-        const clips = [...new Set(cut.segments.value.map((s) => s.VXID))];
-        const missing = clips.filter((v) => failed.includes(v));
+        const missing = clipVxids.value.filter((v) =>
+            o.failedAssets.value.includes(v),
+        );
         if (missing.length) {
             out.push(
                 t("roughCut.saveDialog.clipsFailed", {
@@ -152,7 +156,7 @@ export function useRoughCutSaveSummary(o: UseRoughCutSaveSummaryOptions) {
         length: o.length.value,
         fps: render.value.fps,
         mixedFps: render.value.rates.length > 1,
-        videoCount: new Set(cut.segments.value.map((s) => s.VXID)).size,
+        videoCount: clipVxids.value.length,
         intro: titleOf(cut.introVxid.value),
         outro: titleOf(cut.outroVxid.value),
         warnings: warnings.value,

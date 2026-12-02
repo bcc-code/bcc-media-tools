@@ -107,16 +107,19 @@ func (p *previewProxy) serve(w http.ResponseWriter, r *http.Request, vxid, logNa
 	_, _ = io.Copy(w, resp.Body)
 }
 
-// roughCutPreviewHandler streams any item's preview for the Rough Cut Editor:
-// the meeting, intro, outro and clips in the cut, and search results the
-// editor previews before adding them. Open to everyone who may use the
-// editor (plan decision 6). GET /rough-cut/preview?vxid=VX-123.
-type roughCutPreviewHandler struct {
+// vxidPreviewHandler streams the preview of the item in ?vxid= to whoever
+// allowed lets through: GET /vault/preview?vxid=VX-123 (Vault users) and
+// /rough-cut/preview?vxid=VX-123 (everyone who may use the Rough Cut Editor,
+// plan decisions 6 and 19: the meeting, intro, outro, clips, and videos it
+// previews before adding them). logName prefixes log lines.
+type vxidPreviewHandler struct {
 	previews *previewProxy
+	allowed  func(email string) bool
+	logName  string
 }
 
-func (h roughCutPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !canUseRoughCut(getEmailFromHttp(r)) {
+func (h vxidPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !h.allowed(getEmailFromHttp(r)) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
@@ -125,5 +128,7 @@ func (h roughCutPreviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 		http.Error(w, "missing vxid", http.StatusBadRequest)
 		return
 	}
-	h.previews.serve(w, r, vxid, "rough cut")
+	h.previews.serve(w, r, vxid, h.logName)
 }
+
+func canUseVault(email string) bool { return PermissionsForEmail(email).CanVault() }

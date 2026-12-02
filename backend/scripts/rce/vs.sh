@@ -4,9 +4,9 @@
 #
 # usage: [RUN_AS=user] vs.sh METHOD PATH [body-file] [content-type]
 #   vs.sh GET item/VX-519568/sequence/vidispine
-#   vs.sh POST 'import/placeholder?container=1' placeholder-metadata.xml
 #   vs.sh PUT item/VX-123/sequence/vidispine seq.xml
-#   RUN_AS=some.user vs.sh POST 'import/placeholder?container=1' placeholder-metadata.xml
+#   vs.sh DELETE item/VX-123
+#   RUN_AS=some.user vs.sh GET item/VX-123
 #
 # RUN_AS sends the Vidispine RunAs header, so the call is made as that user.
 # Prints the response body followed by [HTTP <status>].

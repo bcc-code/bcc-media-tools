@@ -491,7 +491,6 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
         dirty: readonly(dirty),
         saving: readonly(saving),
         saveError: readonly(saveError),
-        save,
         flush,
         retry,
         markDeleted,

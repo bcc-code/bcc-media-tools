@@ -69,12 +69,8 @@ func (h *roughCutHub) leave(w *hubWatcher[*apiv1.RoughCutPresence]) {
 	})
 }
 
-// changed tells everyone watching the draft to send it again. Safe on a nil
-// hub.
+// changed tells everyone watching the draft to send it again.
 func (h *roughCutHub) changed(draftID string) {
-	if h == nil {
-		return
-	}
 	h.cacheMu.Lock()
 	if _, ok := h.gen[draftID]; ok {
 		h.gen[draftID]++
@@ -84,11 +80,8 @@ func (h *roughCutHub) changed(draftID string) {
 }
 
 // deleted records who deleted the draft and wakes its watchers, who then
-// find it gone and say so. Safe on a nil hub.
+// find it gone and say so.
 func (h *roughCutHub) deleted(draftID, email string) {
-	if h == nil {
-		return
-	}
 	h.cacheMu.Lock()
 	h.deletedBy[draftID] = email
 	h.cacheMu.Unlock()
@@ -159,12 +152,8 @@ func (h *roughCutHub) presence(draftID string) []*apiv1.RoughCutPresence {
 	})
 }
 
-// openBy lists who has the draft open, one entry per person, sorted. Safe on
-// a nil hub.
+// openBy lists who has the draft open, one entry per person, sorted.
 func (h *roughCutHub) openBy(draftID string) []string {
-	if h == nil {
-		return nil
-	}
 	var out []string
 	for _, p := range h.presence(draftID) {
 		if len(out) == 0 || out[len(out)-1] != p.Email {

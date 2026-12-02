@@ -180,31 +180,15 @@ function addSource(asset: RoughCutAsset) {
             </template>
         </div>
 
-        <DesignDialog
+        <RoughCutAddVideoDialog
             v-model:open="addOpen"
             :title="t('roughCut.sources.add')"
             :description="t('roughCut.sources.addHint')"
-        >
-            <template #default="{ initialFocus }">
-                <RoughCutAssetSearch :initial-focus="initialFocus">
-                    <template #actions="{ asset, usable }">
-                        <div class="flex items-center justify-end gap-3">
-                            <span
-                                v-if="listed(asset.VXID)"
-                                class="text-caption-1 text-text-hint"
-                            >
-                                {{ t("roughCut.sources.inList") }}
-                            </span>
-                            <DesignButton
-                                icon="tabler:plus"
-                                :label="t('roughCut.sources.addShort')"
-                                :disabled="!usable || listed(asset.VXID)"
-                                @click="addSource(asset)"
-                            />
-                        </div>
-                    </template>
-                </RoughCutAssetSearch>
-            </template>
-        </DesignDialog>
+            :is-listed="listed"
+            :in-list-text="t('roughCut.sources.inList')"
+            :add-label="t('roughCut.sources.addShort')"
+            add-icon="tabler:plus"
+            @add="addSource"
+        />
     </div>
 </template>

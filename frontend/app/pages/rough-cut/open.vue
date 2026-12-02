@@ -5,23 +5,20 @@
 // this editor or the old one), asks whether to continue one or start new
 // (docs/rough-cut-editor-plan.md, decisions 8 and 17). Opening a cut itself
 // continues it.
-import { Code, ConnectError } from "@connectrpc/connect";
 import type {
     MediabankenCut,
     RoughCut,
     RoughCutAsset,
 } from "~~/src/gen/api/v1/api_pb";
 
-const { t, locale } = useI18n();
+const { t } = useI18n();
 const api = useAPI();
 const route = useRoute();
 
 useHead({ title: t("roughCut.title") });
 
-// Upper case, as Mediabanken writes VXIDs: the server refuses "vx-123".
-const vxId = computed(
-    () => route.query.id?.toString().trim().toUpperCase() ?? "",
-);
+// The VXID in ?id= ("vx-123" and a pasted Vault link work too).
+const vxId = computed(() => firstVXID(route.query.id?.toString() ?? ""));
 
 type Existing =
     | { kind: "draft"; key: string; draft: RoughCut }
@@ -43,17 +40,15 @@ function fail(text: string) {
     state.value = "error";
 }
 
+const { lookupError, unsupportedText } = useRoughCutMessages();
+
 // vxid is the item the failed call was about, named when it isn't found.
 function describeError(
     err: unknown,
     fallback: string,
     vxid = vxId.value,
 ): string {
-    if (err instanceof ConnectError && err.code === Code.NotFound) {
-        return t("roughCut.notFound", { vxid });
-    }
-    const msg = err instanceof ConnectError ? err.rawMessage : "";
-    return msg ? `${fallback}: ${msg}` : fallback;
+    return lookupError(err, vxid, fallback, true);
 }
 
 async function openDraft(id: string) {
@@ -88,11 +83,7 @@ async function load() {
             return;
         }
         if (a.unsupported) {
-            fail(
-                t(`roughCut.unsupported.${a.unsupported}`, {
-                    fps: a.frameRate,
-                }),
-            );
+            fail(unsupportedText(a));
             return;
         }
 
@@ -173,7 +164,7 @@ function entryMeta(entry: Existing): string {
     if (entry.kind === "draft") {
         const d = entry.draft;
         return [
-            d.createdBy,
+            displayName(d.createdBy),
             t("roughCut.existing.updated", {
                 date: formatDateTime(d.updatedAt),
             }),
@@ -246,71 +237,35 @@ watch(vxId, load);
             </DesignBanner>
 
             <ul v-if="existing.length" class="flex flex-col gap-2">
-                <li
+                <RoughCutDraftRow
                     v-for="entry in existing"
                     :key="entry.key"
-                    class="bg-surface-raise gradient-border shadow-resting flex items-center justify-between gap-4 rounded-2xl px-4 py-3"
+                    :kind="
+                        entry.kind === 'mediabanken'
+                            ? 'mediabanken'
+                            : entry.draft.savedVxid
+                              ? 'saved'
+                              : 'draft'
+                    "
+                    :meta="entryMeta(entry)"
+                    :open-by="entry.kind === 'draft' ? entry.draft.openBy : []"
                 >
-                    <div class="min-w-0">
-                        <div class="flex min-w-0 items-center gap-2">
-                            <p class="text-title-2 text-text-default truncate">
-                                {{ entryTitle(entry) }}
-                            </p>
-                            <DesignBadge
-                                v-if="entry.kind === 'draft'"
-                                :variant="
-                                    entry.draft.savedVxid
-                                        ? 'success'
-                                        : 'neutral'
-                                "
-                                class="shrink-0"
-                            >
-                                {{
-                                    entry.draft.savedVxid
-                                        ? t(
-                                              "roughCut.existing.savedToMediabanken",
-                                          )
-                                        : t("roughCut.existing.draft")
-                                }}
-                            </DesignBadge>
-                            <DesignBadge v-else variant="info" class="shrink-0">
-                                {{ t("roughCut.existing.inMediabanken") }}
-                            </DesignBadge>
-                        </div>
-                        <p class="text-caption-1 text-text-hint truncate">
-                            {{ entryMeta(entry) }}
+                    <template #title>
+                        <p class="text-title-2 text-text-default truncate">
+                            {{ entryTitle(entry) }}
                         </p>
-                        <p
-                            v-if="
-                                entry.kind === 'draft' &&
-                                entry.draft.openBy.length
-                            "
-                            class="text-caption-1 text-semantic-info mt-0.5 flex items-center gap-1"
+                    </template>
+                    <template #actions>
+                        <DesignButton
+                            size="small"
+                            :loading="busy === entry.key"
+                            :disabled="!!busy && busy !== entry.key"
+                            @click="continueWith(entry)"
                         >
-                            <Icon name="tabler:users" class="shrink-0" />
-                            {{
-                                t(
-                                    "roughCut.drafts.editingNow",
-                                    {
-                                        names: listNames(
-                                            entry.draft.openBy,
-                                            locale,
-                                        ),
-                                    },
-                                    entry.draft.openBy.length,
-                                )
-                            }}
-                        </p>
-                    </div>
-                    <DesignButton
-                        size="small"
-                        :loading="busy === entry.key"
-                        :disabled="!!busy && busy !== entry.key"
-                        @click="continueWith(entry)"
-                    >
-                        {{ t("roughCut.existing.continue") }}
-                    </DesignButton>
-                </li>
+                            {{ t("roughCut.existing.continue") }}
+                        </DesignButton>
+                    </template>
+                </RoughCutDraftRow>
             </ul>
 
             <div>

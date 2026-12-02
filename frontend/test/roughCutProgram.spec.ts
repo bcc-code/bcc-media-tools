@@ -6,22 +6,8 @@ import {
     programTimeOf,
     renderFrameRate,
     secondsToFrames,
-    type ProgramClip,
 } from "~/utils/roughCutProgram";
-
-function clip(
-    VXID: string,
-    inFrames: number,
-    outFrames: number,
-    timebase: number,
-): ProgramClip {
-    return {
-        VXID,
-        inSamples: BigInt(inFrames),
-        outSamples: BigInt(outFrames),
-        timebase,
-    };
-}
+import { clip } from "./helpers/roughCut";
 
 describe("buildProgram", () => {
     it("places intro, clips and outro one after the other", () => {

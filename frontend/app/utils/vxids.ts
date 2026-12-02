@@ -15,3 +15,11 @@ const VXID_RE = /VX-[A-Za-z0-9]+/g;
 export function extractVXIDs(text: string): string[] {
     return [...new Set(text.match(VXID_RE) ?? [])];
 }
+
+// firstVXID is the first VX-id in pasted text, also written "vx-123" or
+// inside a Vault link, with the "VX-" in capitals as Mediabanken writes it;
+// "" when there is none.
+export function firstVXID(text: string): string {
+    const m = text.match(new RegExp(VXID_RE.source, "i"));
+    return m ? "VX-" + m[0].slice(3) : "";
+}

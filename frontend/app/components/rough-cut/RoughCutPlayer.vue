@@ -21,8 +21,8 @@ import {
     type RoughCutSegment,
 } from "~~/src/gen/api/v1/api_pb";
 import {
-    isInDialog,
-    isTypingTarget,
+    hasModifier,
+    shortcutTarget,
     useModifierLabels,
 } from "~/composables/useVideoKeyboardControls";
 import {
@@ -678,40 +678,20 @@ const clipMarks = computed(() => {
     }));
 });
 
-function shortcutTarget(event: KeyboardEvent) {
-    if (event.altKey || event.ctrlKey || event.metaKey) return "ignore";
-    // A dialog over the editor gets its own keys (Space presses its buttons).
-    if (isInDialog(event)) return "ignore";
-    if (isTypingTarget(event)) return "typing";
-    const el = event.target;
-    // The speed list uses Space and the arrows itself.
-    if (el instanceof HTMLElement && el.closest("[data-scope=select]")) {
-        return "ignore";
-    }
-    if (
-        el instanceof HTMLElement &&
-        el.closest(
-            // A panel divider (RoughCutPanels) moves with the arrows.
-            "[role=slider],[role=radio],[role=radiogroup],input[type=radio],[role=separator]",
-        )
-    ) {
-        return "control";
-    }
-    return "page";
-}
+// Which keys reach the player: shortcutTarget (a dialog, a field, the open
+// speed list get their own keys; the arrows are left to sliders, radios and
+// panel dividers).
 onKeyStroke(" ", (event) => {
-    const target = shortcutTarget(event);
-    if (target === "ignore" || target === "typing") return;
+    if (hasModifier(event) || shortcutTarget(event) === "ignore") return;
     event.preventDefault();
     if (!event.repeat) togglePlay();
 });
 onKeyStroke(["m", "M"], (event) => {
-    const target = shortcutTarget(event);
-    if (target === "ignore" || target === "typing" || event.repeat) return;
-    muted.value = !muted.value;
+    if (hasModifier(event) || shortcutTarget(event) === "ignore") return;
+    if (!event.repeat) muted.value = !muted.value;
 });
 onKeyStroke(["ArrowLeft", "ArrowRight"], (event) => {
-    if (shortcutTarget(event) !== "page") return;
+    if (hasModifier(event) || shortcutTarget(event) !== "page") return;
     event.preventDefault();
     stepFrames(event.key === "ArrowRight" ? 1 : -1);
 });
@@ -723,7 +703,7 @@ onKeyStroke(["ArrowLeft", "ArrowRight"], (event) => {
 useEventListener(document, "keydown", (event: KeyboardEvent) => {
     if (event.repeat) return;
     if (event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (isInDialog(event) || isTypingTarget(event)) return;
+    if (shortcutTarget(event) === "ignore") return;
     if (!event.altKey && event.key === ",") {
         if (!sourceClips.value.length) return;
         event.preventDefault();
@@ -877,7 +857,7 @@ defineExpose({ seekProgram, seekSource, pause });
                     variant="secondary"
                     size="small"
                     icon="tabler:refresh"
-                    :label="t('roughCut.player.retry')"
+                    :label="t('roughCut.retry')"
                     @click="play"
                 />
             </div>

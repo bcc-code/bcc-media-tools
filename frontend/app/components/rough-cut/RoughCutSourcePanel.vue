@@ -9,8 +9,8 @@
 // end when the cut has none of them yet. Clicking the card's title shows
 // the source in the Source player. Under a "Chapters" header (the arrow in
 // front folds it) the "Keep gaps" switch and the list, all in one box per
-// source. "Keep gaps" is one setting for every source: the switch shows it
-// in each drawer, and RoughCutSources applies it to all of them.
+// source. Each source has its own "Keep gaps" (RoughCutSources keeps it with
+// the draft).
 import { create } from "@bufbuild/protobuf";
 import {
     RoughCutSegmentSchema,
@@ -56,7 +56,7 @@ const emit = defineEmits<{
     find: [clipIndex: number, chapter: TimelineChapter];
     highlight: [clipIndexes: number[]];
     remove: [];
-    /** switch "Keep gaps" (for every source) */
+    /** switch this source's "Keep gaps" */
     keepGaps: [on: boolean];
 }>();
 

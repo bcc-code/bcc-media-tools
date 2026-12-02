@@ -9,6 +9,7 @@ import {
     type RoughCutSegment,
 } from "~~/src/gen/api/v1/api_pb";
 import { removeClip, splitClip } from "~/utils/roughCutTimeline";
+import { spans } from "./helpers/roughCut";
 
 const DEBOUNCE = 1;
 const settled = () => new Promise((r) => setTimeout(r, DEBOUNCE + 10));
@@ -49,9 +50,6 @@ function setup(save?: (req: SaveRequest) => Promise<{ version: bigint }>) {
     rc.reset(draft());
     return { ...rc, saveRoughCut, onTake };
 }
-
-const spans = (s: RoughCutSegment[]) =>
-    s.map((c) => [Number(c.inSamples), Number(c.outSamples)]);
 
 describe("editing", () => {
     it("applies an edit and selects as asked", () => {

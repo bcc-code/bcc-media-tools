@@ -1038,7 +1038,8 @@ Done in [Save to Mediabanken dialog](https://app.clickup.com/t/124kk1zfwu7)
   can't be closed while saving (`DesignDialog` / `DesignSheet` got a
   `dismissable` prop: no Escape, outside click or close button). The
   editor's keyboard shortcuts ignore keys pressed inside a dialog
-  (`isInDialog`), so S, Delete or Space there can't edit or play the cut.
+  (`isInDialog`, now part of `shortcutTarget`), so S, Delete or Space there
+  can't edit or play the cut.
 - **Refused saves:** a Save refused because the cut is someone else's
   (`PERMISSION_DENIED`, decision 21) or gone from Mediabanken (the
   `cut_gone` reason) leaves only Save as new, with the reason in the
@@ -1280,6 +1281,64 @@ Done in the **code review of `feat/rce`** (2026-12-02, branch
   `TestRoughCutHubSharesConcurrentReads`, `TestPermissionsWriteForgetsCache`);
   the `saved_here` fill-in was checked on a database with drafts. Not checked in the browser yet: the Save dialog's refusals and the
   player change.
+
+Done in the **DRY pass over `feat/rce`** (2026-12-02, branch `rce/dry`): code
+written twice, often by two tickets, now lives once. Where the copies had
+drifted apart, the merge fixed a bug (marked "fix").
+
+- **Backend**
+  - One Vidispine client, `vidispineREST` (`vidispine_rest.go`), for the
+    editorial tool's metadata and the RCE's reading and writing of cuts,
+    with one request helper (`do`) that turns a 404 into `errItemNotFound`
+    and keeps the start of Vidispine's answer in errors. It replaces three
+    clients built with the same settings.
+  - Fix: a meeting's title is its item-level `title`, not a chapter's
+    (`parseItemInfo`; the terse metadata lists chapter titles too).
+  - One source check, `readSource` (shapes, then 25/50 fps), for saving,
+    looking up an asset and the intro/outro lists; the "only 25 and 50 fps"
+    message is `frameRateError`'s alone.
+  - One VXID check, `vxidErr` / `checkVXID`; `ListMediabankenCuts` and
+    `AddIntroOutro` now use it too.
+  - Fix: chapters are measured from the start timecode in exact time
+    (`framesBetween`), so a start between frames no longer puts a chapter
+    that begins at the start on frame 1.
+  - One `cantemoUsername` for RunAs and for who may save over a cut; one
+    `vxidPreviewHandler` for `/vault/preview` and `/rough-cut/preview`.
+  - `ContinueMediabankenCut` finds the draft with `ListRoughCutsSavedTo`
+    (`GetRoughCutBySavedVxid` is gone); the cut list uses `errgroup`.
+  - Removed: "Mediabanken is not configured" checks and nil-hub guards
+    that could never trigger, and `mkseq.py` / `placeholder-metadata.xml`
+    (the integration test saves a cut with the editor's own code; README
+    updated).
+  - Tests: `usePermissionsFile` (seven copies; `actAs` no longer leaks its
+    file into later tests), one `testVideos` table for both fakes,
+    `sandboxRoughCutAPI` for the integration tests.
+- **Frontend**
+  - Fix: one rule for where a trim edge may go (`trimLimits`), for the drag
+    and the edit; a source now shorter than a clip's in point no longer
+    stores a clip that ends before it starts.
+  - Fix: clips are compared with chapters through one rounding
+    (`clipFrames`), so a chapter's checkbox and its clip numbers agree for
+    clips at another frame rate.
+  - Fix: one `shortcutTarget` for the player, the timeline and the video
+    controls; I, O, S, Delete and ⌘Z no longer act while the speed list is
+    open.
+  - `useRoughCutAssets`: the meeting and every other video in one store
+    (fix: an intro or outro is looked up the same way as the meeting).
+  - `useRoughCutMessages`: "VX-… isn't in Mediabanken", "…: server reason"
+    and "can't be cut" texts; `firstVXID` (`utils/vxids.ts`) reads a VXID
+    from text or a link, for the search and `open.vue`.
+  - `RoughCutAddVideoDialog` (Sources, intro/outro), `RoughCutConfirmDialog`
+    with `usePendingDialog` (add again, take out), `RoughCutDraftRow`
+    (drafts list and `open.vue`; fix: `open.vue` showed emails).
+  - Removed: `clipsFrames`, an unused `save` export, five i18n keys that
+    repeated others word for word; spec helpers in `test/helpers/roughCut.ts`.
+- Checked: Go tests (and `vet -tags integration`), typecheck, 389 vitest
+  tests, Prettier; in the browser against the running backend (read only):
+  the drafts list, `open.vue?id=vx-…`, the editor with its intro, and the
+  "Add a video" dialog.
+- Kept apart on purpose: the editorial and RCE watch loops, error mappers
+  and metadata XML types (shared with the editorial tool; later).
 
 Still to do in Phase 5:
 

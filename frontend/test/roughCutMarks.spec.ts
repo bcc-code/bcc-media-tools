@@ -6,14 +6,7 @@ import {
     setMarkIn,
     setMarkOut,
 } from "~/utils/roughCutMarks";
-import type { TimelineChapter } from "~/utils/roughCutTimeline";
-
-function chapter(id: string, lo: number, hi: number): TimelineChapter {
-    return { id, title: id, inFrames: BigInt(lo), outFrames: BigInt(hi) };
-}
-
-const spans = (clips: { inSamples: bigint; outSamples: bigint }[]) =>
-    clips.map((c) => [Number(c.inSamples), Number(c.outSamples)]);
+import { chapter, spans } from "./helpers/roughCut";
 
 describe("setMarkIn / setMarkOut", () => {
     it("marks the frame shown, out inclusive", () => {

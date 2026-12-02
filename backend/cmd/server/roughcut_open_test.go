@@ -7,7 +7,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"os"
-	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -33,13 +33,12 @@ type fakeItems struct {
 }
 
 func newFakeItems() *fakeItems {
+	infos := map[string]itemInfo{}
+	for vxID, v := range testVideos {
+		infos[vxID] = v.info
+	}
 	return &fakeItems{
-		infos: map[string]itemInfo{
-			"VX-MEET":  {Title: "Søndag 11:00", StartTimecode: "900000@50"},
-			"VX-INTRO": {Title: "Intro"},
-			"VX-NTSC":  {Title: "29.97"},
-			"VX-AUDIO": {Title: "Sound"},
-		},
+		infos:        infos,
 		cuts:         map[string][]string{},
 		seqs:         map[string]*sequenceDocument{},
 		failInfo:     map[string]error{},
@@ -87,19 +86,10 @@ func (f *fakeItems) addCut(t *testing.T, vxID, title string, created time.Time, 
 	f.seqs[vxID] = doc
 	f.infos[vxID] = itemInfo{Title: title, User: "old.editor", Created: created, IsSequence: true}
 	for _, c := range clips {
-		if !contains(f.cuts[c.VXID], vxID) {
+		if !slices.Contains(f.cuts[c.VXID], vxID) {
 			f.cuts[c.VXID] = append(f.cuts[c.VXID], vxID)
 		}
 	}
-}
-
-func contains(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }
 
 func TestRoughCutAsset(t *testing.T) {
@@ -203,7 +193,7 @@ func TestParseSubclipChapters(t *testing.T) {
 	}, subclips[0])
 
 	// The item starts at 900000@PAL (10:00:00:00) and is 652.28 s long.
-	chapters := roughCutChapters(subclips, 25, 900000, 16307)
+	chapters := roughCutChapters(subclips, 25, "900000@PAL", 16307)
 	require.Len(t, chapters, 3)
 	assert.Equal(t, "Fortelling - Jakob og Esau", chapters[0].Title)
 	assert.Equal(t, int64(3742), chapters[0].InFrames)
@@ -238,15 +228,23 @@ func TestRoughCutChaptersClampsAndConverts(t *testing.T) {
 		// not understood: left out
 		{UUID: "bad", Title: "Bad", Start: "10:00:00:00", End: "10:00:01:00"},
 	}
-	at25 := roughCutChapters(subclips[:3], 25, 1000, 1000)
+	at25 := roughCutChapters(subclips[:3], 25, "1000@25", 1000)
 	require.Len(t, at25, 2)
 	assert.Equal(t, [2]int64{0, 100}, [2]int64{at25[0].InFrames, at25[0].OutFrames})
 	assert.Equal(t, [2]int64{900, 1000}, [2]int64{at25[1].InFrames, at25[1].OutFrames})
 
-	at50 := roughCutChapters(subclips[3:], 50, 1000, 100000)
+	at50 := roughCutChapters(subclips[3:], 50, "1000@50", 100000)
 	require.Len(t, at50, 1)
-	assert.Equal(t, int64(1001-1000), at50[0].InFrames, "20.01 s = frame 1000.5, rounded to 1001")
+	assert.Equal(t, int64(1), at50[0].InFrames, "0.01 s after the start = half a frame, rounded up")
 	assert.Equal(t, int64(50), at50[0].OutFrames)
+
+	// A start timecode between frames: a chapter that begins at the start
+	// is at frame 0 (measured from the start, not rounded twice).
+	offFrame := roughCutChapters([]subclip{
+		{UUID: "first", Title: "First", Start: "630000@1000000", End: "2630000@1000000"},
+	}, 25, "630000@1000000", 1000)
+	require.Len(t, offFrame, 1)
+	assert.Equal(t, [2]int64{0, 50}, [2]int64{offFrame[0].InFrames, offFrame[0].OutFrames})
 }
 
 func TestListMediabankenCuts(t *testing.T) {
@@ -373,11 +371,7 @@ func TestSaveOverSomeoneElsesCut(t *testing.T) {
 	assert.NotContains(t, writer.sequences, "VX-OLA")
 
 	// A tools admin may save over anyone's cut.
-	dir := t.TempDir()
-	old := PermissionsFile
-	PermissionsFile = filepath.Join(dir, "permissions.json")
-	t.Cleanup(func() { PermissionsFile = old })
-	require.NoError(t, os.WriteFile(PermissionsFile, []byte(`{"`+roughCutTestEmail+`":{"admin":true}}`), 0644))
+	actAsToolsAdmin(t, true)
 	_, err = api.queries.SetRoughCutSaved(ctx, editorial.SetRoughCutSavedParams{SavedVxid: "VX-OLA", SavedBy: "ola", SavedAt: 1, ID: id})
 	require.NoError(t, err)
 	saved, err := saveToMB(t, api, id, false)
@@ -481,11 +475,16 @@ func TestStartFrames(t *testing.T) {
 	assert.Equal(t, int64(0), startFrames("10:00:00:00", 25))
 	assert.Equal(t, int64(0), startFrames("12@x", 25))
 	// A start between frames rounds down (Mediabanken shows the frame it is
-	// in); chapter timepoints round to the nearest frame.
+	// in); time between two points rounds to the nearest frame.
 	assert.Equal(t, int64(15), startFrames("630000@1000000", 25), "0.63 s = frame 15.75")
-	f, ok := timepointFrames("630000@1000000", 25)
+	f, ok := framesBetween("", "630000@1000000", 25)
 	assert.True(t, ok)
 	assert.Equal(t, int64(16), f)
+	f, ok = framesBetween("900000@PAL", "899975@PAL", 25)
+	assert.True(t, ok)
+	assert.Equal(t, int64(-25), f, "before the start")
+	_, ok = framesBetween("900000@PAL", "10:00:00:00", 25)
+	assert.False(t, ok)
 }
 
 func TestMostUsedSource(t *testing.T) {
@@ -530,6 +529,12 @@ func TestParseItemInfo(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, video.IsSequence)
 	assert.Equal(t, "900000@50", video.StartTimecode)
+
+	// A chapter's title is a timed "title" too: the item's own one wins,
+	// wherever it is listed.
+	chaptered, err := parseItemInfo([]byte(`{"terse":{"title":[{"start":"910158@PAL","end":"912872@PAL","value":"Jakob gift med Rakel"},{"start":"-INF","end":"+INF","value":"BIUT_S01_E03_FULL_MAS_NOR.mxf"}]},"id":"VX-465120"}`))
+	require.NoError(t, err)
+	assert.Equal(t, "BIUT_S01_E03_FULL_MAS_NOR.mxf", chaptered.Title)
 }
 
 // withShape answers GetShapes for one extra item, and asks next for the rest.

@@ -31,15 +31,9 @@ func presenceEmails(ev *apiv1.RoughCutEvent) []string {
 
 func listOpenBy(t *testing.T, api *RoughCutAPI, id string) []string {
 	t.Helper()
-	res, err := api.ListRoughCuts(context.Background(), connect.NewRequest(&apiv1.ListRoughCutsRequest{}))
-	require.NoError(t, err)
-	for _, c := range res.Msg.RoughCuts {
-		if c.Id == id {
-			return c.OpenBy
-		}
-	}
-	t.Fatalf("draft %s not listed", id)
-	return nil
+	d := listedDraft(t, api, id)
+	require.NotNil(t, d, "draft %s not listed", id)
+	return d.OpenBy
 }
 
 // Two people have a draft open: both see each other, a save by one reaches

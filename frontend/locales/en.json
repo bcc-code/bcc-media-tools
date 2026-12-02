@@ -540,10 +540,8 @@
             "chapterList": {
                 "heading": "Chapters",
                 "partly": "{used} of {total}",
-                "show": "Show {title} in Source",
                 "clips": "Clip {n} | Clips {n}",
                 "find": "Find {title} in the cut",
-                "gap": "Gap",
                 "keepGaps": "Keep gaps",
                 "keepGapsHint": "Keeps the parts of this video between its chapters, each as a clip of its own. On: ticking a chapter also adds the gaps next to it, and unticking takes them out again. Switching it on adds the gaps between this video's chapters in the cut; switching it off takes its gaps out. Saved with the draft.",
                 "settings": "How chapters go into the cut",
@@ -614,7 +612,6 @@
             "mute": "Mute (M)",
             "unmute": "Unmute (M)",
             "noSource": "No video to show.",
-            "retry": "Try again",
             "time": {
                 "source": {
                     "at": "Video timecode",
@@ -713,8 +710,6 @@
             "failed": "Couldn't copy. Select the VXID and copy it by hand."
         },
         "introOutro": {
-            "intro": "Intro",
-            "outro": "Outro",
             "none": "None",
             "add": {
                 "intro": "Add to the Intro list",

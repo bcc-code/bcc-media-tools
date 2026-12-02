@@ -4,7 +4,6 @@
 // act on it in the #actions slot. Not a browser of Mediabanken: that stays
 // in Vault (docs/rough-cut-editor-plan.md, decision 19). Used by the intro
 // and outro lists, Start from a video, and loading another video into Source.
-import { Code, ConnectError } from "@connectrpc/connect";
 import type { RoughCutAsset } from "~~/src/gen/api/v1/api_pb";
 import { framesToDuration } from "~/utils/roughCutTime";
 
@@ -21,6 +20,7 @@ defineSlots<{
 }>();
 
 const { t } = useI18n();
+const { lookupError, unsupportedText } = useRoughCutMessages();
 const api = useAPI();
 
 const input = ref("");
@@ -30,12 +30,6 @@ const asset = ref<RoughCutAsset>();
 const looking = ref(false);
 const errorText = ref("");
 
-/** The VXID in what was pasted ("vx-123", a Vault link, …), or "". */
-function vxidOf(text: string): string {
-    const m = text.match(/VX-\d+/i);
-    return m ? m[0].toUpperCase() : "";
-}
-
 // A new ID clears what was found for the old one.
 watch(input, () => {
     asset.value = undefined;
@@ -44,7 +38,7 @@ watch(input, () => {
 
 let lookup = 0;
 async function find() {
-    const vxid = vxidOf(input.value);
+    const vxid = firstVXID(input.value);
     if (!vxid) {
         errorText.value = t("roughCut.assetSearch.invalid");
         return;
@@ -57,10 +51,11 @@ async function find() {
         if (mine === lookup) asset.value = found;
     } catch (err) {
         if (mine !== lookup) return;
-        errorText.value =
-            ConnectError.from(err).code === Code.NotFound
-                ? t("roughCut.notFound", { vxid })
-                : t("roughCut.assetSearch.failed");
+        errorText.value = lookupError(
+            err,
+            vxid,
+            t("roughCut.assetSearch.failed"),
+        );
     } finally {
         if (mine === lookup) looking.value = false;
     }
@@ -72,11 +67,7 @@ const reason = computed(() => {
     if (!a) return "";
     if (a.isSequence)
         return props.allowCuts ? "" : t("roughCut.assetSearch.isCut");
-    if (a.unsupported)
-        return t(`roughCut.unsupported.${a.unsupported}`, {
-            fps: a.frameRate,
-        });
-    return "";
+    return unsupportedText(a);
 });
 </script>
 

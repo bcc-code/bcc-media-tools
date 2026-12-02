@@ -68,10 +68,7 @@ func (r RoughCutAPI) AddIntroOutro(ctx context.Context, req *connect.Request[api
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("kind must be %q or %q", introOutroIntro, introOutroOutro))
 	}
 	vxID := strings.TrimSpace(req.Msg.GetVXID())
-	if vxID == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing VXID"))
-	}
-	if err := r.requireMediabanken(); err != nil {
+	if err := checkVXID("VXID", vxID); err != nil {
 		return nil, err
 	}
 	asset, err := r.lookupAsset(ctx, vxID, false)
@@ -84,7 +81,7 @@ func (r RoughCutAPI) AddIntroOutro(ctx context.Context, req *connect.Request[api
 	case asset.GetUnsupported() == unsupportedNoVideo:
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s has no video", vxID))
 	case asset.GetUnsupported() == unsupportedFrameRate:
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s is %d fps; only 25 and 50 fps can be used", vxID, asset.GetFrameRate()))
+		return nil, connect.NewError(connect.CodeInvalidArgument, frameRateError{vxid: vxID, num: int(asset.GetFrameRate()), den: 1})
 	}
 
 	row := editorial.RoughCutIntroOutro{

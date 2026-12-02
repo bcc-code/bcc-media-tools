@@ -24,7 +24,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"strings"
 	"testing"
 
 	apiv1 "bcc-media-tools/api/v1"
@@ -32,7 +31,6 @@ import (
 	"connectrpc.com/connect"
 	"github.com/bcc-code/bcc-media-flows/services/vidispine/vsapi"
 	"github.com/bcc-code/bcc-media-flows/services/vidispine/vscommon"
-	"github.com/go-resty/resty/v2"
 	"github.com/joho/godotenv"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -45,34 +43,41 @@ func envOr(key, def string) string {
 	return def
 }
 
-func TestRoughCutAgainstVidispine(t *testing.T) {
+// sandboxRoughCutAPI is a RoughCutAPI with a test database that reads and
+// writes the Vidispine at VIDISPINE_TEST_URL (the test is skipped without
+// it). Credentials may come from backend/.env; variables already set win.
+// Also returns the two clients, for the test's own calls.
+func sandboxRoughCutAPI(t *testing.T) (*RoughCutAPI, *vsapi.Client, vidispineREST) {
+	t.Helper()
 	url := os.Getenv("VIDISPINE_TEST_URL")
 	if url == "" {
 		t.Skip("set VIDISPINE_TEST_URL")
 	}
-	// Credentials may come from backend/.env; variables already set win.
 	_ = godotenv.Load("../../.env")
 	user, pass := os.Getenv("VIDISPINE_USERNAME"), os.Getenv("VIDISPINE_PASSWORD")
+	vs := vsapi.NewClient(vidispineConfig{baseURL: url, username: user, password: pass})
+	rest := newVidispineREST(url, user, pass)
+	api := newTestRoughCutAPI(t, newFakeWriter(), nil)
+	api.shapes = vs
+	api.writer = rest
+	api.items = rest
+	return api, vs, rest
+}
+
+func TestRoughCutAgainstVidispine(t *testing.T) {
+	api, vs, vsRest := sandboxRoughCutAPI(t)
 	meeting := envOr("RCE_TEST_MEETING", "VX-519332")
 	intro := envOr("RCE_TEST_INTRO", "VX-516952")
 	ctx := context.Background()
 
-	vs := vsapi.NewClient(vidispineConfig{baseURL: url, username: user, password: pass})
-	var users cantemoUsers
 	if os.Getenv("CANTEMO_URL") != "" && os.Getenv("RCE_TEST_EMAIL") != "" {
-		users = newCantemoUsers(os.Getenv("CANTEMO_URL"), os.Getenv("CANTEMO_TOKEN"))
+		api.users = newCantemoUsers(os.Getenv("CANTEMO_URL"), os.Getenv("CANTEMO_TOKEN"))
 	}
-
-	api := newTestRoughCutAPI(t, newFakeWriter(), nil)
-	api.shapes = vs
-	api.writer = newSequenceWriter(url, user, pass)
-	api.users = users
-	api.items = newMediabankenReader(url, user, pass)
 	if email := os.Getenv("RCE_TEST_EMAIL"); email != "" {
 		t.Setenv("DEBUG_AUTH_EMAIL", email)
 	}
 
-	rest := resty.New().SetBaseURL(strings.TrimRight(url, "/")).SetBasicAuth(user, pass).SetDisableWarn(true)
+	rest := vsRest.rest
 	var created []string
 	t.Cleanup(func() {
 		if os.Getenv("VIDISPINE_TEST_KEEP") != "" {
@@ -139,8 +144,8 @@ func TestRoughCutAgainstVidispine(t *testing.T) {
 	assert.Greater(t, audio, 0)
 
 	// Created as the person saving, when they could be matched.
-	if users != nil {
-		username, ok, err := users.UsernameByEmail(ctx, os.Getenv("RCE_TEST_EMAIL"))
+	if api.users != nil {
+		username, ok, err := api.users.UsernameByEmail(ctx, os.Getenv("RCE_TEST_EMAIL"))
 		require.NoError(t, err)
 		require.True(t, ok, "RCE_TEST_EMAIL matches one Cantemo user")
 		md, err := vs.GetMetadataFields(saved.VXID, []string{"user"})
@@ -207,19 +212,10 @@ func relatedTo(t *testing.T, vs *vsapi.Client, src, cut string) bool {
 //	VIDISPINE_TEST_URL=http://c6.lan.bcc.media:8080/API \
 //	go test -tags integration ./cmd/server/ -run TestRoughCutOpenAgainstVidispine -v
 func TestRoughCutOpenAgainstVidispine(t *testing.T) {
-	url := os.Getenv("VIDISPINE_TEST_URL")
-	if url == "" {
-		t.Skip("set VIDISPINE_TEST_URL")
-	}
-	_ = godotenv.Load("../../.env")
-	user, pass := os.Getenv("VIDISPINE_USERNAME"), os.Getenv("VIDISPINE_PASSWORD")
+	api, _, _ := sandboxRoughCutAPI(t)
 	source := envOr("RCE_TEST_OLD_SOURCE", "VX-516952")
 	oldCut := envOr("RCE_TEST_OLD_CUT", "VX-519568")
 	ctx := context.Background()
-
-	api := newTestRoughCutAPI(t, newFakeWriter(), nil)
-	api.shapes = vsapi.NewClient(vidispineConfig{baseURL: url, username: user, password: pass})
-	api.items = newMediabankenReader(url, user, pass)
 
 	asset, err := api.GetRoughCutAsset(ctx, connect.NewRequest(&apiv1.GetRoughCutAssetRequest{VXID: source}))
 	require.NoError(t, err)
@@ -259,17 +255,8 @@ func TestRoughCutOpenAgainstVidispine(t *testing.T) {
 // TestRoughCutChaptersAgainstVidispine reads the chapters of an item that has
 // subclips (VX-465120 on the sandbox: three, from 10:00:00:00 at 25 fps).
 func TestRoughCutChaptersAgainstVidispine(t *testing.T) {
-	url := os.Getenv("VIDISPINE_TEST_URL")
-	if url == "" {
-		t.Skip("set VIDISPINE_TEST_URL")
-	}
-	_ = godotenv.Load("../../.env")
-	user, pass := os.Getenv("VIDISPINE_USERNAME"), os.Getenv("VIDISPINE_PASSWORD")
+	api, _, _ := sandboxRoughCutAPI(t)
 	vxID := envOr("RCE_TEST_CHAPTERS", "VX-465120")
-
-	api := newTestRoughCutAPI(t, newFakeWriter(), nil)
-	api.shapes = vsapi.NewClient(vidispineConfig{baseURL: url, username: user, password: pass})
-	api.items = newMediabankenReader(url, user, pass)
 
 	asset, err := api.GetRoughCutAsset(context.Background(), connect.NewRequest(&apiv1.GetRoughCutAssetRequest{VXID: vxID}))
 	require.NoError(t, err)

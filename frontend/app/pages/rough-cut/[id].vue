@@ -23,11 +23,14 @@ const route = useRoute("rough-cut-id");
 const draftId = computed(() => route.params.id);
 
 const draft = ref<RoughCut>();
-const asset = ref<RoughCutAsset>();
-// The other items in the cut (intro, outro, clips from other videos), by
-// VXID. An intro or outro that can't be loaded is left out of the program.
-const otherAssets = ref<Record<string, RoughCutAsset>>({});
-const failedAssets = ref<string[]>([]);
+// The meeting and every other video the editor shows, looked up once each.
+// An intro or outro that can't be loaded is left out of the program.
+const assets = useRoughCutAssets();
+const { assetOf } = assets;
+const failedAssets = assets.failed;
+const asset = computed(() =>
+    draft.value ? assetOf(draft.value.sourceVxid) : undefined,
+);
 const loading = ref(true);
 const errorText = ref("");
 const playerMode = ref<"source" | "program">("source");
@@ -39,6 +42,7 @@ const player = useTemplateRef<{
 }>("player");
 
 const cut = useRoughCut({ onTake: toastTaken });
+const { lookupError, unsupportedText } = useRoughCutMessages();
 const { canUseVault } = usePermissions();
 
 useHead({
@@ -65,15 +69,14 @@ async function load() {
     cut.reset(draft.value);
     void watchDraft();
     try {
-        asset.value = await api.getRoughCutAsset({
-            VXID: draft.value.sourceVxid,
-        });
+        await assets.load(draft.value.sourceVxid);
         if (draft.value.segments.length > 0) playerMode.value = "program";
     } catch (err) {
-        errorText.value =
-            err instanceof ConnectError && err.code === Code.NotFound
-                ? t("roughCut.notFound", { vxid: draft.value.sourceVxid })
-                : t("roughCut.loadFailed");
+        errorText.value = lookupError(
+            err,
+            draft.value.sourceVxid,
+            t("roughCut.loadFailed"),
+        );
     } finally {
         loading.value = false;
     }
@@ -244,21 +247,7 @@ const otherVxids = computed(() => {
         (v) => v !== "" && v !== draft.value?.sourceVxid,
     );
 });
-const requested = new Set<string>();
-watch(otherVxids, (vxids) => {
-    const missing = vxids.filter((v) => !requested.has(v));
-    missing.forEach((v) => requested.add(v));
-    void Promise.allSettled(
-        missing.map(async (VXID) => {
-            try {
-                const a = await api.getRoughCutAsset({ VXID });
-                otherAssets.value = { ...otherAssets.value, [VXID]: a };
-            } catch {
-                failedAssets.value = [...failedAssets.value, VXID];
-            }
-        }),
-    );
-});
+watch(otherVxids, assets.ensure);
 
 // ── Sources ───────────────────────────────────────────────
 // The Sources panel: the meeting, then the other videos (added with "+",
@@ -316,10 +305,7 @@ async function showSource(vxid: string, sec?: number) {
 /** Adds a video found by VXID to the Sources panel and shows it. */
 function addSource(a: RoughCutAsset) {
     if (a.VXID === draft.value?.sourceVxid) return;
-    // Known now: no second lookup.
-    requested.add(a.VXID);
-    otherAssets.value = { ...otherAssets.value, [a.VXID]: a };
-    failedAssets.value = failedAssets.value.filter((v) => v !== a.VXID);
+    assets.put(a); // known now: no second lookup
     cut.addSource(a.VXID);
     void showSource(a.VXID);
 }
@@ -334,32 +320,25 @@ function removeSource(vxid: string) {
     };
 }
 
-const pendingRemove = ref<{ vxid: string; title: string; clips: number }>();
-const confirmRemoveOpen = computed({
-    get: () => pendingRemove.value !== undefined,
-    set: (open) => {
-        if (!open) pendingRemove.value = undefined;
-    },
-});
+const {
+    pending: pendingRemove,
+    open: confirmRemoveOpen,
+    take: takeRemove,
+} = usePendingDialog<{ vxid: string; title: string; clips: number }>();
 
 /**
- * Takes a video out of Sources and its clips out of the cut, as one undo
- * step. Source goes back to the meeting if it played there.
+ * Takes the video asked about out of Sources and its clips out of the cut,
+ * as one undo step. Source goes back to the meeting if it played there.
  */
-function takeOut(vxid: string) {
-    pendingRemove.value = undefined;
-    cut.takeOutSource(vxid);
-    if (sourceVxid.value === vxid) sourceVxid.value = "";
-}
-
-function assetOf(vxid: string): RoughCutAsset | undefined {
-    return vxid === draft.value?.sourceVxid
-        ? asset.value
-        : otherAssets.value[vxid];
+function takeOut() {
+    const p = takeRemove();
+    if (!p) return;
+    cut.takeOutSource(p.vxid);
+    if (sourceVxid.value === p.vxid) sourceVxid.value = "";
 }
 
 function bookend(vxid: string): ProgramBookend | undefined {
-    const a = otherAssets.value[vxid];
+    const a = assetOf(vxid);
     if (!a) return undefined;
     return {
         vxid,
@@ -376,9 +355,10 @@ const program = computed(() =>
         bookend(cut.outroVxid.value),
     ),
 );
+// The intro or outro that couldn't be loaded (once, if it is both).
 const bookendFailed = computed(() =>
-    failedAssets.value.filter(
-        (v) => v === cut.introVxid.value || v === cut.outroVxid.value,
+    [...new Set([cut.introVxid.value, cut.outroVxid.value])].filter(
+        (v) => v && failedAssets.value.includes(v),
     ),
 );
 
@@ -471,16 +451,13 @@ interface PendingAdd {
     playheadAfter: boolean;
 }
 // Clips waiting for "Add again" in the dialog.
-const pendingAdd = ref<PendingAdd>();
-const confirmAddOpen = computed({
-    get: () => pendingAdd.value !== undefined,
-    set: (open: boolean) => {
-        if (!open) pendingAdd.value = undefined;
-    },
-});
+const {
+    pending: pendingAdd,
+    open: confirmAddOpen,
+    take: takeAdd,
+} = usePendingDialog<PendingAdd>();
 function confirmAdd() {
-    const p = pendingAdd.value;
-    pendingAdd.value = undefined;
+    const p = takeAdd();
     if (p) insertNow(p);
 }
 
@@ -492,13 +469,7 @@ const cutLength = computed(() =>
         fps.value,
     ),
 );
-const unsupported = computed(() =>
-    asset.value?.unsupported
-        ? t(`roughCut.unsupported.${asset.value.unsupported}`, {
-              fps: asset.value.frameRate,
-          })
-        : "",
-);
+const unsupported = computed(() => unsupportedText(asset.value));
 const clipCount = computed(() => cut.segments.value.length);
 const saveErrorText = computed(() => {
     const e = cut.saveError.value;
@@ -520,6 +491,7 @@ const saveSummary = useRoughCutSaveSummary({
     cut,
     assetOf,
     failedAssets,
+    bookendFailed,
     othersEditing,
     cantCut: computed(() => errorText.value || unsupported.value),
     length: cutLength,
@@ -827,70 +799,41 @@ const saveSummary = useRoughCutSaveSummary({
                     />
                 </template>
             </RoughCutPanels>
-            <DesignDialog
+            <RoughCutConfirmDialog
                 v-model:open="confirmAddOpen"
-                size="sm"
                 icon="tabler:copy"
-                icon-variant="warning"
                 :title="t('roughCut.editor.alreadyIn.title')"
                 :description="t('roughCut.editor.alreadyIn.description')"
-            >
-                <template #default="{ initialFocus }">
-                    <div class="flex justify-end gap-3">
-                        <DesignButton
-                            variant="secondary"
-                            :label="t('roughCut.editor.alreadyIn.cancel')"
-                            @click="confirmAddOpen = false"
-                        />
-                        <DesignButton
-                            :ref="initialFocus"
-                            :label="t('roughCut.editor.alreadyIn.add')"
-                            @click="confirmAdd"
-                        />
-                    </div>
-                </template>
-            </DesignDialog>
-            <DesignDialog
+                :cancel-label="t('roughCut.editor.alreadyIn.cancel')"
+                :confirm-label="t('roughCut.editor.alreadyIn.add')"
+                @confirm="confirmAdd"
+            />
+            <RoughCutConfirmDialog
                 v-model:open="confirmRemoveOpen"
-                size="sm"
                 icon="tabler:trash"
-                icon-variant="warning"
                 :title="t('roughCut.sources.takeOut.title')"
+                :cancel-label="t('roughCut.sources.takeOut.cancel')"
+                :confirm-label="t('roughCut.sources.takeOut.confirm')"
+                @confirm="takeOut"
             >
                 <!-- The file name on a line of its own: names are long and
                      have no spaces, so they wrap anywhere. -->
-                <template #default="{ initialFocus }">
-                    <p
-                        class="bg-surface-indent text-body-3 text-text-default -mt-2 mb-3 line-clamp-2 rounded-lg px-3 py-2 [overflow-wrap:anywhere]"
-                        :title="pendingRemove?.title"
-                    >
-                        {{ pendingRemove?.title }}
-                    </p>
-                    <p class="text-body-3 text-text-muted mb-5">
-                        {{
-                            t(
-                                "roughCut.sources.takeOut.description",
-                                { n: pendingRemove?.clips ?? 0 },
-                                pendingRemove?.clips ?? 0,
-                            )
-                        }}
-                    </p>
-                    <div class="flex justify-end gap-3">
-                        <DesignButton
-                            variant="secondary"
-                            :label="t('roughCut.sources.takeOut.cancel')"
-                            @click="confirmRemoveOpen = false"
-                        />
-                        <DesignButton
-                            :ref="initialFocus"
-                            :label="t('roughCut.sources.takeOut.confirm')"
-                            @click="
-                                pendingRemove && takeOut(pendingRemove.vxid)
-                            "
-                        />
-                    </div>
-                </template>
-            </DesignDialog>
+                <p
+                    class="bg-surface-indent text-body-3 text-text-default -mt-2 mb-3 line-clamp-2 rounded-lg px-3 py-2 [overflow-wrap:anywhere]"
+                    :title="pendingRemove?.title"
+                >
+                    {{ pendingRemove?.title }}
+                </p>
+                <p class="text-body-3 text-text-muted mb-5">
+                    {{
+                        t(
+                            "roughCut.sources.takeOut.description",
+                            { n: pendingRemove?.clips ?? 0 },
+                            pendingRemove?.clips ?? 0,
+                        )
+                    }}
+                </p>
+            </RoughCutConfirmDialog>
             <RoughCutSaveDialog
                 v-model:open="saveOpen"
                 :cut="cut"

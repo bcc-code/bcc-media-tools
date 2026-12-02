@@ -16,11 +16,23 @@ func writeTestPermissions(t *testing.T, path, body string) {
 	require.NoError(t, os.WriteFile(path, []byte(body), 0644))
 }
 
-func TestPermissionsForEmail(t *testing.T) {
+// usePermissionsFile points PermissionsFile at a new file for this test,
+// with body as its contents unless body is empty, and puts it back after.
+// Returns the file's path.
+func usePermissionsFile(t *testing.T, body string) string {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "permissions.json")
+	if body != "" {
+		writeTestPermissions(t, path, body)
+	}
 	old := PermissionsFile
 	PermissionsFile = path
 	t.Cleanup(func() { PermissionsFile = old })
+	return path
+}
+
+func TestPermissionsForEmail(t *testing.T) {
+	path := usePermissionsFile(t, "")
 
 	// An entry written by hand without a bmm block doesn't crash.
 	writeTestPermissions(t, path, `{"kari@bcc.no":{"admin":true}}`)
@@ -49,10 +61,7 @@ func TestPermissionsForEmail(t *testing.T) {
 // A write from here is seen at once, even when the file keeps its size and
 // modification time (a file system with coarse timestamps).
 func TestPermissionsWriteForgetsCache(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "permissions.json")
-	old := PermissionsFile
-	PermissionsFile = path
-	t.Cleanup(func() { PermissionsFile = old })
+	path := usePermissionsFile(t, "")
 
 	// Admin moves from one person to the other: the same number of bytes.
 	require.NoError(t, writePermissionsFile(map[string]*apiv1.Permissions{

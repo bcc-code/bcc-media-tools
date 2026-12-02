@@ -2,36 +2,14 @@ package main
 
 import (
 	apiv1 "bcc-media-tools/api/v1"
-	"context"
-	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 )
 
 // A meeting's chapters are its Cantemo subclips: Vidispine timed metadata in
 // the "Subclips" group (see editorial_chapters.go). Their timespans are
-// absolute, so they include the item's start timecode.
-
-// Chapters reads only the Subclips group: an item's full metadata can be
-// megabytes (a meeting's subtitles are timed metadata too).
-func (m restMediabankenReader) Chapters(ctx context.Context, vxID string) ([]subclip, error) {
-	resp, err := m.rest.R().SetContext(ctx).
-		SetHeader("Accept", "application/xml").
-		SetPathParam("id", vxID).
-		SetQueryParam("group", subclipsGroup).
-		Get("/item/{id}/metadata")
-	if err != nil {
-		return nil, fmt.Errorf("read chapters of %s: %w", vxID, err)
-	}
-	if resp.StatusCode() == http.StatusNotFound {
-		return nil, fmt.Errorf("read chapters of %s: %w", vxID, errItemNotFound)
-	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("read chapters of %s: %s", vxID, resp.Status())
-	}
-	return parseSubclipChapters(resp.Body())
-}
+// absolute, so they include the item's start timecode. They are read by
+// vidispineREST.Chapters.
 
 // parseSubclipChapters is the subclips with a title in an item metadata
 // document, ordered by uuid. Subclips without a title are left out, as Export
@@ -52,18 +30,19 @@ func parseSubclipChapters(body []byte) ([]subclip, error) {
 }
 
 // roughCutChapters maps subclips to chapters in frames at fps from the start
-// of the file: the start timecode is taken off, spans are cut to the item's
-// length, and empty or unreadable ones are left out. Sorted by start.
-func roughCutChapters(subclips []subclip, fps, start, duration int64) []*apiv1.RoughCutChapter {
+// of the file: measured from the item's start timecode (startTC; Vidispine's
+// startTimeCode), cut to the item's length, and empty or unreadable ones are
+// left out. Sorted by start.
+func roughCutChapters(subclips []subclip, fps int64, startTC string, duration int64) []*apiv1.RoughCutChapter {
 	var out []*apiv1.RoughCutChapter
 	for _, s := range subclips {
-		in, okIn := timepointFrames(s.Start, fps)
-		end, okOut := timepointFrames(s.End, fps)
+		in, okIn := framesBetween(startTC, s.Start, fps)
+		end, okOut := framesBetween(startTC, s.End, fps)
 		if !okIn || !okOut {
 			continue
 		}
-		in = min(max(in-start, 0), duration)
-		end = min(max(end-start, 0), duration)
+		in = min(max(in, 0), duration)
+		end = min(max(end, 0), duration)
 		if end <= in {
 			continue
 		}
