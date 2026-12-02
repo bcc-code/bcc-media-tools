@@ -136,14 +136,18 @@ intro/outro) are allowed in the editor, but **on save every timepoint is
 converted to one sequence timebase** (1/50 covers 25 and 50 fps exactly),
 because Cantemo ignores per-segment timebases (§9).
 
-**Database** — one goose migration, `backend/editorial/migrations/00005_rough_cuts.sql`
+**Database** — one goose migration, `backend/editorial/migrations/00008_rough_cuts.sql`
 (**done**), with a comment on every table and column. Like the other tables,
 "not set" is `''` / `0`, not NULL. It was five migrations (00005–00009), one
 per ticket; they were squashed into one before the RCE reached `main`, as no
-database outside development had run them (2026-12-02). A development database
-already at version 8 is brought in line by adding `saved_here` (and filling it
-in, below) and deleting goose versions 6–9 from `goose_db_version`: its schema
-is then the same as a fresh one.
+database outside development had run them (2026-12-02). Numbered 00008 when
+`main` was merged in: `main` had its own 00006 and 00007 (editorial
+contributors and approvals), and a database already at 7 would refuse a
+lower migration it never ran (goose does not apply out of order). A
+development database that ran the RCE as 00005 needs nothing: the next start
+applies 00006 and 00007, and 00008 finds its tables there (`IF NOT EXISTS`)
+and keeps the drafts (checked on Edvin's). Its leftover goose version 5 does
+no harm; deleting it from `goose_db_version` only tidies up.
 
 - `rough_cuts`: `id`, `title`, `source_vxid` (indexed), `intro_vxid`,
   `outro_vxid`, `version` (bumped on every draft save; a stale save is
@@ -1268,7 +1272,7 @@ Done in the **code review of `feat/rce`** (2026-12-02, branch
   open to everyone logged in (decision 19); requiring Vault there would block
   the editor itself.
 - **One migration:** the RCE's five migrations were squashed into
-  `00005_rough_cuts.sql` (see §4, Database). Checked: a fresh database and
+  `00005_rough_cuts.sql`, now `00008_rough_cuts.sql` (see §4, Database). Checked: a fresh database and
   Edvin's development database brought in line have the same tables,
   columns, indexes, foreign keys and goose versions (0–5); the latter opens
   without running anything and keeps its drafts. The sqlc output is

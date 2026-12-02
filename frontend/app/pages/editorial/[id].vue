@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import type {
+    EditorialApproval,
     EditorialSession,
     EditorialMarker,
     EditorialPresence,
     PlayoutEvent,
     GetRecordingWindowResponse,
 } from "~~/src/gen/api/v1/api_pb";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { clone, equals } from "@bufbuild/protobuf";
 import { EditorialSessionSchema } from "~~/src/gen/api/v1/api_pb";
@@ -13,7 +15,12 @@ import type {
     MobileMarker,
     MarkerDetails,
 } from "~/components/editorial/MobileMarkerList.vue";
-import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
+import type { Contributor } from "~/components/editorial/ContributorInput.vue";
+import {
+    timestampDate,
+    timestampFromDate,
+    timestampMs,
+} from "@bufbuild/protobuf/wkt";
 
 const route = useRoute("editorial-id");
 const sessionId = computed(() => route.params.id as string);
@@ -78,7 +85,9 @@ interface Row {
     key: string;
     id: string;
     name: string;
+    // the names of contributorList joined, as the table shows them
     contributors: string;
+    contributorList: Contributor[];
     bibleVerses: string;
     comment: string;
     type: string;
@@ -99,6 +108,17 @@ const title = ref("");
 const rows = ref<Row[]>([]);
 const loading = ref(true);
 const notFound = ref(false);
+
+// Likely people for names linked to no one (Playout often sends no member
+// uid), offered on their chips.
+provideMemberSuggestions(
+    sessionId,
+    computed(() =>
+        rows.value.flatMap((r) =>
+            r.contributorList.filter((c) => !c.memberUid).map((c) => c.name),
+        ),
+    ),
+);
 
 // A live session is logged in real time: no recording yet, times are this
 // computer's clock (shown in Oslo time), and Playout fills in the details.
@@ -220,7 +240,14 @@ function toRow(m: EditorialMarker): Row {
         key: nextRowKey(),
         id: m.id,
         name: m.name,
-        contributors: m.contributors,
+        contributors: m.contributorList.map((c) => c.name).join(", "),
+        contributorList: m.contributorList.map((c) => ({
+            name: c.name,
+            memberUid: c.memberUid,
+            u26: c.u26,
+            age: c.age,
+            church: c.church,
+        })),
         bibleVerses: m.bibleVerses,
         comment: m.comment,
         type: m.type,
@@ -310,6 +337,8 @@ async function load() {
     try {
         const s = await api.getEditorialSession({ id: sessionId.value });
         session.value = s;
+        approvals.value = {};
+        takeApprovals(s);
         title.value = s.title;
         rows.value = s.markers.map(toRow);
         serverBase = s;
@@ -442,6 +471,114 @@ async function onPublishToggle(
     }
 }
 
+// ── Session approvals (any reviewer, saved at once) ──
+const APPROVAL_KEYS = ["redactional", "technical"] as const;
+type ApprovalKey = (typeof APPROVAL_KEYS)[number];
+const SET_APPROVAL = {
+    redactional: api.setEditorialRedactionalApproval,
+    technical: api.setEditorialTechnicalApproval,
+} satisfies Record<ApprovalKey, unknown>;
+// The latest from the server, taken from every session that arrives, even one
+// the edit view holds back while it has unsaved changes.
+const approvals = ref<Partial<Record<ApprovalKey, EditorialApproval>>>({});
+//
+// Sessions can arrive out of order (a push read before this tab's last write
+// may land after its answer), so an approval only gives way to a later one:
+// the server stamps `at` on every approve and clear.
+function takeApprovals(s: EditorialSession) {
+    const incoming: Record<ApprovalKey, EditorialApproval | undefined> = {
+        redactional: s.redactionalApproval,
+        technical: s.technicalApproval,
+    };
+    for (const key of APPROVAL_KEYS) {
+        const current = approvals.value[key]?.at;
+        const next = incoming[key]?.at;
+        if (current && (!next || timestampMs(next) < timestampMs(current)))
+            continue;
+        approvals.value[key] = incoming[key];
+    }
+}
+// The switch's value while its write is in flight, so a session that arrives
+// meanwhile doesn't flip it back.
+const approvalPending = ref<Partial<Record<ApprovalKey, boolean>>>({});
+
+function isApproved(key: ApprovalKey): boolean {
+    return approvalPending.value[key] ?? !!approvals.value[key]?.approved;
+}
+
+// The line under an approval, always one line so the layout holds still while
+// it changes: a status, or who approved it (their address) and when.
+interface ApprovalLine {
+    status: string;
+    email: string;
+    date: string;
+}
+const approvalLines = computed(() => {
+    const out = {} as Record<ApprovalKey, ApprovalLine>;
+    for (const key of APPROVAL_KEYS) {
+        const a = approvals.value[key];
+        const line = { status: "", email: "", date: "" };
+        if (approvalPending.value[key] !== undefined)
+            line.status = t("editorial.saving");
+        else if (!a?.approved) line.status = t("editorial.notApproved");
+        else {
+            line.email = a.by;
+            line.date = formatApprovalDate(a.at);
+        }
+        out[key] = line;
+    }
+    return out;
+});
+
+// "9 Nov, 15:40", with the year only when it isn't this year.
+const approvalDateOptions: Intl.DateTimeFormatOptions = {
+    timeZone: "Europe/Oslo",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+};
+const approvalDate = new Intl.DateTimeFormat("en-GB", approvalDateOptions);
+const approvalDateWithYear = new Intl.DateTimeFormat("en-GB", {
+    ...approvalDateOptions,
+    year: "numeric",
+});
+const osloYear = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Oslo",
+    year: "numeric",
+});
+function formatApprovalDate(ts?: Timestamp): string {
+    if (!ts) return "";
+    const d = timestampDate(ts);
+    return osloYear.format(d) === osloYear.format(new Date())
+        ? approvalDate.format(d)
+        : approvalDateWithYear.format(d);
+}
+
+// Saves the approval at once; the server records who and when. Clicks while
+// the write is in flight are ignored.
+async function onApprovalToggle(key: ApprovalKey, value: boolean) {
+    if (approvalPending.value[key] !== undefined) return;
+    approvalPending.value[key] = value;
+    try {
+        approvals.value[key] = await tracked(() =>
+            SET_APPROVAL[key]({ sessionId: sessionId.value, approved: value }),
+        );
+        toaster.create({
+            title: t(
+                `editorial.${key}Approval${value ? "Recorded" : "Removed"}`,
+            ),
+            type: "success",
+        });
+    } catch {
+        toaster.create({ title: t("editorial.saveFailed"), type: "error" });
+    } finally {
+        // The server's value takes over again.
+        delete approvalPending.value[key];
+    }
+}
+
 // What stands in for a missing title, in the order of what best says which row
 // this is: who contributed it, else what kind of item it is. Imported chapters
 // often carry a subclip type but no title, and those rows were reading as
@@ -486,6 +623,7 @@ const mobileMarkers = computed<MobileMarker[]>(() => {
         typeLabel: r.type ? typeLabel(r.type) : "",
         name: r.name,
         contributors: r.contributors,
+        contributorList: r.contributorList,
         bibleVerses: r.bibleVerses,
         comment: r.comment,
         publishBmm: r.publishBmm,
@@ -523,11 +661,42 @@ async function onMobileComment(key: string, comment: string) {
 // Simple and phone views save each change on its own; edit mode saves on Save.
 type Details = Pick<
     Row,
-    "name" | "contributors" | "type" | "bibleVerses" | "playoutSynced"
+    | "name"
+    | "contributors"
+    | "contributorList"
+    | "type"
+    | "bibleVerses"
+    | "playoutSynced"
 >;
 function snapshot(row: Row): Details {
-    const { name, contributors, type, bibleVerses, playoutSynced } = row;
-    return { name, contributors, type, bibleVerses, playoutSynced };
+    const { name, contributors, contributorList, type, bibleVerses } = row;
+    return {
+        name,
+        contributors,
+        contributorList: [...contributorList],
+        type,
+        bibleVerses,
+        playoutSynced: row.playoutSynced,
+    };
+}
+
+function sameContributors(a: Contributor[], b: Contributor[]): boolean {
+    return (
+        a.length === b.length &&
+        a.every(
+            (c, i) => c.name === b[i]!.name && c.memberUid === b[i]!.memberUid,
+        )
+    );
+}
+
+// The chips changed: the joined names follow.
+function setContributors(row: Row, list: Contributor[]) {
+    row.contributorList = list;
+    row.contributors = list.map((c) => c.name).join(", ");
+}
+
+function hasU26(row: Row): boolean {
+    return row.contributorList.some((c) => c.u26);
 }
 
 // The phone drawer and the live edit view edit details; the table shows them
@@ -536,7 +705,7 @@ async function persistDetails(row: Row, before: Details) {
     if (batchEdit.value || !row.id) return;
     const changed =
         row.name !== before.name ||
-        row.contributors !== before.contributors ||
+        !sameContributors(row.contributorList, before.contributorList) ||
         row.type !== before.type ||
         row.bibleVerses !== before.bibleVerses;
     if (!changed) return;
@@ -548,7 +717,7 @@ async function persistDetails(row: Row, before: Details) {
                 sessionId: sessionId.value,
                 markerId: row.id,
                 name: row.name,
-                contributors: row.contributors,
+                contributorList: row.contributorList,
                 type: row.type,
                 bibleVerses: row.bibleVerses,
             }),
@@ -636,7 +805,14 @@ function persistLiveDetails(row: Row) {
     if (!m) return;
     void persistDetails(row, {
         name: m.name,
-        contributors: m.contributors,
+        contributors: m.contributorList.map((c) => c.name).join(", "),
+        contributorList: m.contributorList.map((c) => ({
+            name: c.name,
+            memberUid: c.memberUid,
+            u26: c.u26,
+            age: c.age,
+            church: c.church,
+        })),
         type: m.type,
         bibleVerses: m.bibleVerses,
         playoutSynced: m.playoutSynced,
@@ -703,23 +879,33 @@ async function deleteLiveRows(removed: Row[]) {
 
 // ── Edit-mode mutations ───────────────────────────────────
 function addRow() {
-    rows.value.push({
+    rows.value.push(blankRow(displayMs(0), displayMs(0), 0, 0));
+}
+
+function blankRow(
+    start: string,
+    end: string,
+    startMs: number,
+    endMs: number,
+): Row {
+    return {
         key: nextRowKey(),
         id: "",
         name: "",
         contributors: "",
+        contributorList: [],
         bibleVerses: "",
         comment: "",
         type: "",
-        start: displayMs(0),
-        end: displayMs(0),
-        shown: { start: displayMs(0), end: displayMs(0), startMs: 0, endMs: 0 },
+        start,
+        end,
+        shown: { start, end, startMs, endMs },
         publishBmm: false,
         publishBcc: false,
         source: "manual",
         playoutKey: "",
         playoutSynced: false,
-    });
+    };
 }
 
 function removeRow(i: number) {
@@ -838,6 +1024,7 @@ const mutationInProgress = computed(
 async function applyServerSession(s: EditorialSession) {
     hydrated = false;
     session.value = s;
+    takeApprovals(s);
     serverBase = s;
     heldSession = undefined;
     remoteChanged.value = false;
@@ -899,7 +1086,8 @@ let serverBase: EditorialSession | undefined;
 // that Save, which the Save's own answer replaces.
 let heldSession: EditorialSession | undefined;
 
-// Whether s is what this tab last took, apart from when it was touched.
+// Whether s is what this tab last took, apart from when it was touched and
+// its approvals, which are saved apart from the edit view.
 function sameAsBase(s: EditorialSession): boolean {
     const base = serverBase;
     if (!base) return false;
@@ -907,6 +1095,8 @@ function sameAsBase(s: EditorialSession): boolean {
         const c = clone(EditorialSessionSchema, x);
         c.updatedAt = undefined;
         c.previewUrl = "";
+        c.redactionalApproval = undefined;
+        c.technicalApproval = undefined;
         return c;
     };
     return equals(EditorialSessionSchema, comparable(s), comparable(base));
@@ -934,6 +1124,7 @@ type TypedField = (typeof TYPED_FIELDS)[number];
 // change, except the one field being typed in, which keeps its text until it
 // is left (and saved).
 async function mergeServerSession(s: EditorialSession) {
+    takeApprovals(s);
     if (batchEdit.value && dirty.value) {
         if (saving.value) heldSession = s;
         else if (!sameAsBase(s)) remoteChanged.value = true;
@@ -963,7 +1154,12 @@ async function mergeServerSession(s: EditorialSession) {
             row.key === focusedKey &&
             focusedField &&
             TYPED_FIELDS.includes(focusedField)
-                ? { [focusedField]: row[focusedField] }
+                ? focusedField === "contributors"
+                    ? {
+                          contributors: row.contributors,
+                          contributorList: row.contributorList,
+                      }
+                    : { [focusedField]: row[focusedField] }
                 : {};
         // A publish write still pending: the server's flags are what it
         // last had, to fall back to; the switches stay as toggled.
@@ -1196,14 +1392,40 @@ function setFromPlayhead(field: "start" | "end"): boolean {
     return true;
 }
 
-// After a row's in or out changes, the neighbour's out or in follows.
+// After a row's in or out changes, a row may leave a gap to its neighbour but
+// not overlap it: the neighbour's out (or in) is moved out of the way.
 function linkNeighbour(i: number, field: "start" | "end") {
     const row = rows.value[i];
     if (!row || isLive.value) return;
-    const neighbour = rows.value[field === "start" ? i - 1 : i + 1];
-    if (!neighbour) return;
-    if (field === "start") neighbour.end = row.start;
-    else neighbour.start = row.end;
+    if (field === "end") {
+        const next = rows.value[i + 1];
+        if (next && endMsOf(row) > startMsOf(next)) next.start = row.end;
+    } else {
+        const prev = rows.value[i - 1];
+        if (prev && startMsOf(row) < endMsOf(prev)) prev.end = row.start;
+    }
+}
+
+// Time between a row's out and the next row's in, shown as a placeholder in
+// the edit view that can be made into a section. Under a frame is rounding.
+const MIN_GAP_MS = 40;
+function gapAfter(i: number): { startMs: number; endMs: number } | undefined {
+    if (effectiveMode.value !== "edit" || isLive.value) return undefined;
+    const row = rows.value[i];
+    const next = rows.value[i + 1];
+    if (!row || !next) return undefined;
+    const startMs = endMsOf(row);
+    const endMs = startMsOf(next);
+    return endMs - startMs >= MIN_GAP_MS ? { startMs, endMs } : undefined;
+}
+
+function fillGap(i: number) {
+    const row = rows.value[i];
+    const next = rows.value[i + 1];
+    if (!row || !next) return;
+    const added = blankRow(row.end, next.start, endMsOf(row), startMsOf(next));
+    rows.value.splice(i + 1, 0, added);
+    currentRowKey.value = added.key;
 }
 
 // Playout is re-read every two minutes while the session is open, whatever
@@ -1828,7 +2050,7 @@ async function save() {
                 id: r.id,
                 sortOrder: i,
                 name: r.name,
-                contributors: r.contributors,
+                contributorList: r.contributorList,
                 bibleVerses: r.bibleVerses,
                 comment: r.comment,
                 type: r.type,
@@ -1899,42 +2121,103 @@ onBeforeRouteLeave(() => {
         </p>
 
         <template v-else>
-            <div class="mb-4 max-w-xl">
-                <DesignInput
-                    v-if="effectiveMode === 'edit'"
-                    v-model="title"
-                    data-session-title
-                    :placeholder="session?.VXID"
-                    @focusin="titleBeforeEdit = title"
-                    @change="persistTitle"
-                />
-                <div v-else class="flex min-w-0 items-center gap-3">
-                    <h1 class="text-heading-2 text-text-default truncate">
-                        {{ title || session?.VXID || t("editorial.untitled") }}
-                    </h1>
-                    <DesignBadge v-if="isLive" variant="warning">
-                        {{ t("editorial.live") }}
-                    </DesignBadge>
+            <div
+                class="mb-4 flex flex-col gap-x-8 gap-y-4 md:flex-row md:items-start md:justify-between"
+            >
+                <div class="max-w-xl min-w-0 md:flex-1">
+                    <DesignInput
+                        v-if="effectiveMode === 'edit'"
+                        v-model="title"
+                        data-session-title
+                        :placeholder="session?.VXID"
+                        @focusin="titleBeforeEdit = title"
+                        @change="persistTitle"
+                    />
+                    <div v-else class="flex min-w-0 items-center gap-3">
+                        <h1 class="text-heading-2 text-text-default truncate">
+                            {{
+                                title ||
+                                session?.VXID ||
+                                t("editorial.untitled")
+                            }}
+                        </h1>
+                        <DesignBadge v-if="isLive" variant="warning">
+                            {{ t("editorial.live") }}
+                        </DesignBadge>
+                    </div>
+                    <p v-if="isLive" class="text-caption-1 text-text-hint mt-1">
+                        {{ t("editorial.notInMediabanken") }}
+                    </p>
+                    <p
+                        v-else-if="title && title !== session?.VXID"
+                        class="text-caption-1 text-text-hint mt-1"
+                    >
+                        {{ session?.VXID }}
+                    </p>
+                    <p
+                        v-if="session?.updatedAt"
+                        class="text-caption-1 text-text-hint mt-1"
+                    >
+                        {{
+                            t("editorial.lastUpdated", {
+                                date: formatDateTime(session.updatedAt),
+                            })
+                        }}
+                    </p>
                 </div>
-                <p v-if="isLive" class="text-caption-1 text-text-hint mt-1">
-                    {{ t("editorial.notInMediabanken") }}
-                </p>
-                <p
-                    v-else-if="title && title !== session?.VXID"
-                    class="text-caption-1 text-text-hint mt-1"
+                <!--
+                    A fixed width and one detail line per approval that is
+                    always there, so ticking a box doesn't move anything. The
+                    width is in em of the detail text, so it grows with the
+                    simple view's larger type and the line still fits.
+                -->
+                <div
+                    role="group"
+                    :aria-label="t('editorial.approvals')"
+                    class="text-caption-1 flex shrink-0 flex-col gap-3 md:w-[27em]"
                 >
-                    {{ session?.VXID }}
-                </p>
-                <p
-                    v-if="session?.updatedAt"
-                    class="text-caption-1 text-text-hint mt-1"
-                >
-                    {{
-                        t("editorial.lastUpdated", {
-                            date: formatDateTime(session.updatedAt),
-                        })
-                    }}
-                </p>
+                    <DesignCheckbox
+                        v-for="key in APPROVAL_KEYS"
+                        :key="key"
+                        class="w-full"
+                        :model-value="isApproved(key)"
+                        :label="t(`editorial.${key}Approval`)"
+                        @update:model-value="onApprovalToggle(key, $event)"
+                    >
+                        <template #description>
+                            <span
+                                v-if="approvalLines[key].status"
+                                class="block truncate"
+                            >
+                                {{ approvalLines[key].status }}
+                            </span>
+                            <!--
+                                Only the address gives way, cut off with an
+                                ellipsis (all of it on hover), so the date
+                                stays readable in a narrow column.
+                            -->
+                            <i18n-t
+                                v-else
+                                keypath="editorial.approvedBy"
+                                tag="span"
+                                class="flex min-w-0 whitespace-pre"
+                            >
+                                <template #name>
+                                    <DesignTooltip
+                                        :content="approvalLines[key].email"
+                                    >
+                                        <span class="min-w-0 truncate">
+                                            {{ approvalLines[key].email }}
+                                        </span>
+                                    </DesignTooltip>
+                                </template>
+                                <template #date>
+                                    {{ approvalLines[key].date }}
+                                </template>
+                            </i18n-t>
+                        </template>
+                    </DesignCheckbox>
+                </div>
             </div>
 
             <div
@@ -2247,6 +2530,7 @@ onBeforeRouteLeave(() => {
                             }}
                         </p>
                         <EditorialMobileMarkerList
+                            :session-id="sessionId"
                             :markers="mobileMarkers"
                             :can-edit="canEditDetails"
                             :type-items="typeItems"
@@ -2377,118 +2661,131 @@ onBeforeRouteLeave(() => {
                                 </tr>
                             </thead>
                             <tbody>
-                                <tr
+                                <template
                                     v-for="(row, i) in rows"
                                     :key="row.key"
-                                    :data-row-key="row.key"
-                                    class="[&>td]:border-border-1/50 transition-colors [&>td]:border-b"
-                                    :class="[
-                                        i === activeIndex
-                                            ? 'bg-primary-default/10'
-                                            : '',
-                                        i === dragIndex ? 'opacity-40' : '',
-                                        // the row I and O set
-                                        effectiveMode === 'edit' &&
-                                        i === currentIndex &&
-                                        i !== activeIndex
-                                            ? 'bg-surface-indent'
-                                            : '',
-                                        dragOverIndex === i && dragIndex !== i
-                                            ? '[&>td]:border-t-primary-default [&>td]:border-t'
-                                            : '',
-                                        // The title cell is the tall one once
-                                        // Medvirkende rides under it, and
-                                        // centring the rest against the whole
-                                        // stack drops them below the title.
-                                        // Topped out they line up with its
-                                        // first line: the cells share py-2, so
-                                        // the switches and the play button land
-                                        // within a pixel or two of it.
-                                        effectiveMode === 'simple'
-                                            ? '[&>td]:align-top'
-                                            : '',
-                                    ]"
-                                    @focusin="currentRowKey = row.key"
-                                    @dragover.prevent="onDragOver(i)"
-                                    @drop.prevent="onDrop(i)"
-                                    @dragend="onDragEnd"
                                 >
-                                    <td
-                                        v-if="effectiveMode === 'edit'"
-                                        class="py-2 pl-2 select-none"
-                                        @mousedown.capture="noteModifier"
+                                    <tr
+                                        :data-row-key="row.key"
+                                        class="[&>td]:border-border-1/50 transition-colors [&>td]:border-b"
+                                        :class="[
+                                            i === activeIndex
+                                                ? 'bg-primary-default/10'
+                                                : '',
+                                            i === dragIndex ? 'opacity-40' : '',
+                                            // the row I and O set
+                                            effectiveMode === 'edit' &&
+                                            i === currentIndex &&
+                                            i !== activeIndex
+                                                ? 'bg-surface-indent'
+                                                : '',
+                                            dragOverIndex === i &&
+                                            dragIndex !== i
+                                                ? '[&>td]:border-t-primary-default [&>td]:border-t'
+                                                : '',
+                                            // The title cell is the tall one once
+                                            // Medvirkende rides under it, and
+                                            // centring the rest against the whole
+                                            // stack drops them below the title.
+                                            // Topped out they line up with its
+                                            // first line: the cells share py-2, so
+                                            // the switches and the play button land
+                                            // within a pixel or two of it.
+                                            effectiveMode === 'simple'
+                                                ? '[&>td]:align-top'
+                                                : '',
+                                        ]"
+                                        @focusin="currentRowKey = row.key"
+                                        @dragover.prevent="onDragOver(i)"
+                                        @drop.prevent="onDrop(i)"
+                                        @dragend="onDragEnd"
                                     >
-                                        <DesignCheckbox
-                                            :model-value="isSelected(row)"
-                                            :title="
-                                                t('editorial.selectRowHint')
-                                            "
-                                            :aria-label="
-                                                t('editorial.selectRow')
-                                            "
-                                            @update:model-value="
-                                                setSelected(row, $event)
-                                            "
-                                        />
-                                    </td>
-                                    <td
-                                        v-if="isLive"
-                                        class="py-2 pl-3 whitespace-nowrap"
-                                    >
-                                        <DesignInput
+                                        <td
                                             v-if="effectiveMode === 'edit'"
-                                            v-model="row.start"
-                                            data-field="start"
-                                            class="w-28"
-                                            @change="persistStart(row)"
-                                        />
-                                        <span
-                                            v-else
-                                            class="text-body-3 text-text-default tabular-nums"
+                                            class="py-2 pl-2 select-none"
+                                            @mousedown.capture="noteModifier"
                                         >
-                                            {{ withoutMs(row.start) }}
-                                        </span>
-                                    </td>
-                                    <td v-else class="py-2 pl-2">
-                                        <DesignButton
-                                            variant="tertiary"
-                                            size="small"
-                                            icon="tabler:player-play"
-                                            :disabled="!previewUrl"
-                                            class="border-border-1 border"
-                                            @click="preview(row)"
-                                        />
-                                    </td>
-                                    <td class="py-2 pr-2 pl-3">
-                                        <div
-                                            v-if="effectiveMode === 'edit'"
-                                            class="flex min-w-56 flex-col gap-1.5"
-                                        >
-                                            <DesignInput
-                                                v-model="row.name"
-                                                data-field="name"
-                                                :placeholder="
-                                                    t('editorial.col.title')
+                                            <DesignCheckbox
+                                                :model-value="isSelected(row)"
+                                                :title="
+                                                    t('editorial.selectRowHint')
                                                 "
-                                                @focusin="
-                                                    nameBeforeEdit = row.name
+                                                :aria-label="
+                                                    t('editorial.selectRow')
                                                 "
-                                                @change="persistName(row)"
-                                            />
-                                            <DesignInput
-                                                v-model="row.contributors"
-                                                data-field="contributors"
-                                                :placeholder="
-                                                    t(
-                                                        'editorial.col.contributors',
-                                                    )
-                                                "
-                                                @change="
-                                                    persistLiveDetails(row)
+                                                @update:model-value="
+                                                    setSelected(row, $event)
                                                 "
                                             />
-                                        </div>
-                                        <!--
+                                        </td>
+                                        <td
+                                            v-if="isLive"
+                                            class="py-2 pl-3 whitespace-nowrap"
+                                        >
+                                            <DesignInput
+                                                v-if="effectiveMode === 'edit'"
+                                                v-model="row.start"
+                                                data-field="start"
+                                                class="w-28"
+                                                @change="persistStart(row)"
+                                            />
+                                            <span
+                                                v-else
+                                                class="text-body-3 text-text-default tabular-nums"
+                                            >
+                                                {{ withoutMs(row.start) }}
+                                            </span>
+                                        </td>
+                                        <td v-else class="py-2 pl-2">
+                                            <DesignButton
+                                                variant="tertiary"
+                                                size="small"
+                                                icon="tabler:player-play"
+                                                :disabled="!previewUrl"
+                                                class="border-border-1 border"
+                                                @click="preview(row)"
+                                            />
+                                        </td>
+                                        <td class="py-2 pr-2 pl-3">
+                                            <div
+                                                v-if="effectiveMode === 'edit'"
+                                                class="flex min-w-56 flex-col gap-1.5"
+                                            >
+                                                <DesignInput
+                                                    v-model="row.name"
+                                                    data-field="name"
+                                                    :placeholder="
+                                                        t('editorial.col.title')
+                                                    "
+                                                    @focusin="
+                                                        nameBeforeEdit =
+                                                            row.name
+                                                    "
+                                                    @change="persistName(row)"
+                                                />
+                                                <EditorialContributorInput
+                                                    :model-value="
+                                                        row.contributorList
+                                                    "
+                                                    :session-id="sessionId"
+                                                    data-field="contributors"
+                                                    :placeholder="
+                                                        t(
+                                                            'editorial.col.contributors',
+                                                        )
+                                                    "
+                                                    @update:model-value="
+                                                        setContributors(
+                                                            row,
+                                                            $event,
+                                                        )
+                                                    "
+                                                    @change="
+                                                        persistLiveDetails(row)
+                                                    "
+                                                />
+                                            </div>
+                                            <!--
                                             Simple view wraps the title instead
                                             of truncating it, and stands the
                                             contributor — or failing that the
@@ -2499,20 +2796,34 @@ onBeforeRouteLeave(() => {
                                             footnote under an empty box. Typing
                                             a title replaces it.
                                         -->
-                                        <EditorialGrowingTextarea
-                                            v-else
-                                            v-model="row.name"
-                                            data-field="name"
-                                            :placeholder="titlePlaceholder(row)"
-                                            placeholder-is-value
-                                            :aria-label="
-                                                t('editorial.col.title')
-                                            "
-                                            class="title-field"
-                                            @focusin="nameBeforeEdit = row.name"
-                                            @change="persistName(row)"
-                                        />
-                                        <!--
+                                            <EditorialGrowingTextarea
+                                                v-else
+                                                v-model="row.name"
+                                                data-field="name"
+                                                :placeholder="
+                                                    titlePlaceholder(row)
+                                                "
+                                                placeholder-is-value
+                                                :aria-label="
+                                                    t('editorial.col.title')
+                                                "
+                                                class="title-field"
+                                                @focusin="
+                                                    nameBeforeEdit = row.name
+                                                "
+                                                @change="persistName(row)"
+                                            >
+                                                <!-- with a title, the names and U26 go on the line below -->
+                                                <template
+                                                    v-if="
+                                                        !row.name && hasU26(row)
+                                                    "
+                                                    #end
+                                                >
+                                                    <EditorialU26Badge />
+                                                </template>
+                                            </EditorialGrowingTextarea>
+                                            <!--
                                             Medvirkende and Bibelvers ride under
                                             the title rather than taking columns
                                             of their own: both are empty on most
@@ -2541,113 +2852,126 @@ onBeforeRouteLeave(() => {
                                             field is already standing it in as
                                             its placeholder.
                                         -->
-                                        <p
-                                            v-if="
-                                                effectiveMode === 'simple' &&
-                                                row.name &&
-                                                row.contributors
-                                            "
-                                            class="text-body-3 text-text-default mt-1 px-3 font-medium"
-                                        >
-                                            {{ row.contributors }}
-                                        </p>
-                                        <p
-                                            v-if="
-                                                effectiveMode === 'simple' &&
-                                                row.bibleVerses
-                                            "
-                                            class="text-body-3 text-text-hint mt-0.5 px-3 tabular-nums"
-                                        >
-                                            {{ row.bibleVerses }}
-                                        </p>
-                                    </td>
-                                    <td
-                                        v-if="effectiveMode === 'edit'"
-                                        class="px-2 py-2"
-                                    >
-                                        <div
-                                            class="flex min-w-44 flex-col gap-1.5"
-                                        >
-                                            <DesignSelect
-                                                :model-value="row.type"
-                                                :items="typeItems"
-                                                @update:model-value="
-                                                    row.type = $event as string;
-                                                    persistLiveDetails(row);
+                                            <p
+                                                v-if="
+                                                    effectiveMode ===
+                                                        'simple' &&
+                                                    row.name &&
+                                                    row.contributors
                                                 "
-                                            />
-                                            <DesignInput
-                                                v-model="row.bibleVerses"
-                                                data-field="bibleVerses"
-                                                :placeholder="
-                                                    t(
-                                                        'editorial.col.bibleVerses',
-                                                    )
-                                                "
-                                                @change="
-                                                    persistLiveDetails(row)
-                                                "
-                                            />
-                                        </div>
-                                    </td>
-                                    <td
-                                        v-if="effectiveMode === 'edit'"
-                                        class="px-2 py-2"
-                                    >
-                                        <div class="flex flex-col gap-1.5">
-                                            <div
-                                                v-if="!isLive"
-                                                class="flex items-center gap-1"
+                                                class="text-body-3 text-text-default mt-1 flex items-baseline gap-1.5 px-3 font-medium"
                                             >
-                                                <DesignInput
-                                                    v-model="row.start"
-                                                    class="w-36 tabular-nums"
-                                                    :placeholder="
-                                                        t('editorial.col.in')
-                                                    "
-                                                    @change="
-                                                        linkNeighbour(
-                                                            i,
-                                                            'start',
-                                                        )
+                                                {{ row.contributors }}
+                                                <EditorialU26Badge
+                                                    v-if="hasU26(row)"
+                                                />
+                                            </p>
+                                            <p
+                                                v-if="
+                                                    effectiveMode ===
+                                                        'simple' &&
+                                                    row.bibleVerses
+                                                "
+                                                class="text-body-3 text-text-hint mt-0.5 px-3 tabular-nums"
+                                            >
+                                                {{ row.bibleVerses }}
+                                            </p>
+                                        </td>
+                                        <td
+                                            v-if="effectiveMode === 'edit'"
+                                            class="px-2 py-2"
+                                        >
+                                            <div
+                                                class="flex min-w-44 flex-col gap-1.5"
+                                            >
+                                                <DesignSelect
+                                                    :model-value="row.type"
+                                                    :items="typeItems"
+                                                    @update:model-value="
+                                                        row.type =
+                                                            $event as string;
+                                                        persistLiveDetails(row);
                                                     "
                                                 />
-                                                <span class="text-text-hint"
-                                                    >–</span
-                                                >
                                                 <DesignInput
-                                                    v-model="row.end"
-                                                    class="w-36 tabular-nums"
+                                                    v-model="row.bibleVerses"
+                                                    data-field="bibleVerses"
                                                     :placeholder="
-                                                        t('editorial.col.out')
+                                                        t(
+                                                            'editorial.col.bibleVerses',
+                                                        )
                                                     "
                                                     @change="
-                                                        linkNeighbour(i, 'end')
+                                                        persistLiveDetails(row)
                                                     "
                                                 />
                                             </div>
-                                            <span
-                                                class="text-body-3 text-text-muted px-1 tabular-nums"
-                                            >
-                                                {{ durationOf(row, i) }}
-                                            </span>
-                                        </div>
-                                    </td>
-                                    <td
-                                        class="px-2 py-2"
-                                        @focusin="
-                                            commentBeforeEdit = row.comment;
-                                            onCommentFocus(row);
-                                        "
-                                        @focusout="onCommentBlur"
-                                        @change="persistComment(row)"
-                                    >
-                                        <DesignInput
+                                        </td>
+                                        <td
                                             v-if="effectiveMode === 'edit'"
-                                            v-model="row.comment"
-                                            data-field="comment"
-                                        />
-                                        <!--
+                                            class="px-2 py-2"
+                                        >
+                                            <div class="flex flex-col gap-1.5">
+                                                <div
+                                                    v-if="!isLive"
+                                                    class="flex items-center gap-1"
+                                                >
+                                                    <DesignInput
+                                                        v-model="row.start"
+                                                        class="w-36 tabular-nums"
+                                                        :placeholder="
+                                                            t(
+                                                                'editorial.col.in',
+                                                            )
+                                                        "
+                                                        @change="
+                                                            linkNeighbour(
+                                                                i,
+                                                                'start',
+                                                            )
+                                                        "
+                                                    />
+                                                    <span class="text-text-hint"
+                                                        >–</span
+                                                    >
+                                                    <DesignInput
+                                                        v-model="row.end"
+                                                        class="w-36 tabular-nums"
+                                                        :placeholder="
+                                                            t(
+                                                                'editorial.col.out',
+                                                            )
+                                                        "
+                                                        @change="
+                                                            linkNeighbour(
+                                                                i,
+                                                                'end',
+                                                            )
+                                                        "
+                                                    />
+                                                </div>
+                                                <span
+                                                    class="text-body-3 text-text-muted px-1 tabular-nums"
+                                                >
+                                                    {{ durationOf(row, i) }}
+                                                </span>
+                                            </div>
+                                        </td>
+                                        <td
+                                            class="px-2 py-2"
+                                            @focusin="
+                                                commentBeforeEdit = row.comment;
+                                                onCommentFocus(row);
+                                            "
+                                            @focusout="onCommentBlur"
+                                            @change="persistComment(row)"
+                                        >
+                                            <DesignInput
+                                                v-if="effectiveMode === 'edit'"
+                                                v-model="row.comment"
+                                                data-field="comment"
+                                            />
+                                            <!--
                                             The comment is the one thing every
                                             reviewer writes, and the notes run
                                             longer than the column — so in
@@ -2660,98 +2984,164 @@ onBeforeRouteLeave(() => {
                                             cards keep theirs — a card has no
                                             header to label the field.
                                         -->
-                                        <EditorialGrowingTextarea
-                                            v-else
-                                            v-model="row.comment"
-                                            data-field="comment"
-                                            :aria-label="
-                                                t('editorial.col.comment')
-                                            "
-                                        />
-                                        <p
-                                            v-if="
-                                                row.id && commentingOn(row.id)
-                                            "
-                                            class="text-caption-2 text-text-hint mt-1 flex items-center gap-1"
-                                        >
-                                            <Icon
-                                                name="tabler:pencil"
-                                                class="size-3"
-                                            />
-                                            {{
-                                                t("editorial.isCommenting", {
-                                                    name: commentingOn(row.id),
-                                                })
-                                            }}
-                                        </p>
-                                    </td>
-                                    <td class="px-2 py-2">
-                                        <div class="flex justify-center">
-                                            <DesignSwitch
-                                                :model-value="row.publishBmm"
-                                                @update:model-value="
-                                                    onPublishToggle(
-                                                        row,
-                                                        'bmm',
-                                                        $event,
-                                                    )
-                                                "
-                                            />
-                                        </div>
-                                    </td>
-                                    <td class="px-2 py-2">
-                                        <div class="flex justify-center">
-                                            <DesignSwitch
-                                                :model-value="row.publishBcc"
-                                                @update:model-value="
-                                                    onPublishToggle(
-                                                        row,
-                                                        'bcc',
-                                                        $event,
-                                                    )
-                                                "
-                                            />
-                                        </div>
-                                    </td>
-                                    <td
-                                        v-if="isLive"
-                                        class="text-caption-1 text-text-muted px-2 py-2 whitespace-nowrap"
-                                    >
-                                        {{ sourceLabel(row) }}
-                                    </td>
-                                    <td
-                                        v-if="effectiveMode === 'edit'"
-                                        class="py-2 pl-2"
-                                    >
-                                        <div class="flex items-center gap-0.5">
-                                            <button
-                                                v-if="!isLive"
-                                                type="button"
-                                                :title="t('editorial.reorder')"
+                                            <EditorialGrowingTextarea
+                                                v-else
+                                                v-model="row.comment"
+                                                data-field="comment"
                                                 :aria-label="
-                                                    t('editorial.reorder')
+                                                    t('editorial.col.comment')
                                                 "
-                                                draggable="true"
-                                                class="text-text-hint hover:text-text-default hover:bg-surface-indent flex cursor-grab items-center rounded-2xl p-1.5 active:cursor-grabbing"
-                                                @dragstart="
-                                                    onDragStart(i, $event)
+                                            />
+                                            <p
+                                                v-if="
+                                                    row.id &&
+                                                    commentingOn(row.id)
                                                 "
+                                                class="text-caption-2 text-text-hint mt-1 flex items-center gap-1"
                                             >
                                                 <Icon
-                                                    name="tabler:grip-vertical"
+                                                    name="tabler:pencil"
+                                                    class="size-3"
+                                                />
+                                                {{
+                                                    t(
+                                                        "editorial.isCommenting",
+                                                        {
+                                                            name: commentingOn(
+                                                                row.id,
+                                                            ),
+                                                        },
+                                                    )
+                                                }}
+                                            </p>
+                                        </td>
+                                        <td class="px-2 py-2">
+                                            <div class="flex justify-center">
+                                                <DesignSwitch
+                                                    :model-value="
+                                                        row.publishBmm
+                                                    "
+                                                    @update:model-value="
+                                                        onPublishToggle(
+                                                            row,
+                                                            'bmm',
+                                                            $event,
+                                                        )
+                                                    "
+                                                />
+                                            </div>
+                                        </td>
+                                        <td class="px-2 py-2">
+                                            <div class="flex justify-center">
+                                                <DesignSwitch
+                                                    :model-value="
+                                                        row.publishBcc
+                                                    "
+                                                    @update:model-value="
+                                                        onPublishToggle(
+                                                            row,
+                                                            'bcc',
+                                                            $event,
+                                                        )
+                                                    "
+                                                />
+                                            </div>
+                                        </td>
+                                        <td
+                                            v-if="isLive"
+                                            class="text-caption-1 text-text-muted px-2 py-2 whitespace-nowrap"
+                                        >
+                                            {{ sourceLabel(row) }}
+                                        </td>
+                                        <td
+                                            v-if="effectiveMode === 'edit'"
+                                            class="py-2 pl-2"
+                                        >
+                                            <div
+                                                class="flex items-center gap-0.5"
+                                            >
+                                                <button
+                                                    v-if="!isLive"
+                                                    type="button"
+                                                    :title="
+                                                        t('editorial.reorder')
+                                                    "
+                                                    :aria-label="
+                                                        t('editorial.reorder')
+                                                    "
+                                                    draggable="true"
+                                                    class="text-text-hint hover:text-text-default hover:bg-surface-indent flex cursor-grab items-center rounded-2xl p-1.5 active:cursor-grabbing"
+                                                    @dragstart="
+                                                        onDragStart(i, $event)
+                                                    "
+                                                >
+                                                    <Icon
+                                                        name="tabler:grip-vertical"
+                                                        class="size-4"
+                                                    />
+                                                </button>
+                                                <DesignButton
+                                                    variant="tertiary"
+                                                    intent="danger"
+                                                    size="small"
+                                                    icon="tabler:trash"
+                                                    @click="removeRow(i)"
+                                                />
+                                            </div>
+                                        </td>
+                                    </tr>
+                                    <!--
+                                    Time no section covers: a placeholder, not
+                                    a row, until it is made into one.
+                                -->
+                                    <tr v-if="gapAfter(i)">
+                                        <td
+                                            colspan="99"
+                                            class="border-border-1/50 border-b px-2 py-1.5"
+                                        >
+                                            <div
+                                                class="border-border-1 text-caption-1 text-text-hint flex items-center gap-3 rounded-lg border border-dashed px-3 py-1"
+                                            >
+                                                <Icon
+                                                    name="tabler:arrows-horizontal"
                                                     class="size-4"
                                                 />
-                                            </button>
-                                            <DesignButton
-                                                variant="tertiary"
-                                                intent="danger"
-                                                size="small"
-                                                icon="tabler:trash"
-                                                @click="removeRow(i)"
-                                            />
-                                        </div>
-                                    </td>
-                                </tr>
+                                                <span class="tabular-nums">
+                                                    {{ t("editorial.gap") }} ·
+                                                    {{
+                                                        displayMs(
+                                                            gapAfter(i)!
+                                                                .startMs,
+                                                        )
+                                                    }}
+                                                    –
+                                                    {{
+                                                        displayMs(
+                                                            gapAfter(i)!.endMs,
+                                                        )
+                                                    }}
+                                                    ({{
+                                                        formatMs(
+                                                            gapAfter(i)!.endMs -
+                                                                gapAfter(i)!
+                                                                    .startMs,
+                                                            true,
+                                                        )
+                                                    }})
+                                                </span>
+                                                <DesignButton
+                                                    variant="tertiary"
+                                                    size="small"
+                                                    icon="tabler:plus"
+                                                    class="ml-auto"
+                                                    @click="fillGap(i)"
+                                                >
+                                                    {{ t("editorial.fillGap") }}
+                                                </DesignButton>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </template>
                             </tbody>
                         </table>
                     </div>

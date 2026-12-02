@@ -4,6 +4,7 @@ import (
 	"bcc-media-tools/api/v1/apiv1connect"
 	"bcc-media-tools/bmm"
 	"bcc-media-tools/editorial"
+	"bcc-media-tools/members"
 	"fmt"
 	"net/http"
 	"os"
@@ -163,6 +164,9 @@ func main() {
 	)
 
 	editorialAPI := NewEditorialAPI(editorialDB, vidispineClient, cantemoClient, playoutClient)
+	editorialAPI.members = newMembersSearcher()
+	editorialAPI.people = members.NewCache(editorialAPI.members)
+	editorialAPI.frequent = newFrequentContributors()
 	editorialAPI.vsMetadata = vidispineREST
 
 	// Rough cut drafts share the editorial database.

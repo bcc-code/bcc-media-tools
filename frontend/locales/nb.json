@@ -306,6 +306,8 @@
         "deleteConfirmMessage": "Dette fjerner gjennomgangen og alle markørene permanent.",
         "deleted": "Gjennomgang slettet",
         "addRow": "Legg til rad",
+        "gap": "Hull",
+        "fillGap": "Legg til som rad",
         "removeRow": "Fjern",
         "reorder": "Dra for å endre rekkefølge",
         "lastUpdated": "Sist oppdatert {date}",
@@ -366,6 +368,17 @@
         "kindRecording": "Fra opptak",
         "kindLive": "Direkte møte",
         "live": "Direkte",
+        "approvals": "Godkjenninger",
+        "redactionalApproval": "Redaksjonell godkjenning",
+        "technicalApproval": "Teknisk godkjenning",
+        "redactionalApprovalRecorded": "Redaksjonell godkjenning registrert",
+        "redactionalApprovalRemoved": "Redaksjonell godkjenning fjernet",
+        "technicalApprovalRecorded": "Teknisk godkjenning registrert",
+        "technicalApprovalRemoved": "Teknisk godkjenning fjernet",
+        "redactional": "Redaksjonell",
+        "technical": "Teknisk",
+        "approvedBy": "Godkjent av {name} · {date}",
+        "notApproved": "Ikke godkjent ennå",
         "notInMediabanken": "Ikke i Mediabanken ennå",
         "playoutEventLabel": "Playout-arrangement",
         "liveHint": "Playout-innhold fra starttidspunktet synkroniseres. Markørene bruker klokken på denne maskinen. Koble til opptaket i Mediabanken når møtet er ferdig.",
@@ -427,8 +440,21 @@
         "chaptersReplaced": "Erstattet {n} fra før.",
         "chaptersSkipped": "{n} markør(er) uten lengde ble utelatt.",
         "chaptersFailed": "Kunne ikke lagre kapitler",
-        "inOutKeys": "Tastene I og O setter inn- og utpunkt for valgt rad til videoens posisjon. Utpunktet følger neste rads innpunkt.",
-        "inOutKeysLive": "Tasten I setter tiden for valgt rad til nå."
+        "inOutKeys": "Tastene I og O setter inn- og utpunkt for valgt rad til videoens posisjon. Kortes en rad ned, blir det et hull; forlenges den, flyttes neste rads innpunkt.",
+        "inOutKeysLive": "Tasten I setter tiden for valgt rad til nå.",
+        "u26": {
+            "hint": "Under 26 år"
+        },
+        "contributor": {
+            "linked": "Koblet til BCC Members",
+            "remove": "Fjern {name}",
+            "enterToAdd": "Ikke i lista? Trykk Enter for å legge til navnet som skrevet.",
+            "frequent": "Faste medvirkende. Skriv for å søke i BCC Members.",
+            "likely": "Trolig {name}. Klikk for å koble.",
+            "linkTo": "Koble {name} til en person i BCC Members",
+            "bestMatch": "Beste treff",
+            "keepUnlinked": "Ingen av disse: behold navnet ukoblet"
+        }
     },
     "vault": {
         "searchPlaceholder": "Søk i vault",

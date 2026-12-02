@@ -121,6 +121,12 @@ const (
 	// APIServiceSetEditorialPublishProcedure is the fully-qualified name of the APIService's
 	// SetEditorialPublish RPC.
 	APIServiceSetEditorialPublishProcedure = "/api.v1.APIService/SetEditorialPublish"
+	// APIServiceSetEditorialRedactionalApprovalProcedure is the fully-qualified name of the
+	// APIService's SetEditorialRedactionalApproval RPC.
+	APIServiceSetEditorialRedactionalApprovalProcedure = "/api.v1.APIService/SetEditorialRedactionalApproval"
+	// APIServiceSetEditorialTechnicalApprovalProcedure is the fully-qualified name of the APIService's
+	// SetEditorialTechnicalApproval RPC.
+	APIServiceSetEditorialTechnicalApprovalProcedure = "/api.v1.APIService/SetEditorialTechnicalApproval"
 	// APIServiceSetEditorialCommentProcedure is the fully-qualified name of the APIService's
 	// SetEditorialComment RPC.
 	APIServiceSetEditorialCommentProcedure = "/api.v1.APIService/SetEditorialComment"
@@ -184,6 +190,12 @@ const (
 	// APIServiceExportEditorialChaptersProcedure is the fully-qualified name of the APIService's
 	// ExportEditorialChapters RPC.
 	APIServiceExportEditorialChaptersProcedure = "/api.v1.APIService/ExportEditorialChapters"
+	// APIServiceSearchMembersProcedure is the fully-qualified name of the APIService's SearchMembers
+	// RPC.
+	APIServiceSearchMembersProcedure = "/api.v1.APIService/SearchMembers"
+	// APIServiceSuggestMembersProcedure is the fully-qualified name of the APIService's SuggestMembers
+	// RPC.
+	APIServiceSuggestMembersProcedure = "/api.v1.APIService/SuggestMembers"
 	// APIServiceCreateRoughCutProcedure is the fully-qualified name of the APIService's CreateRoughCut
 	// RPC.
 	APIServiceCreateRoughCutProcedure = "/api.v1.APIService/CreateRoughCut"
@@ -277,6 +289,8 @@ type APIServiceClient interface {
 	GetEditorialSession(context.Context, *connect.Request[v1.GetEditorialSessionRequest]) (*connect.Response[v1.EditorialSession], error)
 	SaveEditorialSession(context.Context, *connect.Request[v1.SaveEditorialSessionRequest]) (*connect.Response[v1.EditorialSession], error)
 	SetEditorialPublish(context.Context, *connect.Request[v1.SetEditorialPublishRequest]) (*connect.Response[v1.Void], error)
+	SetEditorialRedactionalApproval(context.Context, *connect.Request[v1.SetEditorialApprovalRequest]) (*connect.Response[v1.EditorialApproval], error)
+	SetEditorialTechnicalApproval(context.Context, *connect.Request[v1.SetEditorialApprovalRequest]) (*connect.Response[v1.EditorialApproval], error)
 	SetEditorialComment(context.Context, *connect.Request[v1.SetEditorialCommentRequest]) (*connect.Response[v1.Void], error)
 	SetEditorialName(context.Context, *connect.Request[v1.SetEditorialNameRequest]) (*connect.Response[v1.Void], error)
 	SetEditorialDetails(context.Context, *connect.Request[v1.SetEditorialDetailsRequest]) (*connect.Response[v1.Void], error)
@@ -298,6 +312,8 @@ type APIServiceClient interface {
 	TakeEditorialSync(context.Context, *connect.Request[v1.TakeEditorialSyncRequest]) (*connect.Response[v1.Void], error)
 	GetServerTime(context.Context, *connect.Request[v1.Void]) (*connect.Response[v1.ServerTime], error)
 	ExportEditorialChapters(context.Context, *connect.Request[v1.ExportEditorialChaptersRequest]) (*connect.Response[v1.ExportEditorialChaptersResponse], error)
+	SearchMembers(context.Context, *connect.Request[v1.SearchMembersRequest]) (*connect.Response[v1.SearchMembersResponse], error)
+	SuggestMembers(context.Context, *connect.Request[v1.SuggestMembersRequest]) (*connect.Response[v1.SuggestMembersResponse], error)
 	// Rough cut
 	CreateRoughCut(context.Context, *connect.Request[v1.CreateRoughCutRequest]) (*connect.Response[v1.RoughCut], error)
 	GetRoughCut(context.Context, *connect.Request[v1.GetRoughCutRequest]) (*connect.Response[v1.RoughCut], error)
@@ -517,6 +533,18 @@ func NewAPIServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(aPIServiceMethods.ByName("SetEditorialPublish")),
 			connect.WithClientOptions(opts...),
 		),
+		setEditorialRedactionalApproval: connect.NewClient[v1.SetEditorialApprovalRequest, v1.EditorialApproval](
+			httpClient,
+			baseURL+APIServiceSetEditorialRedactionalApprovalProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("SetEditorialRedactionalApproval")),
+			connect.WithClientOptions(opts...),
+		),
+		setEditorialTechnicalApproval: connect.NewClient[v1.SetEditorialApprovalRequest, v1.EditorialApproval](
+			httpClient,
+			baseURL+APIServiceSetEditorialTechnicalApprovalProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("SetEditorialTechnicalApproval")),
+			connect.WithClientOptions(opts...),
+		),
 		setEditorialComment: connect.NewClient[v1.SetEditorialCommentRequest, v1.Void](
 			httpClient,
 			baseURL+APIServiceSetEditorialCommentProcedure,
@@ -643,6 +671,18 @@ func NewAPIServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(aPIServiceMethods.ByName("ExportEditorialChapters")),
 			connect.WithClientOptions(opts...),
 		),
+		searchMembers: connect.NewClient[v1.SearchMembersRequest, v1.SearchMembersResponse](
+			httpClient,
+			baseURL+APIServiceSearchMembersProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("SearchMembers")),
+			connect.WithClientOptions(opts...),
+		),
+		suggestMembers: connect.NewClient[v1.SuggestMembersRequest, v1.SuggestMembersResponse](
+			httpClient,
+			baseURL+APIServiceSuggestMembersProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("SuggestMembers")),
+			connect.WithClientOptions(opts...),
+		),
 		createRoughCut: connect.NewClient[v1.CreateRoughCutRequest, v1.RoughCut](
 			httpClient,
 			baseURL+APIServiceCreateRoughCutProcedure,
@@ -758,6 +798,8 @@ type aPIServiceClient struct {
 	getEditorialSession               *connect.Client[v1.GetEditorialSessionRequest, v1.EditorialSession]
 	saveEditorialSession              *connect.Client[v1.SaveEditorialSessionRequest, v1.EditorialSession]
 	setEditorialPublish               *connect.Client[v1.SetEditorialPublishRequest, v1.Void]
+	setEditorialRedactionalApproval   *connect.Client[v1.SetEditorialApprovalRequest, v1.EditorialApproval]
+	setEditorialTechnicalApproval     *connect.Client[v1.SetEditorialApprovalRequest, v1.EditorialApproval]
 	setEditorialComment               *connect.Client[v1.SetEditorialCommentRequest, v1.Void]
 	setEditorialName                  *connect.Client[v1.SetEditorialNameRequest, v1.Void]
 	setEditorialDetails               *connect.Client[v1.SetEditorialDetailsRequest, v1.Void]
@@ -779,6 +821,8 @@ type aPIServiceClient struct {
 	takeEditorialSync                 *connect.Client[v1.TakeEditorialSyncRequest, v1.Void]
 	getServerTime                     *connect.Client[v1.Void, v1.ServerTime]
 	exportEditorialChapters           *connect.Client[v1.ExportEditorialChaptersRequest, v1.ExportEditorialChaptersResponse]
+	searchMembers                     *connect.Client[v1.SearchMembersRequest, v1.SearchMembersResponse]
+	suggestMembers                    *connect.Client[v1.SuggestMembersRequest, v1.SuggestMembersResponse]
 	createRoughCut                    *connect.Client[v1.CreateRoughCutRequest, v1.RoughCut]
 	getRoughCut                       *connect.Client[v1.GetRoughCutRequest, v1.RoughCut]
 	listRoughCuts                     *connect.Client[v1.ListRoughCutsRequest, v1.ListRoughCutsResponse]
@@ -954,6 +998,16 @@ func (c *aPIServiceClient) SetEditorialPublish(ctx context.Context, req *connect
 	return c.setEditorialPublish.CallUnary(ctx, req)
 }
 
+// SetEditorialRedactionalApproval calls api.v1.APIService.SetEditorialRedactionalApproval.
+func (c *aPIServiceClient) SetEditorialRedactionalApproval(ctx context.Context, req *connect.Request[v1.SetEditorialApprovalRequest]) (*connect.Response[v1.EditorialApproval], error) {
+	return c.setEditorialRedactionalApproval.CallUnary(ctx, req)
+}
+
+// SetEditorialTechnicalApproval calls api.v1.APIService.SetEditorialTechnicalApproval.
+func (c *aPIServiceClient) SetEditorialTechnicalApproval(ctx context.Context, req *connect.Request[v1.SetEditorialApprovalRequest]) (*connect.Response[v1.EditorialApproval], error) {
+	return c.setEditorialTechnicalApproval.CallUnary(ctx, req)
+}
+
 // SetEditorialComment calls api.v1.APIService.SetEditorialComment.
 func (c *aPIServiceClient) SetEditorialComment(ctx context.Context, req *connect.Request[v1.SetEditorialCommentRequest]) (*connect.Response[v1.Void], error) {
 	return c.setEditorialComment.CallUnary(ctx, req)
@@ -1057,6 +1111,16 @@ func (c *aPIServiceClient) GetServerTime(ctx context.Context, req *connect.Reque
 // ExportEditorialChapters calls api.v1.APIService.ExportEditorialChapters.
 func (c *aPIServiceClient) ExportEditorialChapters(ctx context.Context, req *connect.Request[v1.ExportEditorialChaptersRequest]) (*connect.Response[v1.ExportEditorialChaptersResponse], error) {
 	return c.exportEditorialChapters.CallUnary(ctx, req)
+}
+
+// SearchMembers calls api.v1.APIService.SearchMembers.
+func (c *aPIServiceClient) SearchMembers(ctx context.Context, req *connect.Request[v1.SearchMembersRequest]) (*connect.Response[v1.SearchMembersResponse], error) {
+	return c.searchMembers.CallUnary(ctx, req)
+}
+
+// SuggestMembers calls api.v1.APIService.SuggestMembers.
+func (c *aPIServiceClient) SuggestMembers(ctx context.Context, req *connect.Request[v1.SuggestMembersRequest]) (*connect.Response[v1.SuggestMembersResponse], error) {
+	return c.suggestMembers.CallUnary(ctx, req)
 }
 
 // CreateRoughCut calls api.v1.APIService.CreateRoughCut.
@@ -1178,6 +1242,8 @@ type APIServiceHandler interface {
 	GetEditorialSession(context.Context, *connect.Request[v1.GetEditorialSessionRequest]) (*connect.Response[v1.EditorialSession], error)
 	SaveEditorialSession(context.Context, *connect.Request[v1.SaveEditorialSessionRequest]) (*connect.Response[v1.EditorialSession], error)
 	SetEditorialPublish(context.Context, *connect.Request[v1.SetEditorialPublishRequest]) (*connect.Response[v1.Void], error)
+	SetEditorialRedactionalApproval(context.Context, *connect.Request[v1.SetEditorialApprovalRequest]) (*connect.Response[v1.EditorialApproval], error)
+	SetEditorialTechnicalApproval(context.Context, *connect.Request[v1.SetEditorialApprovalRequest]) (*connect.Response[v1.EditorialApproval], error)
 	SetEditorialComment(context.Context, *connect.Request[v1.SetEditorialCommentRequest]) (*connect.Response[v1.Void], error)
 	SetEditorialName(context.Context, *connect.Request[v1.SetEditorialNameRequest]) (*connect.Response[v1.Void], error)
 	SetEditorialDetails(context.Context, *connect.Request[v1.SetEditorialDetailsRequest]) (*connect.Response[v1.Void], error)
@@ -1199,6 +1265,8 @@ type APIServiceHandler interface {
 	TakeEditorialSync(context.Context, *connect.Request[v1.TakeEditorialSyncRequest]) (*connect.Response[v1.Void], error)
 	GetServerTime(context.Context, *connect.Request[v1.Void]) (*connect.Response[v1.ServerTime], error)
 	ExportEditorialChapters(context.Context, *connect.Request[v1.ExportEditorialChaptersRequest]) (*connect.Response[v1.ExportEditorialChaptersResponse], error)
+	SearchMembers(context.Context, *connect.Request[v1.SearchMembersRequest]) (*connect.Response[v1.SearchMembersResponse], error)
+	SuggestMembers(context.Context, *connect.Request[v1.SuggestMembersRequest]) (*connect.Response[v1.SuggestMembersResponse], error)
 	// Rough cut
 	CreateRoughCut(context.Context, *connect.Request[v1.CreateRoughCutRequest]) (*connect.Response[v1.RoughCut], error)
 	GetRoughCut(context.Context, *connect.Request[v1.GetRoughCutRequest]) (*connect.Response[v1.RoughCut], error)
@@ -1414,6 +1482,18 @@ func NewAPIServiceHandler(svc APIServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(aPIServiceMethods.ByName("SetEditorialPublish")),
 		connect.WithHandlerOptions(opts...),
 	)
+	aPIServiceSetEditorialRedactionalApprovalHandler := connect.NewUnaryHandler(
+		APIServiceSetEditorialRedactionalApprovalProcedure,
+		svc.SetEditorialRedactionalApproval,
+		connect.WithSchema(aPIServiceMethods.ByName("SetEditorialRedactionalApproval")),
+		connect.WithHandlerOptions(opts...),
+	)
+	aPIServiceSetEditorialTechnicalApprovalHandler := connect.NewUnaryHandler(
+		APIServiceSetEditorialTechnicalApprovalProcedure,
+		svc.SetEditorialTechnicalApproval,
+		connect.WithSchema(aPIServiceMethods.ByName("SetEditorialTechnicalApproval")),
+		connect.WithHandlerOptions(opts...),
+	)
 	aPIServiceSetEditorialCommentHandler := connect.NewUnaryHandler(
 		APIServiceSetEditorialCommentProcedure,
 		svc.SetEditorialComment,
@@ -1538,6 +1618,18 @@ func NewAPIServiceHandler(svc APIServiceHandler, opts ...connect.HandlerOption) 
 		APIServiceExportEditorialChaptersProcedure,
 		svc.ExportEditorialChapters,
 		connect.WithSchema(aPIServiceMethods.ByName("ExportEditorialChapters")),
+		connect.WithHandlerOptions(opts...),
+	)
+	aPIServiceSearchMembersHandler := connect.NewUnaryHandler(
+		APIServiceSearchMembersProcedure,
+		svc.SearchMembers,
+		connect.WithSchema(aPIServiceMethods.ByName("SearchMembers")),
+		connect.WithHandlerOptions(opts...),
+	)
+	aPIServiceSuggestMembersHandler := connect.NewUnaryHandler(
+		APIServiceSuggestMembersProcedure,
+		svc.SuggestMembers,
+		connect.WithSchema(aPIServiceMethods.ByName("SuggestMembers")),
 		connect.WithHandlerOptions(opts...),
 	)
 	aPIServiceCreateRoughCutHandler := connect.NewUnaryHandler(
@@ -1684,6 +1776,10 @@ func NewAPIServiceHandler(svc APIServiceHandler, opts ...connect.HandlerOption) 
 			aPIServiceSaveEditorialSessionHandler.ServeHTTP(w, r)
 		case APIServiceSetEditorialPublishProcedure:
 			aPIServiceSetEditorialPublishHandler.ServeHTTP(w, r)
+		case APIServiceSetEditorialRedactionalApprovalProcedure:
+			aPIServiceSetEditorialRedactionalApprovalHandler.ServeHTTP(w, r)
+		case APIServiceSetEditorialTechnicalApprovalProcedure:
+			aPIServiceSetEditorialTechnicalApprovalHandler.ServeHTTP(w, r)
 		case APIServiceSetEditorialCommentProcedure:
 			aPIServiceSetEditorialCommentHandler.ServeHTTP(w, r)
 		case APIServiceSetEditorialNameProcedure:
@@ -1726,6 +1822,10 @@ func NewAPIServiceHandler(svc APIServiceHandler, opts ...connect.HandlerOption) 
 			aPIServiceGetServerTimeHandler.ServeHTTP(w, r)
 		case APIServiceExportEditorialChaptersProcedure:
 			aPIServiceExportEditorialChaptersHandler.ServeHTTP(w, r)
+		case APIServiceSearchMembersProcedure:
+			aPIServiceSearchMembersHandler.ServeHTTP(w, r)
+		case APIServiceSuggestMembersProcedure:
+			aPIServiceSuggestMembersHandler.ServeHTTP(w, r)
 		case APIServiceCreateRoughCutProcedure:
 			aPIServiceCreateRoughCutHandler.ServeHTTP(w, r)
 		case APIServiceGetRoughCutProcedure:
@@ -1889,6 +1989,14 @@ func (UnimplementedAPIServiceHandler) SetEditorialPublish(context.Context, *conn
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.SetEditorialPublish is not implemented"))
 }
 
+func (UnimplementedAPIServiceHandler) SetEditorialRedactionalApproval(context.Context, *connect.Request[v1.SetEditorialApprovalRequest]) (*connect.Response[v1.EditorialApproval], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.SetEditorialRedactionalApproval is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) SetEditorialTechnicalApproval(context.Context, *connect.Request[v1.SetEditorialApprovalRequest]) (*connect.Response[v1.EditorialApproval], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.SetEditorialTechnicalApproval is not implemented"))
+}
+
 func (UnimplementedAPIServiceHandler) SetEditorialComment(context.Context, *connect.Request[v1.SetEditorialCommentRequest]) (*connect.Response[v1.Void], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.SetEditorialComment is not implemented"))
 }
@@ -1971,6 +2079,14 @@ func (UnimplementedAPIServiceHandler) GetServerTime(context.Context, *connect.Re
 
 func (UnimplementedAPIServiceHandler) ExportEditorialChapters(context.Context, *connect.Request[v1.ExportEditorialChaptersRequest]) (*connect.Response[v1.ExportEditorialChaptersResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.ExportEditorialChapters is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) SearchMembers(context.Context, *connect.Request[v1.SearchMembersRequest]) (*connect.Response[v1.SearchMembersResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.SearchMembers is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) SuggestMembers(context.Context, *connect.Request[v1.SuggestMembersRequest]) (*connect.Response[v1.SuggestMembersResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.SuggestMembers is not implemented"))
 }
 
 func (UnimplementedAPIServiceHandler) CreateRoughCut(context.Context, *connect.Request[v1.CreateRoughCutRequest]) (*connect.Response[v1.RoughCut], error) {
