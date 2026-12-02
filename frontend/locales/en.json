@@ -528,6 +528,7 @@
             "clips": "No clips | 1 clip | {n} clips",
             "savedAs": "Saved to Mediabanken as {vxid}",
             "notSaved": "Not saved to Mediabanken yet",
+            "notInMediabanken": "Not in Mediabanken yet",
             "sourceClip": {
                 "chapters": "1 chapter | {n} chapters",
                 "drag": "Drag onto the timeline to add it there",

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-resty/resty/v2"
 )
@@ -78,11 +79,21 @@ func (v vidispineREST) do(ctx context.Context, what string, c vsCall) (*resty.Re
 // answer is the start of Vidispine's answer, for an error message: an error
 // page can be long.
 func answer(resp *resty.Response) string {
-	s := strings.TrimSpace(resp.String())
-	if len(s) > 300 {
-		s = s[:300] + "…"
+	return trimAnswer(resp.String(), 300)
+}
+
+// trimAnswer is s without surrounding space, cut to at most limit bytes on a
+// character boundary (a Norwegian message must not end in half an "ø").
+func trimAnswer(s string, limit int) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= limit {
+		return s
 	}
-	return s
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
 }
 
 // ── Item metadata (vidispineMetadata, editorial_chapters.go) ──

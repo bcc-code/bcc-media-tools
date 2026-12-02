@@ -1340,6 +1340,30 @@ drifted apart, the merge fixed a bug (marked "fix").
 - Kept apart on purpose: the editorial and RCE watch loops, error mappers
   and metadata XML types (shared with the editorial tool; later).
 
+Done after the **third code review** (2026-12-02, branch `rce/review-3-fixes`):
+
+- The intro/outro lists refuse a video with its exact frame rate (29.97,
+  not 30), as saving does: `lookupAsset` also returns why a video can't be
+  cut.
+- Vidispine's answer in an error is cut on a character boundary
+  (`trimAnswer`), so it never ends in half an "ø".
+- A background lookup that fails after the video was found by the search
+  no longer marks it as failed (`useRoughCutAssets`).
+- `open.vue?id=` with no VXID in it says it isn't a VXID, not "no video".
+- A video taken out of Sources forgets its Keep gaps; added again, it starts
+  with it on (undo brings the old setting back with the video).
+- **Editor header in one row** (asked by Edvin: cleaner and lower): about
+  41 px instead of 76. The draft's title (17 px), the meeting's VXID (copy)
+  and "From _meeting_" only when the draft is called something else; then
+  "25 fps · length · 8 clips" in one muted line (no badge); then presence,
+  the draft's state and where it is in Mediabanken ("Not in Mediabanken
+  yet", or the saved cut's VXID with the Vault link), with the long
+  sentences on hover; then Save to Mediabanken. Narrower than 1280 px the
+  three states show as icons (text on hover; a draft that didn't save still
+  says so), so the title keeps its room; on a phone the row wraps. Checked
+  in the browser at 1440, 1280, 980 and 375 px: one row from 980 up, the
+  title whole, nothing overlapping.
+
 Still to do in Phase 5:
 
 - Test with real editors on a real meeting (save, then the existing Export

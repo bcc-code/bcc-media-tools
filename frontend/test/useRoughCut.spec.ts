@@ -338,6 +338,23 @@ describe("sources", () => {
         expect(rc.otherSources.value).toEqual(["VX-C"]);
     });
 
+    it("forgets a video's Keep gaps when it is taken out", () => {
+        const rc = setup();
+        rc.addSource("VX-B");
+        rc.setKeepGaps("VX-B", false, rc.segments.value);
+        expect(rc.keepGaps("VX-B")).toBe(false);
+        rc.takeOutSource("VX-B");
+        // Added again: on, like any new video.
+        rc.addSource("VX-B");
+        expect(rc.keepGaps("VX-B")).toBe(true);
+        // Undo goes back to before it was added again, then to the video
+        // with its setting.
+        rc.undo();
+        rc.undo();
+        expect(rc.otherSources.value).toEqual(["VX-B"]);
+        expect(rc.keepGaps("VX-B")).toBe(false);
+    });
+
     it("keeps a video listed when its clips are deleted", () => {
         const rc = setup();
         const fromF = { ...seg(0, 10), VXID: "VX-F" } as RoughCutSegment;

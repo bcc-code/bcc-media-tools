@@ -37,7 +37,8 @@ export function useRoughCutAssets() {
             if (!vxid || requested.has(vxid)) continue;
             requested.add(vxid);
             api.getRoughCutAsset({ VXID: vxid }).then(put, () => {
-                failed.value = [...failed.value, vxid];
+                // Known by now (found by the search meanwhile): not failed.
+                if (!assets.value[vxid]) failed.value = [...failed.value, vxid];
             });
         }
     }

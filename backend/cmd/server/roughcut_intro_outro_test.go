@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/bcc-code/bcc-media-flows/services/vidispine/vsapi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -97,6 +98,18 @@ func TestIntroOutroRefuses(t *testing.T) {
 		})
 	}
 	assert.Empty(t, listIntroOutro(t, api))
+
+	// A 29.97 video is refused with its own frame rate, as saving says it.
+	api.shapes = withShape(api.shapes, "VX-2997", vsapi.Shape{
+		Tag: []string{"original"},
+		VideoComponent: []vsapi.VideoComponent{{
+			RealBaseFrameRate: vsapi.Fraction{Numerator: 30000, Denominator: 1001},
+		}},
+	})
+	items.infos["VX-2997"] = itemInfo{Title: "29.97"}
+	_, err := addIntroOutro(api, "intro", "VX-2997")
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	assert.Contains(t, err.Error(), "29.97 fps")
 }
 
 func TestIntroOutroRemovedStaysInDraft(t *testing.T) {

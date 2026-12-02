@@ -4,6 +4,7 @@ import (
 	apiv1 "bcc-media-tools/api/v1"
 	"bcc-media-tools/editorial"
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -71,17 +72,18 @@ func (r RoughCutAPI) AddIntroOutro(ctx context.Context, req *connect.Request[api
 	if err := checkVXID("VXID", vxID); err != nil {
 		return nil, err
 	}
-	asset, err := r.lookupAsset(ctx, vxID, false)
+	asset, unsupported, err := r.lookupAsset(ctx, vxID, false)
 	if err != nil {
 		return nil, err
 	}
 	switch {
 	case asset.GetIsSequence():
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s is a cut, not a video", vxID))
-	case asset.GetUnsupported() == unsupportedNoVideo:
+	case errors.Is(unsupported, errNoVideo):
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s has no video", vxID))
-	case asset.GetUnsupported() == unsupportedFrameRate:
-		return nil, connect.NewError(connect.CodeInvalidArgument, frameRateError{vxid: vxID, num: int(asset.GetFrameRate()), den: 1})
+	case unsupported != nil:
+		// The frame rate, as exact as saving says it (29.97, not 30).
+		return nil, connect.NewError(connect.CodeInvalidArgument, unsupported)
 	}
 
 	row := editorial.RoughCutIntroOutro{

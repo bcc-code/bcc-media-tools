@@ -284,6 +284,10 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
             keepSelection(-1);
         }
         otherSources.value = otherSources.value.filter((v) => v !== vxid);
+        // Added again later, it starts with Keep gaps on, like any new one
+        // (undo brings the setting back with the video).
+        const { [vxid]: _, ...keepGapsLeft } = keepGapsOf.value;
+        keepGapsOf.value = keepGapsLeft;
         changed();
         return true;
     }

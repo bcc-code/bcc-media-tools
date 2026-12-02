@@ -471,6 +471,14 @@ const cutLength = computed(() =>
 );
 const unsupported = computed(() => unsupportedText(asset.value));
 const clipCount = computed(() => cut.segments.value.length);
+// "From <meeting>" in the header, only when the draft's title isn't the
+// meeting's own (it is by default, and would say the same thing twice).
+const sourceLabel = computed(() => {
+    const title = asset.value?.title;
+    return title && title !== cut.title.value
+        ? t("roughCut.editor.source", { title })
+        : "";
+});
 const saveErrorText = computed(() => {
     const e = cut.saveError.value;
     if (e === "deleted")
@@ -521,32 +529,44 @@ const saveSummary = useRoughCutSaveSummary({
         </div>
 
         <template v-else>
+            <!-- One row: what is cut, the cut in numbers, where it is
+                 saved, and Save. Long texts are on hover. -->
             <div
-                class="border-border-1 flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-4 py-3 md:flex-nowrap"
+                class="border-border-1 flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-4 py-1.5 md:flex-nowrap"
             >
-                <div class="min-w-0 md:shrink">
-                    <h1 class="text-title-1 text-text-default truncate">
+                <div class="flex min-w-0 items-baseline gap-2 md:shrink">
+                    <h1
+                        class="text-title-2 text-text-default truncate"
+                        :title="cut.title.value || t('roughCut.untitled')"
+                    >
                         {{ cut.title.value || t("roughCut.untitled") }}
                     </h1>
-                    <p class="text-caption-1 text-text-hint truncate">
-                        {{
-                            t("roughCut.editor.source", {
-                                title: asset?.title || draft.sourceVxid,
-                            })
-                        }}
-                        ·
-                        <RoughCutCopyVxid :vxid="draft.sourceVxid" />
+                    <!-- Never narrower than the VXID: only "From …" gives way. -->
+                    <p
+                        class="text-caption-1 text-text-hint flex shrink items-baseline gap-1"
+                    >
+                        <span
+                            v-if="sourceLabel"
+                            class="truncate"
+                            :title="sourceLabel"
+                        >
+                            {{ sourceLabel }} ·
+                        </span>
+                        <RoughCutCopyVxid
+                            class="shrink-0"
+                            :vxid="draft.sourceVxid"
+                        />
                     </p>
                 </div>
-                <div
-                    class="text-body-3 text-text-muted flex shrink-0 items-center gap-3"
+                <p
+                    class="text-body-3 text-text-muted flex shrink-0 items-center gap-1.5 tabular-nums"
                 >
-                    <DesignBadge v-if="fps" variant="neutral">
-                        {{ t("roughCut.editor.fps", { fps }) }}
-                    </DesignBadge>
-                    <span v-if="fps" class="font-mono tabular-nums">
-                        {{ cutLength }}
-                    </span>
+                    <template v-if="fps">
+                        <span>{{ t("roughCut.editor.fps", { fps }) }}</span>
+                        <span aria-hidden="true" class="text-text-hint">·</span>
+                        <span class="font-mono">{{ cutLength }}</span>
+                        <span aria-hidden="true" class="text-text-hint">·</span>
+                    </template>
                     <span>
                         {{
                             t(
@@ -556,70 +576,89 @@ const saveSummary = useRoughCutSaveSummary({
                             )
                         }}
                     </span>
-                </div>
+                </p>
                 <div
-                    class="text-caption-1 text-text-hint ml-auto flex shrink-0 flex-col items-end"
+                    class="text-caption-1 text-text-hint ml-auto flex shrink-0 items-center gap-3"
                 >
-                    <div class="flex items-center gap-3">
-                        <DesignTooltip
-                            v-if="presenceLabel"
-                            :content="presenceLabel.long"
-                            placement="bottom"
-                        >
-                            <p
-                                class="text-semantic-info ds-focus-ring flex items-center gap-1 rounded"
-                                tabindex="0"
-                                :aria-label="presenceLabel.long"
-                            >
-                                <Icon name="tabler:users" />
-                                {{ presenceLabel.short }}
-                            </p>
-                        </DesignTooltip>
+                    <DesignTooltip
+                        v-if="presenceLabel"
+                        :content="presenceLabel.long"
+                        placement="bottom"
+                    >
                         <p
-                            v-if="!deleted"
-                            class="flex items-center gap-1"
+                            class="text-semantic-info ds-focus-ring flex items-center gap-1 rounded"
+                            tabindex="0"
+                            :aria-label="presenceLabel.long"
+                        >
+                            <Icon name="tabler:users" />
+                            <span class="hidden xl:inline">
+                                {{ presenceLabel.short }}
+                            </span>
+                        </p>
+                    </DesignTooltip>
+                    <!-- Narrower than xl: icons, the text on hover; a draft
+                         that didn't save always says so. -->
+                    <p
+                        v-if="!deleted"
+                        class="flex items-center gap-1"
+                        :class="
+                            draftStatus === 'error'
+                                ? 'text-semantic-warning'
+                                : ''
+                        "
+                        :title="t(`roughCut.editor.draft.${draftStatus}`)"
+                        role="status"
+                    >
+                        <Icon
+                            :name="draftStatusIcon[draftStatus]"
+                            :class="{
+                                'animate-spin': draftStatus === 'saving',
+                            }"
+                        />
+                        <span
                             :class="
                                 draftStatus === 'error'
-                                    ? 'text-semantic-warning'
-                                    : ''
+                                    ? ''
+                                    : 'hidden xl:inline'
                             "
-                            role="status"
                         >
-                            <Icon
-                                :name="draftStatusIcon[draftStatus]"
-                                :class="{
-                                    'animate-spin': draftStatus === 'saving',
-                                }"
-                            />
                             {{ t(`roughCut.editor.draft.${draftStatus}`) }}
-                        </p>
-                    </div>
-                    <p>
-                        <template v-if="draft.savedVxid">
-                            <i18n-t
-                                keypath="roughCut.editor.savedAs"
-                                scope="global"
-                            >
-                                <template #vxid>
-                                    <RoughCutCopyVxid :vxid="draft.savedVxid" />
-                                </template>
-                            </i18n-t>
-                            <NuxtLink
-                                v-if="canUseVault"
-                                :to="`/vault/${draft.savedVxid}`"
-                                target="_blank"
-                                class="hover:text-text-default ds-focus-ring ml-1 inline-flex rounded align-middle"
-                                :title="t('roughCut.saveDialog.openInVault')"
-                                :aria-label="
-                                    t('roughCut.saveDialog.openInVault')
-                                "
-                            >
-                                <Icon name="tabler:external-link" />
-                            </NuxtLink>
-                        </template>
-                        <template v-else>
-                            {{ t("roughCut.editor.notSaved") }}
-                        </template>
+                        </span>
+                    </p>
+                    <p
+                        v-if="draft.savedVxid"
+                        class="flex items-center gap-1"
+                        :title="
+                            t('roughCut.editor.savedAs', {
+                                vxid: draft.savedVxid,
+                            })
+                        "
+                    >
+                        <Icon name="tabler:building-warehouse" />
+                        <RoughCutCopyVxid
+                            class="hidden xl:inline-flex"
+                            :vxid="draft.savedVxid"
+                        />
+                        <NuxtLink
+                            v-if="canUseVault"
+                            :to="`/vault/${draft.savedVxid}`"
+                            target="_blank"
+                            class="hover:text-text-default ds-focus-ring inline-flex rounded"
+                            :title="t('roughCut.saveDialog.openInVault')"
+                            :aria-label="t('roughCut.saveDialog.openInVault')"
+                        >
+                            <Icon name="tabler:external-link" />
+                        </NuxtLink>
+                    </p>
+                    <p
+                        v-else
+                        class="flex items-center gap-1"
+                        :title="t('roughCut.editor.notSaved')"
+                    >
+                        <Icon name="tabler:building-warehouse" />
+                        <span class="hidden xl:inline">
+                            {{ t("roughCut.editor.notInMediabanken") }}
+                        </span>
                     </p>
                 </div>
                 <DesignButton

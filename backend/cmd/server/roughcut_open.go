@@ -42,7 +42,7 @@ func (r RoughCutAPI) GetRoughCutAsset(ctx context.Context, req *connect.Request[
 	if err := checkVXID("VXID", vxID); err != nil {
 		return nil, err
 	}
-	out, err := r.lookupAsset(ctx, vxID, true)
+	out, _, err := r.lookupAsset(ctx, vxID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -50,15 +50,17 @@ func (r RoughCutAPI) GetRoughCutAsset(ctx context.Context, req *connect.Request[
 }
 
 // lookupAsset reads what the editor needs to know about an item; chapters
-// only when withChapters. Errors are connect errors.
-func (r RoughCutAPI) lookupAsset(ctx context.Context, vxID string, withChapters bool) (*apiv1.RoughCutAsset, error) {
+// only when withChapters. unsupported is why a video can't be cut (errNoVideo
+// or a frameRateError, with the exact rate), which out.Unsupported names for
+// the editor. err is a connect error.
+func (r RoughCutAPI) lookupAsset(ctx context.Context, vxID string, withChapters bool) (out *apiv1.RoughCutAsset, unsupported, err error) {
 	info, err := r.items.ItemInfo(ctx, vxID)
 	if err != nil {
-		return nil, notInMediabanken(err, vxID)
+		return nil, nil, notInMediabanken(err, vxID)
 	}
-	out := &apiv1.RoughCutAsset{VXID: vxID, Title: info.Title, IsSequence: info.IsSequence}
+	out = &apiv1.RoughCutAsset{VXID: vxID, Title: info.Title, IsSequence: info.IsSequence}
 	if info.IsSequence {
-		return out, nil
+		return out, nil, nil
 	}
 
 	src, err := r.readSource(vxID)
@@ -67,11 +69,12 @@ func (r RoughCutAPI) lookupAsset(ctx context.Context, vxID string, withChapters 
 	case errors.As(err, &frameRate):
 		out.FrameRate = int32(frameRate.rounded())
 		out.Unsupported = unsupportedFrameRate
+		unsupported = err
 	case errors.Is(err, errNoVideo):
 		out.Unsupported = unsupportedNoVideo
-		return out, nil
+		return out, err, nil
 	case err != nil:
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, nil, connect.NewError(connect.CodeInternal, err)
 	}
 	// Also for a whole rate v1 can't cut (30 fps): length and start are known.
 	if src.FPS > 0 {
@@ -79,11 +82,8 @@ func (r RoughCutAPI) lookupAsset(ctx context.Context, vxID string, withChapters 
 		out.DurationFrames = src.Duration
 		out.StartFrames = startFrames(info.StartTimecode, src.FPS)
 	}
-	if out.Unsupported != "" {
-		return out, nil
-	}
-	if !withChapters {
-		return out, nil
+	if unsupported != nil || !withChapters {
+		return out, unsupported, nil
 	}
 	// Chapters only help; the editor opens without them.
 	if subclips, err := r.items.Chapters(ctx, vxID); err != nil {
@@ -91,7 +91,7 @@ func (r RoughCutAPI) lookupAsset(ctx context.Context, vxID string, withChapters 
 	} else {
 		out.Chapters = roughCutChapters(subclips, src.FPS, info.StartTimecode, src.Duration)
 	}
-	return out, nil
+	return out, nil, nil
 }
 
 // ListMediabankenCuts lists the cuts in Mediabanken that use the item, found

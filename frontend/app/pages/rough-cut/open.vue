@@ -58,7 +58,12 @@ async function openDraft(id: string) {
 async function load() {
     state.value = "loading";
     if (!vxId.value) {
-        fail(t("roughCut.missingId"));
+        // Something was given, but not a VXID: say so, not "no video".
+        fail(
+            route.query.id?.toString().trim()
+                ? t("roughCut.assetSearch.invalid")
+                : t("roughCut.missingId"),
+        );
         return;
     }
     cutsFailed.value = false;

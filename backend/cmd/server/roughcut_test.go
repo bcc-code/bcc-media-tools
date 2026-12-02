@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"github.com/bcc-code/bcc-media-flows/services/vidispine/vsapi"
@@ -613,4 +614,14 @@ func cutGone(err error) bool {
 		}
 	}
 	return false
+}
+
+// A long Vidispine answer in an error is cut on a character boundary.
+func TestTrimAnswer(t *testing.T) {
+	assert.Equal(t, "short", trimAnswer("  short \n", 300))
+	// "ø" is two bytes: a cut at 3 bytes would split it.
+	got := trimAnswer("abøcd", 3)
+	assert.Equal(t, "ab…", got)
+	assert.True(t, utf8.ValidString(got))
+	assert.Equal(t, "abø…", trimAnswer("abøcd", 4))
 }

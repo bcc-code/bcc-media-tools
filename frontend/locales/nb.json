@@ -528,6 +528,7 @@
             "clips": "Ingen klipp | 1 klipp | {n} klipp",
             "savedAs": "Lagret i Mediabanken som {vxid}",
             "notSaved": "Ikke lagret i Mediabanken ennå",
+            "notInMediabanken": "Ikke i Mediabanken ennå",
             "sourceClip": {
                 "chapters": "1 kapittel | {n} kapitler",
                 "drag": "Dra til tidslinjen for å legge den inn der",
