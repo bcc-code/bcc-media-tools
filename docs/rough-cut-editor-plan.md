@@ -1,6 +1,6 @@
 # Rough Cut Editor — Implementation Plan
 
-> Status: **Building** (backend save, opening a meeting, the player, the timeline, drafts, the save dialog, chapters, the intro/outro lists and marking in Source done) · Owner: Edvin Covaci · Target: internal/backoffice
+> Status: **Building** (backend save, opening a meeting, the player, the timeline, drafts, the save dialog, chapters, the intro/outro lists, marking in Source and adding clips from other videos done) · Owner: Edvin Covaci · Target: internal/backoffice
 >
 > **Source of truth for building the Rough Cut Editor (RCE).** What it does for
 > users: the ClickUp doc [RCE - First version](https://app.clickup.com/9004075864/docs/8cayjur-708495).
@@ -148,6 +148,10 @@ other tables, "not set" is `''` / `0`, not NULL.
   `chapter_id` (drives the checkbox state).
 - **Done** (`00006_rough_cut_updated_by.sql`): `updated_by` on `rough_cuts`
   (who last saved the draft). Presence is not stored (decision 18).
+- **Done** (`00008_rough_cut_sources.sql`): `rough_cut_sources`:
+  `rough_cut_id`, `position`, `vxid`, `keep_gaps`: the videos in the
+  Sources panel, the meeting first, each with its own Keep gaps (Add
+  clips). A draft without rows has just the meeting, Keep gaps on.
 - **Done** (`00007_rough_cut_intro_outro.sql`): `rough_cut_intro_outro`:
   `id`, `kind` (intro/outro), `vxid`, `title`, `frame_rate`,
   `duration_frames`, `added_by`, `added_at`; unique on (`kind`, `vxid`).
@@ -162,7 +166,7 @@ Queries in `query.sql`, then `make sqlc`.
 | `CreateRoughCut(source_vxid)` | New draft from a Mediabanken asset (**done**) |
 | `ListRoughCuts(source_vxid?)` / `GetRoughCut(id)` | Drafts list (optionally for one meeting, for "already has a cut"), with who has each draft open now (`open_by`), and load (**done**) |
 | `WatchRoughCut(id, client_id)` | Server stream while the editor is open: the draft after every save (to the draft or to Mediabanken) and who has it open; counts as the tab's presence (**done**) |
-| `SaveRoughCut(draft, version)` | Save segments, intro, outro; a stale version fails with `ABORTED` (**done**) |
+| `SaveRoughCut(draft, version)` | Save segments, intro, outro, sources (`RoughCutSource`: VXID, Keep gaps); a stale version fails with `ABORTED` (**done**) |
 | `GetRoughCutAsset(vxid)` | Title, frame rate, length, start timecode, whether the item is a cut, why it can't be cut (`no_video`, `frame_rate`), and its chapters (**done**) |
 | `ListMediabankenCuts(source_vxid)` | Cuts in Mediabanken that use the item (this editor's and the old one's), with title, creator, date and the draft that saves to it, if any (**done**) |
 | `ContinueMediabankenCut(vxid, source_vxid?)` | The draft that saves to a Mediabanken cut, or a new one read from its sequence (decision 17) (**done**) |
@@ -180,6 +184,12 @@ drops the cached URL (a re-transcoded proxy is picked up), but a request the
 browser cancels (every seek) does not. Each route keeps its own access check; the rough cut one is
 `canUseRoughCut`, so it streams any item, including search results not yet in
 the cut. Waveforms reuse `/vault/waveform`.
+
+`/rough-cut/thumbnail?vxid=…` (**done**, Add clips): the Vault thumbnail
+handler and its cache, with `canUseRoughCut` instead of the Vault/Shorts
+check, so the editor shows thumbnails to users without Vault (decision 19).
+It serves the poster only (`f` is ignored), so the wider access can't
+cause a Vidispine fetch and a cache entry per frame asked for (code review).
 
 **Permissions** — everyone logged in to tools uses the editor (decision 6);
 only tools admins change the intro/outro lists. Every check goes through one
@@ -217,10 +227,11 @@ Components in `components/rough-cut/`:
 
 | Component | Notes |
 |---|---|
-| `RoughCutAssetSearch` | A VXID box: paste an ID, show that item (title, length, FPS) with a slot for what to do with it; no browsing or filters (decision 19). **Done** for the intro/outro lists; Add clips adds "load into Source" |
+| `RoughCutAssetSearch` | A VXID box: paste an ID, show that item (title, length, FPS) with a slot for what to do with it; no browsing or filters (decision 19). With a thumbnail (`RoughCutThumbnail`). Used by the intro/outro add dialog, Start from a video and Add a video in Sources (**done**) |
 | `RoughCutChapterList` | `DesignCheckbox` rows, partial state "2:17 of 2:40" (**done**, see Phase 4) |
 | `RoughCutSourceClip` | The whole source as one row, the chapters (and gaps) under it: drag it onto the timeline, or "+" to add it at the end; a tick adds it in chapters (**done**, see Phase 4) |
 | `RoughCutPlayer` | Source / Program via `DesignSegmentGroup`; two `<video>` elements that preload and swap at cuts; playback speed control (`playbackRate`); shows the asset's FPS (**done**, see Phase 2); I/O marks in Source, dragged or added to the cut (**done**, see Phase 4) |
+| `RoughCutSources` | The left panel: the meeting and other videos (`RoughCutSourcePanel` each: card + chapters and gaps), "+" to add a video by VXID, Keep gaps for all; saved with the draft (**done**, see Phase 4) |
 | `RoughCutSequenceInfo` | Title, FPS and duration of the cut |
 | `RoughCutTimeline` | Ruler, chapter lane, V1; split, trim handles, drag reorder, zoom, snap (**done**, see Phase 3). A1 waveform later |
 | `RoughCutIntroOutro` | Two radio lists incl. "None"; "+" opens search with "Add as intro/outro"; remove entries (**done**, see Phase 4) |
@@ -250,7 +261,7 @@ with blocked-by links. Mapping to the phases below:
 | [Player](https://app.clickup.com/t/124kk1zfwu1) (**done** 2026-11-27) | 2 | Check saving |
 | [Timeline](https://app.clickup.com/t/124kk1zfwu2) (**done** 2026-11-27) | 3 | Player |
 | [Chapters](https://app.clickup.com/t/124kk1zfwu3) (**done** 2026-11-30) | 4 | Timeline |
-| [Add clips from other videos](https://app.clickup.com/t/124kk1zfwu4) | 4 | Timeline, Mark in and out |
+| [Add clips from other videos](https://app.clickup.com/t/124kk1zfwu4) (**done** 2026-12-01) | 4 | Timeline, Mark in and out |
 | [Intro and outro lists](https://app.clickup.com/t/124kk1zfwu5) (**done** 2026-12-01) | 4 | Timeline |
 | [Drafts](https://app.clickup.com/t/124kk1zfwu6) (**done** 2026-11-30) | 5 | Save a cut, Open a meeting |
 | [Save to Mediabanken dialog](https://app.clickup.com/t/124kk1zfwu7) (**done** 2026-11-30) | 5 | Save a cut, Timeline |
@@ -599,7 +610,9 @@ the chapters and `chapter_id` were already there.
   added; Edvin asked for them to be kept too.)
 - Keep gaps and the arrow are remembered in the browser
   (`roughCut.keepGaps`, `roughCut.chaptersOpen`), not saved with the draft;
-  by default Keep gaps is on and the chapters are open.
+  by default Keep gaps is on and the chapters are open. (Changed in Add
+  clips: Keep gaps is now per source and saved with the draft; only the
+  meeting's arrow is still remembered in the browser.)
 - The chapter list and the Intro / Outro lists scroll with the same thin
   scrollbar as the timeline (`scrollbar-minimal`).
 - **On the timeline** a clip of the meeting outside every chapter is
@@ -779,11 +792,150 @@ Done in [Mark in and out in Source](https://app.clickup.com/t/124kk1zgdxa)
   shares that frame, so the dialog asks; correct (the out frame is in the
   clip), but editors may trip on it. Ask in the editor test.
 
-Still to do in Phase 4:
+Done in [Add clips from other videos](https://app.clickup.com/t/124kk1zfwu4)
+(`RoughCutSources.vue`, `RoughCutSourcePanel.vue` (one source),
+`RoughCutThumbnail.vue`, `/rough-cut/thumbnail`, `00008_rough_cut_sources.sql`):
 
-- VXID box loading into Source and a thumbnail for found videos (Add
-  clips; reuse `RoughCutAssetSearch`); marking and adding come from Mark in
-  and out.
+- **Sources panel** (decided with Edvin after a first version with a
+  menu in the player's header, which hid the other video's chapters): the
+  left panel is "Sources" with a "+" that finds a video by VXID
+  (`RoughCutAssetSearch`, "Add"; refuses cuts, items without video and
+  frame rates other than 25/50). Each source is a card and its own
+  folding chapter list with gaps, exactly like the meeting's: the meeting
+  first, then the videos added (in that order), then any other video the
+  cut has clips from (not the intro or outro), so its chapters can always
+  be found and unticked.
+- **Saved with the draft:** `rough_cut_sources` (`rough_cut_id`,
+  `position`, `vxid`, `keep_gaps`), sent as `sources` (`RoughCutSource`:
+  VXID, Keep gaps) in `SaveRoughCut` and read back on `RoughCut` (not by
+  `ListRoughCuts`). The meeting is always first (added, Keep gaps on, when
+  missing); empty entries and repeats are dropped. Drafts are shared
+  (decision 12), so a reload or a colleague sees the same panel. In
+  `useRoughCut` `addSource` / `takeOutSource` are undo steps (below).
+- **Ticking another video's chapter** uses the meeting's rule, per video:
+  in that video's own order among its clips in the cut, else at the end.
+  So the first chapters of a new video go at the end, in their own order
+  when several are ticked, and a later one slots in between (checked:
+  "Samvirk - Film" ticked first, then "Dugnads dag", which landed before
+  it). Reorder by dragging on the timeline.
+- **Showing it in Source:** clicking a card's title (the one playing has a
+  ▶ and an accent border), or an unused chapter's title. Parts are then
+  marked and added as in Mark in and out (I/O, `,`, Insert at playhead,
+  Add to end, drag); marks clear when Source changes; the FPS badge warns
+  when the rate differs from the cut's. The player's header shows the
+  title of what plays. Adding a video shows it in Source and unfolds its
+  chapters; otherwise only the meeting's start unfolded. Another video in
+  Source starts paused: the browser drops the old file without a `pause`
+  event, so the player stops itself (found by Edvin: the button stayed on
+  "pause" while nothing played).
+- **Taking a video out:** × on every card but the meeting's, and it
+  always asks first ("Take “…” out of Sources?", saying whether its clips
+  leave the cut too, and that undo brings it back; Cancel / Take out).
+  Taking out removes the video and its clips as one undo step
+  (`useRoughCut.takeOutSource`): ⌘Z brings both back, in their places.
+  Source goes back to the meeting if it played there.
+- **Videos stay in Sources:** a video the cut has clips from is put in the
+  list (`listClipSources`, after every edit and undo) and stays there when
+  its clips are deleted on the timeline: its + comes back. Only × takes it
+  out. (Asked by Edvin; before, a video brought in only by its clips left
+  the panel with its last clip, and × on a video without clips didn't ask
+  and couldn't be undone.)
+- **Undo and the Sources list:** adding a video and taking one out are
+  undo steps, and every undo step holds the list, so undoing an earlier
+  edit never drops a video added since: that adding is itself a step.
+- **Hovering a source's box** highlights all its clips on the timeline
+  (the chapter rows' highlight; a hovered or focused row inside the box
+  narrows it to that chapter's clips). A selected clip shows both its
+  ring and the highlight. Asked by Edvin; checked: hovering the second
+  video's box lit its 11 clips and not the clip of the third video
+  between them, and leaving cleared it.
+- **+ only for videos not in the cut yet** (asked by Edvin): a card
+  whose video already has clips in the cut has no +; dragging it still
+  works, after the "Already in the cut" question. The + and × are round
+  28 px icon buttons, close together.
+- **Intro / Outro lists as boxes** (asked by Edvin; changes the Intro and
+  outro lists ticket's radio rows): each entry is one box, the whole box
+  is the choice (a radio underneath for the arrow keys and screen
+  readers, no circle drawn). The chosen box has the accent border and
+  background and a check over its thumbnail, now 112 px wide (was 56).
+  "None" is a short text row with a check when chosen, and no picture
+  ("No intro" / "No outro" was tried; Edvin preferred "None"). The trash icon (tools admins, on hover) sits
+  over the box's top-right corner on its own background, so titles use
+  the full width.
+- **The In / Out card in Source, tidied** (asked by Edvin; changes the
+  Mark in and out ticket's card): Insert at playhead and Add to end are
+  round icon buttons, an arrow down onto a line (`arrow-bar-to-down`, in
+  at the playhead) and an arrow right onto a line (`arrow-bar-to-right`,
+  at the end); their names, keys ("Insert at playhead (,)") and what they
+  add are in the tooltip and aria-label. "Press I and O to mark" is gone:
+  each field has its key as a badge beside it (In … `I`, Out … `O`). The
+  length is centred like the rest. A fuller redesign (mark buttons in the
+  control row, the card drawn like a clip) was sketched and not built.
+- **Main and other videos** (asked by Edvin): the meeting's card has a
+  "Meeting" badge before its length, and the added videos are under an
+  "Other videos" heading. No ▶ on the card any more: the accent border of
+  the box alone shows what plays in Source.
+- **What is saved:** the meeting and every video in the list, each with
+  its Keep gaps (`panelVxids`), so a video brought in by its clips keeps
+  its setting.
+  `SaveRoughCut` refuses more than 50 sources or an entry that isn't
+  VXID-shaped (`INVALID_ARGUMENT`; code review).
+- **Source follows the list:** a video that leaves Sources some other way
+  than × (undoing its adding, a draft saved elsewhere) leaves the Source
+  player too, which goes back to the meeting (code review; before, Source
+  kept playing it with no card marked).
+- **Intro and outro are not sources:** a video chosen as intro or outro is
+  not listed in Sources from its clips (decided in the code review).
+- **Layout:** each source is one box: its card (grip, title, length and
+  chapters, +, ×), then a divider and its
+  Chapters drawer (the arrow folds it) with Keep gaps and the list. The
+  box gets the accent border while the source plays in Source (asked by
+  Edvin: the first version drew the card and the chapters apart, with
+  Keep gaps at the top of the panel).
+- **Keep gaps per source** (asked by Edvin; first it was one browser
+  setting for all): each source's drawer has its own switch, saved with
+  the draft (`keep_gaps`, on for a new source). It decides what + on that
+  card and adding it from Source without marks put in, which gap rows its
+  list shows, and whether ticking its chapters brings their gaps.
+  Switching it adds the gaps between that source's used chapters or takes
+  its gaps out; the switch and those clips are one undo step
+  (`useRoughCut.setKeepGaps`, the setting is in the undo snapshot).
+  The old browser setting `roughCut.keepGaps` is no longer used.
+- **Timeline:** the chapter lane, "Gap" clips, chapter titles on clips
+  and trim snapping work for every source (`sources: SourceChapters[]`
+  instead of the meeting's chapters only).
+- **Thumbnails** (`RoughCutThumbnail`, 16:9, a film icon while loading or
+  when there is none) through `/rough-cut/thumbnail` (§4): on the found
+  item in `RoughCutAssetSearch` (Add a video, intro/outro "+", Start from
+  a video), and on every Intro / Outro row except "None" (it first had an
+  empty dashed frame so titles lined up; removed after review, it read as
+  a missing picture). The sandbox can't make one for some items
+  (`VX-406972`: Vidispine answers 500), which then show the icon.
+- **Start from a video** (drafts list) looks the item up first (title,
+  thumbnail, length, FPS) and opens it with Open; a cut can be opened too
+  (`allowCuts`: it continues it).
+- Tests: Go (`TestRoughCutSources`: meeting first and added when missing,
+  Keep gaps per source, empty / repeats dropped, replaced on save, not in
+  the list; `TestRoughCutThumbnailAccess`); vitest (`useRoughCut.spec.ts`:
+  adding a video and taking one out with its clips as undo steps, a video
+  stays listed when its clips are deleted, videos with clips are saved but
+  not the intro, Keep gaps per source with its clips as one undo step,
+  taken from a draft saved elsewhere).
+- Checked in the browser on the sandbox (meeting `VX-406972`, test
+  backend with its own database): Add a video `VX-401634` (25 fps, 6
+  chapters) showed it in Source with its chapters; ticking two of them
+  out of order put them at the end in their own order, with the gap after
+  the last chapter (Keep gaps); both lanes show; after a reload the panel
+  had the same sources (added one folded); a video without clips got ×
+  and removing it put Source back on the meeting. Marking and adding a
+  part of another video (`VX-516952`, 50 fps) was checked in the first
+  version (same player code). Keep gaps per source: switching the second
+  video's off took out only its 5 gap clips (18 → 13 clips; the meeting's
+  gaps stayed), ⌘Z / ⇧⌘Z undid and redid switch and clips together, and
+  the setting was there after a reload. Save to Mediabanken was not run again:
+  the sources are not part of the sequence, and saving is unchanged.
+- **Found:** in a pane about 1024 px wide the app's top menu is wider than
+  the window, so the page scrolls sideways a little (not the editor's).
 
 ### Phase 5 — Save, drafts, polish
 

@@ -832,6 +832,16 @@ message RoughCut {
   // the emails of everyone who has the draft open now, sorted; only set by
   // ListRoughCuts
   repeated string open_by = 15;
+  // the videos in the editor's Sources panel: the meeting first, then the
+  // others in the order they were added; not set by ListRoughCuts
+  repeated RoughCutSource sources = 16;
+}
+
+// A video in the Rough Cut Editor's Sources panel.
+message RoughCutSource {
+  string vxid = 1;
+  // the parts between its chapters go into the cut too, each as a clip
+  bool keep_gaps = 2;
 }
 
 message CreateRoughCutRequest {
@@ -861,6 +871,9 @@ message SaveRoughCutRequest {
   string intro_vxid = 4;
   string outro_vxid = 5;
   repeated RoughCutSegment segments = 6;
+  // the videos in the Sources panel, the meeting first; empty entries and
+  // repeats are dropped, and the meeting is added (Keep gaps on) if missing
+  repeated RoughCutSource sources = 7;
 }
 
 // Writes the draft to Mediabanken as a sequence. Updates the item it was last

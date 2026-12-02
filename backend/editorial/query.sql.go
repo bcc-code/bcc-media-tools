@@ -205,6 +205,16 @@ func (q *Queries) DeleteRoughCutSegments(ctx context.Context, roughCutID string)
 	return err
 }
 
+const deleteRoughCutSources = `-- name: DeleteRoughCutSources :exec
+DELETE FROM rough_cut_sources
+WHERE rough_cut_id = ?
+`
+
+func (q *Queries) DeleteRoughCutSources(ctx context.Context, roughCutID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRoughCutSources, roughCutID)
+	return err
+}
+
 const deleteSession = `-- name: DeleteSession :execrows
 DELETE FROM sessions
 WHERE id = ?
@@ -417,6 +427,28 @@ func (q *Queries) InsertRoughCutSegment(ctx context.Context, arg InsertRoughCutS
 	return err
 }
 
+const insertRoughCutSource = `-- name: InsertRoughCutSource :exec
+INSERT INTO rough_cut_sources (rough_cut_id, position, vxid, keep_gaps)
+VALUES (?, ?, ?, ?)
+`
+
+type InsertRoughCutSourceParams struct {
+	RoughCutID string
+	Position   int64
+	Vxid       string
+	KeepGaps   int64
+}
+
+func (q *Queries) InsertRoughCutSource(ctx context.Context, arg InsertRoughCutSourceParams) error {
+	_, err := q.db.ExecContext(ctx, insertRoughCutSource,
+		arg.RoughCutID,
+		arg.Position,
+		arg.Vxid,
+		arg.KeepGaps,
+	)
+	return err
+}
+
 const listDismissedPlayoutKeys = `-- name: ListDismissedPlayoutKeys :many
 SELECT playout_key FROM playout_dismissed
 WHERE session_id = ?
@@ -594,6 +626,40 @@ func (q *Queries) ListRoughCutSegments(ctx context.Context, roughCutID string) (
 			&i.Timebase,
 			&i.ChapterID,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRoughCutSources = `-- name: ListRoughCutSources :many
+SELECT vxid, keep_gaps FROM rough_cut_sources
+WHERE rough_cut_id = ?
+ORDER BY position ASC
+`
+
+type ListRoughCutSourcesRow struct {
+	Vxid     string
+	KeepGaps int64
+}
+
+func (q *Queries) ListRoughCutSources(ctx context.Context, roughCutID string) ([]ListRoughCutSourcesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRoughCutSources, roughCutID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRoughCutSourcesRow
+	for rows.Next() {
+		var i ListRoughCutSourcesRow
+		if err := rows.Scan(&i.Vxid, &i.KeepGaps); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

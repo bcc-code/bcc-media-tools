@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // One player with a Source / Program switch (plan decision 7).
 //
-// Source plays one item (the meeting for now). Program plays the cut: intro,
+// Source plays one item: the meeting, or another video from the Sources
+// panel, whose parts are added the same way. Program plays the cut: intro,
 // clips and outro one after the other. It has two <video> elements that take
 // turns: while one plays a clip, the other loads the next one and waits on
 // its first frame, so a cut doesn't stall on loading. Clips that continue
@@ -55,6 +56,9 @@ interface Props {
     playhead?: Playhead;
     /** whether parts of Source can be added to the cut */
     canAdd?: boolean;
+    /** Keep gaps of the source in Source: adding it without marks adds what
+     * its card adds */
+    sourceKeepGaps?: boolean;
 }
 
 const props = defineProps<Props>();
@@ -106,6 +110,10 @@ const sourceSrc = computed(() =>
     props.source ? previewUrl(props.source.VXID) : undefined,
 );
 watch(sourceSrc, () => {
+    // Another video in Source: it starts paused. The browser drops the old
+    // file without a pause event, so stop here, or the button stays on
+    // "pause" while nothing plays.
+    if (mode.value === "source") pause();
     sourceMarks.value = {};
     sourceTime.value = 0;
     sourceMediaDuration.value = 0;
@@ -132,9 +140,6 @@ const { alt } = useModifierLabels();
 
 /** in and out in frames of the item in Source; cleared when it changes */
 const sourceMarks = ref<Marks>({});
-// The same setting as the source card's: adding without marks adds what it
-// adds.
-const keepGaps = useLocalStorage("roughCut.keepGaps", true);
 const sourceFrames = computed(() => Number(props.source?.durationFrames ?? 0n));
 const canMark = computed(
     () =>
@@ -155,7 +160,7 @@ const sourceClips = computed<RoughCutSegment[]>(() => {
         sourceFps.value,
         props.source.chapters,
         sourceMarks.value,
-        keepGaps.value,
+        props.sourceKeepGaps ?? true,
     ).map((c) => create(RoughCutSegmentSchema, c));
 });
 
@@ -183,6 +188,22 @@ function clearOut() {
 function clearMarks() {
     sourceMarks.value = {};
 }
+
+// Insert at playhead (",") and Add to end, as round icon buttons.
+const addButtons = computed(() => [
+    {
+        where: "playhead" as const,
+        icon: "tabler:arrow-bar-to-down",
+        label: t("roughCut.player.marks.insertKey"),
+        title: `${t("roughCut.player.marks.insertKey")}\n${addHint("insertHint")}`,
+    },
+    {
+        where: "end" as const,
+        icon: "tabler:arrow-bar-to-right",
+        label: t("roughCut.player.marks.append"),
+        title: `${t("roughCut.player.marks.append")}\n${addHint("appendHint")}`,
+    },
+]);
 
 function addFromSource(where: "playhead" | "end") {
     if (sourceClips.value.length) emit("add", sourceClips.value, where);
@@ -237,6 +258,7 @@ const marksView = computed(() => {
 const markFields = computed(() => [
     {
         key: "in",
+        keyCap: "I",
         label: t("roughCut.player.marks.inLabel"),
         tc: marksView.value.inTc,
         title: t("roughCut.player.marks.in", { alt: alt.value }),
@@ -244,6 +266,7 @@ const markFields = computed(() => [
     },
     {
         key: "out",
+        keyCap: "O",
         label: t("roughCut.player.marks.outLabel"),
         tc: marksView.value.outTc,
         title: t("roughCut.player.marks.out", { alt: alt.value }),
@@ -748,8 +771,16 @@ defineExpose({ seekProgram, seekSource, pause });
                     {{ t("roughCut.editor.fps", { fps }) }}
                 </DesignBadge>
             </DesignTooltip>
+            <!-- What plays in Source (chosen in the Sources panel). -->
             <p
-                v-if="mode === 'program' && currentEntry"
+                v-if="mode === 'source' && source"
+                class="text-caption-1 text-text-hint ml-auto truncate"
+                :title="source.title || source.VXID"
+            >
+                {{ source.title || source.VXID }}
+            </p>
+            <p
+                v-else-if="mode === 'program' && currentEntry"
                 class="text-caption-1 text-text-hint ml-auto truncate"
             >
                 {{
@@ -934,7 +965,7 @@ defineExpose({ seekProgram, seekSource, pause });
                 v-for="f in markFields"
                 :key="f.key"
                 type="button"
-                class="hover:bg-surface-raise ds-focus-ring flex items-baseline gap-1.5 rounded-lg px-2 py-1 text-left transition-colors"
+                class="hover:bg-surface-raise ds-focus-ring flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-left transition-colors"
                 :title="f.title"
                 @click="f.set"
             >
@@ -945,9 +976,15 @@ defineExpose({ seekProgram, seekSource, pause });
                 >
                     {{ f.tc ?? "--:--:--:--" }}
                 </span>
+                <!-- The key that sets it (the tooltip says the rest). -->
+                <kbd
+                    class="bg-surface-raise border-border-1 text-caption-1 text-text-muted ml-0.5 inline-flex size-6 items-center justify-center rounded-md border font-mono leading-none"
+                    aria-hidden="true"
+                    >{{ f.keyCap }}</kbd
+                >
             </button>
             <span
-                class="text-caption-1 text-text-hint self-stretch px-1 leading-7 tabular-nums"
+                class="text-caption-1 text-text-hint flex items-center self-stretch px-1 tabular-nums"
                 :class="dragClass"
                 :draggable="sourceClips.length > 0"
                 :title="
@@ -970,32 +1007,23 @@ defineExpose({ seekProgram, seekSource, pause });
                 :title="t('roughCut.player.marks.clear', { alt })"
                 @click="clearMarks"
             />
-            <span v-else class="text-caption-1 text-text-hint px-1">
-                {{ t("roughCut.player.marks.hint") }}
-            </span>
+            <!-- Two round icon buttons, their names and keys in the
+                 tooltip: the arrow down onto a line drops the part in at
+                 the playhead, the arrow right onto a line adds it at the
+                 end. -->
             <div class="ml-auto flex items-center gap-1">
-                <DesignButton
-                    variant="secondary"
-                    size="small"
-                    :title="addHint('insertHint')"
+                <button
+                    v-for="b in addButtons"
+                    :key="b.where"
+                    type="button"
+                    class="bg-surface-raise text-text-default hover:bg-surface-indent ds-focus-ring flex size-8 cursor-pointer items-center justify-center rounded-full transition active:scale-95 disabled:pointer-events-none disabled:opacity-50"
+                    :aria-label="b.label"
+                    :title="b.title"
                     :disabled="!sourceClips.length"
-                    @click="addFromSource('playhead')"
+                    @click="addFromSource(b.where)"
                 >
-                    {{ t("roughCut.player.marks.insert") }}
-                    <kbd
-                        class="bg-surface-raise border-border-1 text-body-3 text-text-default ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded border px-1 font-mono leading-none font-bold"
-                        aria-hidden="true"
-                        >,</kbd
-                    >
-                </DesignButton>
-                <DesignButton
-                    variant="secondary"
-                    size="small"
-                    :label="t('roughCut.player.marks.append')"
-                    :title="addHint('appendHint')"
-                    :disabled="!sourceClips.length"
-                    @click="addFromSource('end')"
-                />
+                    <Icon :name="b.icon" class="size-4" aria-hidden="true" />
+                </button>
             </div>
         </div>
 

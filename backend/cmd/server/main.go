@@ -222,7 +222,9 @@ func main() {
 
 	mux.Handle("/rough-cut/preview", roughCutPreviewHandler{previews: previews})
 
-	mux.Handle("/vault/thumbnail", newVaultThumbnailHandler(vaultAPI))
+	thumbnails := newVaultThumbnailHandler(vaultAPI)
+	mux.Handle("/vault/thumbnail", thumbnails)
+	mux.Handle("/rough-cut/thumbnail", thumbnails.forRoughCut())
 	mux.Handle("/vault/preview", vaultPreviewHandler{previews: previews})
 	mux.Handle("/vault/image", newVaultImageHandler(cantemoClient, os.Getenv("CANTEMO_TOKEN")))
 	mux.Handle("/vault/waveform", newVaultWaveformHandler(vaultAPI))

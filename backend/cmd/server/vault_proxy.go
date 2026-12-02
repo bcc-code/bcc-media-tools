@@ -12,9 +12,16 @@ import (
 // directly by the browser), with an LRU cache. The filmstrip in the shorts
 // editor requests many frames per asset, so caching keeps us from hammering
 // Vidispine on every load. GET /vault/thumbnail?vxid=VX-123[&f=<0..1>].
+//
+// The Rough Cut Editor serves the same thumbnails, from the same cache, at
+// /rough-cut/thumbnail with its own access check (forRoughCut).
 type vaultThumbnailHandler struct {
-	vault *VaultAPI
+	fetch func(vxID, frac string) ([]byte, string, error)
 	cache *lru.Cache[string, cachedThumbnail]
+	// allowed says who may load thumbnails through this route.
+	allowed func(email string) bool
+	// posterOnly ignores f: the route serves the poster frame only.
+	posterOnly bool
 }
 
 type cachedThumbnail struct {
@@ -24,14 +31,29 @@ type cachedThumbnail struct {
 
 func newVaultThumbnailHandler(vault *VaultAPI) *vaultThumbnailHandler {
 	cache, _ := lru.New[string, cachedThumbnail](4096)
-	return &vaultThumbnailHandler{vault: vault, cache: cache}
+	return &vaultThumbnailHandler{
+		fetch: vault.fetchThumbnail,
+		cache: cache,
+		// Vault users get thumbnails for search; shorts creators get them
+		// for the editor filmstrip.
+		allowed: func(email string) bool {
+			perms := PermissionsForEmail(email)
+			return perms.CanVault() || perms.CanShorts()
+		},
+	}
+}
+
+// forRoughCut is the same handler (and cache) for the Rough Cut Editor: open
+// to everyone who may use the editor, like /rough-cut/preview (plan decision
+// 19), and for the poster only: f is ignored, so the wider access can't
+// trigger a Vidispine fetch (and a cache entry) per frame asked for.
+// GET /rough-cut/thumbnail?vxid=VX-123.
+func (h *vaultThumbnailHandler) forRoughCut() *vaultThumbnailHandler {
+	return &vaultThumbnailHandler{fetch: h.fetch, cache: h.cache, allowed: canUseRoughCut, posterOnly: true}
 }
 
 func (h *vaultThumbnailHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// Vault users get thumbnails for search; shorts creators get them for the
-	// editor filmstrip.
-	perms := PermissionsForEmail(getEmailFromHttp(r))
-	if !perms.CanVault() && !perms.CanShorts() {
+	if !h.allowed(getEmailFromHttp(r)) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
@@ -44,13 +66,16 @@ func (h *vaultThumbnailHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 
 	// Optional fraction (0..1) along the asset for trick-play; empty = poster.
 	f := r.URL.Query().Get("f")
+	if h.posterOnly {
+		f = ""
+	}
 	cacheKey := vxID + "|" + f
 	if c, ok := h.cache.Get(cacheKey); ok {
 		writeThumbnail(w, c, "HIT")
 		return
 	}
 
-	data, contentType, err := h.vault.fetchThumbnail(vxID, f)
+	data, contentType, err := h.fetch(vxID, f)
 	if err != nil {
 		log.L.Debug().Err(err).Str("vxid", vxID).Msg("vault: thumbnail not available")
 		http.Error(w, "no thumbnail", http.StatusNotFound)

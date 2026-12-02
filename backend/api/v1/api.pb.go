@@ -6520,7 +6520,10 @@ type RoughCut struct {
 	UpdatedBy string `protobuf:"bytes,14,opt,name=updated_by,json=updatedBy,proto3" json:"updated_by,omitempty"`
 	// the emails of everyone who has the draft open now, sorted; only set by
 	// ListRoughCuts
-	OpenBy        []string `protobuf:"bytes,15,rep,name=open_by,json=openBy,proto3" json:"open_by,omitempty"`
+	OpenBy []string `protobuf:"bytes,15,rep,name=open_by,json=openBy,proto3" json:"open_by,omitempty"`
+	// the videos in the editor's Sources panel: the meeting first, then the
+	// others in the order they were added; not set by ListRoughCuts
+	Sources       []*RoughCutSource `protobuf:"bytes,16,rep,name=sources,proto3" json:"sources,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6660,6 +6663,67 @@ func (x *RoughCut) GetOpenBy() []string {
 	return nil
 }
 
+func (x *RoughCut) GetSources() []*RoughCutSource {
+	if x != nil {
+		return x.Sources
+	}
+	return nil
+}
+
+// A video in the Rough Cut Editor's Sources panel.
+type RoughCutSource struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Vxid  string                 `protobuf:"bytes,1,opt,name=vxid,proto3" json:"vxid,omitempty"`
+	// the parts between its chapters go into the cut too, each as a clip
+	KeepGaps      bool `protobuf:"varint,2,opt,name=keep_gaps,json=keepGaps,proto3" json:"keep_gaps,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RoughCutSource) Reset() {
+	*x = RoughCutSource{}
+	mi := &file_api_v1_api_proto_msgTypes[106]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RoughCutSource) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RoughCutSource) ProtoMessage() {}
+
+func (x *RoughCutSource) ProtoReflect() protoreflect.Message {
+	mi := &file_api_v1_api_proto_msgTypes[106]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RoughCutSource.ProtoReflect.Descriptor instead.
+func (*RoughCutSource) Descriptor() ([]byte, []int) {
+	return file_api_v1_api_proto_rawDescGZIP(), []int{106}
+}
+
+func (x *RoughCutSource) GetVxid() string {
+	if x != nil {
+		return x.Vxid
+	}
+	return ""
+}
+
+func (x *RoughCutSource) GetKeepGaps() bool {
+	if x != nil {
+		return x.KeepGaps
+	}
+	return false
+}
+
 type CreateRoughCutRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SourceVxid    string                 `protobuf:"bytes,1,opt,name=source_vxid,json=sourceVxid,proto3" json:"source_vxid,omitempty"`
@@ -6670,7 +6734,7 @@ type CreateRoughCutRequest struct {
 
 func (x *CreateRoughCutRequest) Reset() {
 	*x = CreateRoughCutRequest{}
-	mi := &file_api_v1_api_proto_msgTypes[106]
+	mi := &file_api_v1_api_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6682,7 +6746,7 @@ func (x *CreateRoughCutRequest) String() string {
 func (*CreateRoughCutRequest) ProtoMessage() {}
 
 func (x *CreateRoughCutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_api_proto_msgTypes[106]
+	mi := &file_api_v1_api_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6695,7 +6759,7 @@ func (x *CreateRoughCutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRoughCutRequest.ProtoReflect.Descriptor instead.
 func (*CreateRoughCutRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_api_proto_rawDescGZIP(), []int{106}
+	return file_api_v1_api_proto_rawDescGZIP(), []int{107}
 }
 
 func (x *CreateRoughCutRequest) GetSourceVxid() string {
@@ -6721,7 +6785,7 @@ type GetRoughCutRequest struct {
 
 func (x *GetRoughCutRequest) Reset() {
 	*x = GetRoughCutRequest{}
-	mi := &file_api_v1_api_proto_msgTypes[107]
+	mi := &file_api_v1_api_proto_msgTypes[108]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6733,7 +6797,7 @@ func (x *GetRoughCutRequest) String() string {
 func (*GetRoughCutRequest) ProtoMessage() {}
 
 func (x *GetRoughCutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_api_proto_msgTypes[107]
+	mi := &file_api_v1_api_proto_msgTypes[108]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6746,7 +6810,7 @@ func (x *GetRoughCutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRoughCutRequest.ProtoReflect.Descriptor instead.
 func (*GetRoughCutRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_api_proto_rawDescGZIP(), []int{107}
+	return file_api_v1_api_proto_rawDescGZIP(), []int{108}
 }
 
 func (x *GetRoughCutRequest) GetId() string {
@@ -6766,7 +6830,7 @@ type ListRoughCutsRequest struct {
 
 func (x *ListRoughCutsRequest) Reset() {
 	*x = ListRoughCutsRequest{}
-	mi := &file_api_v1_api_proto_msgTypes[108]
+	mi := &file_api_v1_api_proto_msgTypes[109]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6778,7 +6842,7 @@ func (x *ListRoughCutsRequest) String() string {
 func (*ListRoughCutsRequest) ProtoMessage() {}
 
 func (x *ListRoughCutsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_api_proto_msgTypes[108]
+	mi := &file_api_v1_api_proto_msgTypes[109]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6791,7 +6855,7 @@ func (x *ListRoughCutsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRoughCutsRequest.ProtoReflect.Descriptor instead.
 func (*ListRoughCutsRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_api_proto_rawDescGZIP(), []int{108}
+	return file_api_v1_api_proto_rawDescGZIP(), []int{109}
 }
 
 func (x *ListRoughCutsRequest) GetSourceVxid() string {
@@ -6810,7 +6874,7 @@ type ListRoughCutsResponse struct {
 
 func (x *ListRoughCutsResponse) Reset() {
 	*x = ListRoughCutsResponse{}
-	mi := &file_api_v1_api_proto_msgTypes[109]
+	mi := &file_api_v1_api_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6822,7 +6886,7 @@ func (x *ListRoughCutsResponse) String() string {
 func (*ListRoughCutsResponse) ProtoMessage() {}
 
 func (x *ListRoughCutsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_api_proto_msgTypes[109]
+	mi := &file_api_v1_api_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6835,7 +6899,7 @@ func (x *ListRoughCutsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRoughCutsResponse.ProtoReflect.Descriptor instead.
 func (*ListRoughCutsResponse) Descriptor() ([]byte, []int) {
-	return file_api_v1_api_proto_rawDescGZIP(), []int{109}
+	return file_api_v1_api_proto_rawDescGZIP(), []int{110}
 }
 
 func (x *ListRoughCutsResponse) GetRoughCuts() []*RoughCut {
@@ -6848,20 +6912,23 @@ func (x *ListRoughCutsResponse) GetRoughCuts() []*RoughCut {
 // Replaces the draft's title, intro, outro and segments. Fails with ABORTED
 // when version is not the current one (saved elsewhere since it was loaded).
 type SaveRoughCutRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Version       int64                  `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
-	Title         string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
-	IntroVxid     string                 `protobuf:"bytes,4,opt,name=intro_vxid,json=introVxid,proto3" json:"intro_vxid,omitempty"`
-	OutroVxid     string                 `protobuf:"bytes,5,opt,name=outro_vxid,json=outroVxid,proto3" json:"outro_vxid,omitempty"`
-	Segments      []*RoughCutSegment     `protobuf:"bytes,6,rep,name=segments,proto3" json:"segments,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Version   int64                  `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	Title     string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	IntroVxid string                 `protobuf:"bytes,4,opt,name=intro_vxid,json=introVxid,proto3" json:"intro_vxid,omitempty"`
+	OutroVxid string                 `protobuf:"bytes,5,opt,name=outro_vxid,json=outroVxid,proto3" json:"outro_vxid,omitempty"`
+	Segments  []*RoughCutSegment     `protobuf:"bytes,6,rep,name=segments,proto3" json:"segments,omitempty"`
+	// the videos in the Sources panel, the meeting first; empty entries and
+	// repeats are dropped, and the meeting is added (Keep gaps on) if missing
+	Sources       []*RoughCutSource `protobuf:"bytes,7,rep,name=sources,proto3" json:"sources,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SaveRoughCutRequest) Reset() {
 	*x = SaveRoughCutRequest{}
-	mi := &file_api_v1_api_proto_msgTypes[110]
+	mi := &file_api_v1_api_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6873,7 +6940,7 @@ func (x *SaveRoughCutRequest) String() string {
 func (*SaveRoughCutRequest) ProtoMessage() {}
 
 func (x *SaveRoughCutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_api_proto_msgTypes[110]
+	mi := &file_api_v1_api_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6886,7 +6953,7 @@ func (x *SaveRoughCutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveRoughCutRequest.ProtoReflect.Descriptor instead.
 func (*SaveRoughCutRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_api_proto_rawDescGZIP(), []int{110}
+	return file_api_v1_api_proto_rawDescGZIP(), []int{111}
 }
 
 func (x *SaveRoughCutRequest) GetId() string {
@@ -6931,6 +6998,13 @@ func (x *SaveRoughCutRequest) GetSegments() []*RoughCutSegment {
 	return nil
 }
 
+func (x *SaveRoughCutRequest) GetSources() []*RoughCutSource {
+	if x != nil {
+		return x.Sources
+	}
+	return nil
+}
+
 // Writes the draft to Mediabanken as a sequence. Updates the item it was last
 // saved to, or creates a new one when as_new is set or it was never saved.
 // Does not start processing. Fails with ABORTED when version is not the
@@ -6946,7 +7020,7 @@ type SaveRoughCutToMediabankenRequest struct {
 
 func (x *SaveRoughCutToMediabankenRequest) Reset() {
 	*x = SaveRoughCutToMediabankenRequest{}
-	mi := &file_api_v1_api_proto_msgTypes[111]
+	mi := &file_api_v1_api_proto_msgTypes[112]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6958,7 +7032,7 @@ func (x *SaveRoughCutToMediabankenRequest) String() string {
 func (*SaveRoughCutToMediabankenRequest) ProtoMessage() {}
 
 func (x *SaveRoughCutToMediabankenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_api_proto_msgTypes[111]
+	mi := &file_api_v1_api_proto_msgTypes[112]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6971,7 +7045,7 @@ func (x *SaveRoughCutToMediabankenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveRoughCutToMediabankenRequest.ProtoReflect.Descriptor instead.
 func (*SaveRoughCutToMediabankenRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_api_proto_rawDescGZIP(), []int{111}
+	return file_api_v1_api_proto_rawDescGZIP(), []int{112}
 }
 
 func (x *SaveRoughCutToMediabankenRequest) GetId() string {
@@ -7006,7 +7080,7 @@ type SaveRoughCutToMediabankenResponse struct {
 
 func (x *SaveRoughCutToMediabankenResponse) Reset() {
 	*x = SaveRoughCutToMediabankenResponse{}
-	mi := &file_api_v1_api_proto_msgTypes[112]
+	mi := &file_api_v1_api_proto_msgTypes[113]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7018,7 +7092,7 @@ func (x *SaveRoughCutToMediabankenResponse) String() string {
 func (*SaveRoughCutToMediabankenResponse) ProtoMessage() {}
 
 func (x *SaveRoughCutToMediabankenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_api_proto_msgTypes[112]
+	mi := &file_api_v1_api_proto_msgTypes[113]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7031,7 +7105,7 @@ func (x *SaveRoughCutToMediabankenResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use SaveRoughCutToMediabankenResponse.ProtoReflect.Descriptor instead.
 func (*SaveRoughCutToMediabankenResponse) Descriptor() ([]byte, []int) {
-	return file_api_v1_api_proto_rawDescGZIP(), []int{112}
+	return file_api_v1_api_proto_rawDescGZIP(), []int{113}
 }
 
 func (x *SaveRoughCutToMediabankenResponse) GetVXID() string {
@@ -7057,7 +7131,7 @@ type GetRoughCutAssetRequest struct {
 
 func (x *GetRoughCutAssetRequest) Reset() {
 	*x = GetRoughCutAssetRequest{}
-	mi := &file_api_v1_api_proto_msgTypes[113]
+	mi := &file_api_v1_api_proto_msgTypes[114]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7069,7 +7143,7 @@ func (x *GetRoughCutAssetRequest) String() string {
 func (*GetRoughCutAssetRequest) ProtoMessage() {}
 
 func (x *GetRoughCutAssetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_api_proto_msgTypes[113]
+	mi := &file_api_v1_api_proto_msgTypes[114]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7082,7 +7156,7 @@ func (x *GetRoughCutAssetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRoughCutAssetRequest.ProtoReflect.Descriptor instead.
 func (*GetRoughCutAssetRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_api_proto_rawDescGZIP(), []int{113}
+	return file_api_v1_api_proto_rawDescGZIP(), []int{114}
 }
 
 func (x *GetRoughCutAssetRequest) GetVXID() string {
@@ -7118,7 +7192,7 @@ type RoughCutAsset struct {
 
 func (x *RoughCutAsset) Reset() {
 	*x = RoughCutAsset{}
-	mi := &file_api_v1_api_proto_msgTypes[114]
+	mi := &file_api_v1_api_proto_msgTypes[115]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7130,7 +7204,7 @@ func (x *RoughCutAsset) String() string {
 func (*RoughCutAsset) ProtoMessage() {}
 
 func (x *RoughCutAsset) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_api_proto_msgTypes[114]
+	mi := &file_api_v1_api_proto_msgTypes[115]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7143,7 +7217,7 @@ func (x *RoughCutAsset) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoughCutAsset.ProtoReflect.Descriptor instead.
 func (*RoughCutAsset) Descriptor() ([]byte, []int) {
-	return file_api_v1_api_proto_rawDescGZIP(), []int{114}
+	return file_api_v1_api_proto_rawDescGZIP(), []int{115}
 }
 
 func (x *RoughCutAsset) GetVXID() string {
@@ -7217,7 +7291,7 @@ type RoughCutChapter struct {
 
 func (x *RoughCutChapter) Reset() {
 	*x = RoughCutChapter{}
-	mi := &file_api_v1_api_proto_msgTypes[115]
+	mi := &file_api_v1_api_proto_msgTypes[116]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7229,7 +7303,7 @@ func (x *RoughCutChapter) String() string {
 func (*RoughCutChapter) ProtoMessage() {}
 
 func (x *RoughCutChapter) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_api_proto_msgTypes[115]
+	mi := &file_api_v1_api_proto_msgTypes[116]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7242,7 +7316,7 @@ func (x *RoughCutChapter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoughCutChapter.ProtoReflect.Descriptor instead.
 func (*RoughCutChapter) Descriptor() ([]byte, []int) {
-	return file_api_v1_api_proto_rawDescGZIP(), []int{115}
+	return file_api_v1_api_proto_rawDescGZIP(), []int{116}
 }
 
 func (x *RoughCutChapter) GetId() string {
@@ -7283,7 +7357,7 @@ type ListMediabankenCutsRequest struct {
 
 func (x *ListMediabankenCutsRequest) Reset() {
 	*x = ListMediabankenCutsRequest{}
-	mi := &file_api_v1_api_proto_msgTypes[116]
+	mi := &file_api_v1_api_proto_msgTypes[117]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7295,7 +7369,7 @@ func (x *ListMediabankenCutsRequest) String() string {
 func (*ListMediabankenCutsRequest) ProtoMessage() {}
 
 func (x *ListMediabankenCutsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_api_proto_msgTypes[116]
+	mi := &file_api_v1_api_proto_msgTypes[117]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7308,7 +7382,7 @@ func (x *ListMediabankenCutsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMediabankenCutsRequest.ProtoReflect.Descriptor instead.
 func (*ListMediabankenCutsRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_api_proto_rawDescGZIP(), []int{116}
+	return file_api_v1_api_proto_rawDescGZIP(), []int{117}
 }
 
 func (x *ListMediabankenCutsRequest) GetSourceVxid() string {
@@ -7335,7 +7409,7 @@ type MediabankenCut struct {
 
 func (x *MediabankenCut) Reset() {
 	*x = MediabankenCut{}
-	mi := &file_api_v1_api_proto_msgTypes[117]
+	mi := &file_api_v1_api_proto_msgTypes[118]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7347,7 +7421,7 @@ func (x *MediabankenCut) String() string {
 func (*MediabankenCut) ProtoMessage() {}
 
 func (x *MediabankenCut) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_api_proto_msgTypes[117]
+	mi := &file_api_v1_api_proto_msgTypes[118]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7360,7 +7434,7 @@ func (x *MediabankenCut) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MediabankenCut.ProtoReflect.Descriptor instead.
 func (*MediabankenCut) Descriptor() ([]byte, []int) {
-	return file_api_v1_api_proto_rawDescGZIP(), []int{117}
+	return file_api_v1_api_proto_rawDescGZIP(), []int{118}
 }
 
 func (x *MediabankenCut) GetVXID() string {
@@ -7408,7 +7482,7 @@ type ListMediabankenCutsResponse struct {
 
 func (x *ListMediabankenCutsResponse) Reset() {
 	*x = ListMediabankenCutsResponse{}
-	mi := &file_api_v1_api_proto_msgTypes[118]
+	mi := &file_api_v1_api_proto_msgTypes[119]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7420,7 +7494,7 @@ func (x *ListMediabankenCutsResponse) String() string {
 func (*ListMediabankenCutsResponse) ProtoMessage() {}
 
 func (x *ListMediabankenCutsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_api_proto_msgTypes[118]
+	mi := &file_api_v1_api_proto_msgTypes[119]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7433,7 +7507,7 @@ func (x *ListMediabankenCutsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMediabankenCutsResponse.ProtoReflect.Descriptor instead.
 func (*ListMediabankenCutsResponse) Descriptor() ([]byte, []int) {
-	return file_api_v1_api_proto_rawDescGZIP(), []int{118}
+	return file_api_v1_api_proto_rawDescGZIP(), []int{119}
 }
 
 func (x *ListMediabankenCutsResponse) GetCuts() []*MediabankenCut {
@@ -7458,7 +7532,7 @@ type ContinueMediabankenCutRequest struct {
 
 func (x *ContinueMediabankenCutRequest) Reset() {
 	*x = ContinueMediabankenCutRequest{}
-	mi := &file_api_v1_api_proto_msgTypes[119]
+	mi := &file_api_v1_api_proto_msgTypes[120]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7470,7 +7544,7 @@ func (x *ContinueMediabankenCutRequest) String() string {
 func (*ContinueMediabankenCutRequest) ProtoMessage() {}
 
 func (x *ContinueMediabankenCutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_api_proto_msgTypes[119]
+	mi := &file_api_v1_api_proto_msgTypes[120]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7483,7 +7557,7 @@ func (x *ContinueMediabankenCutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContinueMediabankenCutRequest.ProtoReflect.Descriptor instead.
 func (*ContinueMediabankenCutRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_api_proto_rawDescGZIP(), []int{119}
+	return file_api_v1_api_proto_rawDescGZIP(), []int{120}
 }
 
 func (x *ContinueMediabankenCutRequest) GetVXID() string {
@@ -7519,7 +7593,7 @@ type IntroOutro struct {
 
 func (x *IntroOutro) Reset() {
 	*x = IntroOutro{}
-	mi := &file_api_v1_api_proto_msgTypes[120]
+	mi := &file_api_v1_api_proto_msgTypes[121]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7531,7 +7605,7 @@ func (x *IntroOutro) String() string {
 func (*IntroOutro) ProtoMessage() {}
 
 func (x *IntroOutro) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_api_proto_msgTypes[120]
+	mi := &file_api_v1_api_proto_msgTypes[121]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7544,7 +7618,7 @@ func (x *IntroOutro) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IntroOutro.ProtoReflect.Descriptor instead.
 func (*IntroOutro) Descriptor() ([]byte, []int) {
-	return file_api_v1_api_proto_rawDescGZIP(), []int{120}
+	return file_api_v1_api_proto_rawDescGZIP(), []int{121}
 }
 
 func (x *IntroOutro) GetId() string {
@@ -7615,7 +7689,7 @@ type ListIntroOutroResponse struct {
 
 func (x *ListIntroOutroResponse) Reset() {
 	*x = ListIntroOutroResponse{}
-	mi := &file_api_v1_api_proto_msgTypes[121]
+	mi := &file_api_v1_api_proto_msgTypes[122]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7627,7 +7701,7 @@ func (x *ListIntroOutroResponse) String() string {
 func (*ListIntroOutroResponse) ProtoMessage() {}
 
 func (x *ListIntroOutroResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_api_proto_msgTypes[121]
+	mi := &file_api_v1_api_proto_msgTypes[122]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7640,7 +7714,7 @@ func (x *ListIntroOutroResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIntroOutroResponse.ProtoReflect.Descriptor instead.
 func (*ListIntroOutroResponse) Descriptor() ([]byte, []int) {
-	return file_api_v1_api_proto_rawDescGZIP(), []int{121}
+	return file_api_v1_api_proto_rawDescGZIP(), []int{122}
 }
 
 func (x *ListIntroOutroResponse) GetEntries() []*IntroOutro {
@@ -7673,7 +7747,7 @@ type AddIntroOutroRequest struct {
 
 func (x *AddIntroOutroRequest) Reset() {
 	*x = AddIntroOutroRequest{}
-	mi := &file_api_v1_api_proto_msgTypes[122]
+	mi := &file_api_v1_api_proto_msgTypes[123]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7685,7 +7759,7 @@ func (x *AddIntroOutroRequest) String() string {
 func (*AddIntroOutroRequest) ProtoMessage() {}
 
 func (x *AddIntroOutroRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_api_proto_msgTypes[122]
+	mi := &file_api_v1_api_proto_msgTypes[123]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7698,7 +7772,7 @@ func (x *AddIntroOutroRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddIntroOutroRequest.ProtoReflect.Descriptor instead.
 func (*AddIntroOutroRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_api_proto_rawDescGZIP(), []int{122}
+	return file_api_v1_api_proto_rawDescGZIP(), []int{123}
 }
 
 func (x *AddIntroOutroRequest) GetKind() string {
@@ -7726,7 +7800,7 @@ type RemoveIntroOutroRequest struct {
 
 func (x *RemoveIntroOutroRequest) Reset() {
 	*x = RemoveIntroOutroRequest{}
-	mi := &file_api_v1_api_proto_msgTypes[123]
+	mi := &file_api_v1_api_proto_msgTypes[124]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7738,7 +7812,7 @@ func (x *RemoveIntroOutroRequest) String() string {
 func (*RemoveIntroOutroRequest) ProtoMessage() {}
 
 func (x *RemoveIntroOutroRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_api_proto_msgTypes[123]
+	mi := &file_api_v1_api_proto_msgTypes[124]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7751,7 +7825,7 @@ func (x *RemoveIntroOutroRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveIntroOutroRequest.ProtoReflect.Descriptor instead.
 func (*RemoveIntroOutroRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_api_proto_rawDescGZIP(), []int{123}
+	return file_api_v1_api_proto_rawDescGZIP(), []int{124}
 }
 
 func (x *RemoveIntroOutroRequest) GetId() string {
@@ -7774,7 +7848,7 @@ type WatchRoughCutRequest struct {
 
 func (x *WatchRoughCutRequest) Reset() {
 	*x = WatchRoughCutRequest{}
-	mi := &file_api_v1_api_proto_msgTypes[124]
+	mi := &file_api_v1_api_proto_msgTypes[125]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7786,7 +7860,7 @@ func (x *WatchRoughCutRequest) String() string {
 func (*WatchRoughCutRequest) ProtoMessage() {}
 
 func (x *WatchRoughCutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_api_proto_msgTypes[124]
+	mi := &file_api_v1_api_proto_msgTypes[125]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7799,7 +7873,7 @@ func (x *WatchRoughCutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchRoughCutRequest.ProtoReflect.Descriptor instead.
 func (*WatchRoughCutRequest) Descriptor() ([]byte, []int) {
-	return file_api_v1_api_proto_rawDescGZIP(), []int{124}
+	return file_api_v1_api_proto_rawDescGZIP(), []int{125}
 }
 
 func (x *WatchRoughCutRequest) GetId() string {
@@ -7826,7 +7900,7 @@ type RoughCutPresence struct {
 
 func (x *RoughCutPresence) Reset() {
 	*x = RoughCutPresence{}
-	mi := &file_api_v1_api_proto_msgTypes[125]
+	mi := &file_api_v1_api_proto_msgTypes[126]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7838,7 +7912,7 @@ func (x *RoughCutPresence) String() string {
 func (*RoughCutPresence) ProtoMessage() {}
 
 func (x *RoughCutPresence) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_api_proto_msgTypes[125]
+	mi := &file_api_v1_api_proto_msgTypes[126]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7851,7 +7925,7 @@ func (x *RoughCutPresence) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoughCutPresence.ProtoReflect.Descriptor instead.
 func (*RoughCutPresence) Descriptor() ([]byte, []int) {
-	return file_api_v1_api_proto_rawDescGZIP(), []int{125}
+	return file_api_v1_api_proto_rawDescGZIP(), []int{126}
 }
 
 func (x *RoughCutPresence) GetClientId() string {
@@ -7881,7 +7955,7 @@ type RoughCutEvent struct {
 
 func (x *RoughCutEvent) Reset() {
 	*x = RoughCutEvent{}
-	mi := &file_api_v1_api_proto_msgTypes[126]
+	mi := &file_api_v1_api_proto_msgTypes[127]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7893,7 +7967,7 @@ func (x *RoughCutEvent) String() string {
 func (*RoughCutEvent) ProtoMessage() {}
 
 func (x *RoughCutEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v1_api_proto_msgTypes[126]
+	mi := &file_api_v1_api_proto_msgTypes[127]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7906,7 +7980,7 @@ func (x *RoughCutEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoughCutEvent.ProtoReflect.Descriptor instead.
 func (*RoughCutEvent) Descriptor() ([]byte, []int) {
-	return file_api_v1_api_proto_rawDescGZIP(), []int{126}
+	return file_api_v1_api_proto_rawDescGZIP(), []int{127}
 }
 
 func (x *RoughCutEvent) GetRoughCut() *RoughCut {
@@ -8404,7 +8478,7 @@ const file_api_v1_api_proto_rawDesc = "" +
 	"outSamples\x12\x1a\n" +
 	"\btimebase\x18\x04 \x01(\x05R\btimebase\x12\x1d\n" +
 	"\n" +
-	"chapter_id\x18\x05 \x01(\tR\tchapterId\"\x9c\x04\n" +
+	"chapter_id\x18\x05 \x01(\tR\tchapterId\"\xce\x04\n" +
 	"\bRoughCut\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1f\n" +
@@ -8429,7 +8503,11 @@ const file_api_v1_api_proto_rawDesc = "" +
 	"\bsegments\x18\r \x03(\v2\x17.api.v1.RoughCutSegmentR\bsegments\x12\x1d\n" +
 	"\n" +
 	"updated_by\x18\x0e \x01(\tR\tupdatedBy\x12\x17\n" +
-	"\aopen_by\x18\x0f \x03(\tR\x06openBy\"N\n" +
+	"\aopen_by\x18\x0f \x03(\tR\x06openBy\x120\n" +
+	"\asources\x18\x10 \x03(\v2\x16.api.v1.RoughCutSourceR\asources\"A\n" +
+	"\x0eRoughCutSource\x12\x12\n" +
+	"\x04vxid\x18\x01 \x01(\tR\x04vxid\x12\x1b\n" +
+	"\tkeep_gaps\x18\x02 \x01(\bR\bkeepGaps\"N\n" +
 	"\x15CreateRoughCutRequest\x12\x1f\n" +
 	"\vsource_vxid\x18\x01 \x01(\tR\n" +
 	"sourceVxid\x12\x14\n" +
@@ -8441,7 +8519,7 @@ const file_api_v1_api_proto_rawDesc = "" +
 	"sourceVxid\"H\n" +
 	"\x15ListRoughCutsResponse\x12/\n" +
 	"\n" +
-	"rough_cuts\x18\x01 \x03(\v2\x10.api.v1.RoughCutR\troughCuts\"\xc8\x01\n" +
+	"rough_cuts\x18\x01 \x03(\v2\x10.api.v1.RoughCutR\troughCuts\"\xfa\x01\n" +
 	"\x13SaveRoughCutRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\x03R\aversion\x12\x14\n" +
@@ -8450,7 +8528,8 @@ const file_api_v1_api_proto_rawDesc = "" +
 	"intro_vxid\x18\x04 \x01(\tR\tintroVxid\x12\x1d\n" +
 	"\n" +
 	"outro_vxid\x18\x05 \x01(\tR\toutroVxid\x123\n" +
-	"\bsegments\x18\x06 \x03(\v2\x17.api.v1.RoughCutSegmentR\bsegments\"c\n" +
+	"\bsegments\x18\x06 \x03(\v2\x17.api.v1.RoughCutSegmentR\bsegments\x120\n" +
+	"\asources\x18\a \x03(\v2\x16.api.v1.RoughCutSourceR\asources\"c\n" +
 	" SaveRoughCutToMediabankenRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x15\n" +
 	"\x06as_new\x18\x02 \x01(\bR\x05asNew\x12\x18\n" +
@@ -8615,7 +8694,7 @@ func file_api_v1_api_proto_rawDescGZIP() []byte {
 }
 
 var file_api_v1_api_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_api_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 129)
+var file_api_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 130)
 var file_api_v1_api_proto_goTypes = []any{
 	(BmmEnvironment)(0),                              // 0: api.v1.BmmEnvironment
 	(CantemoAction)(0),                               // 1: api.v1.CantemoAction
@@ -8725,31 +8804,32 @@ var file_api_v1_api_proto_goTypes = []any{
 	(*SetEditorialDetailsRequest)(nil),               // 105: api.v1.SetEditorialDetailsRequest
 	(*RoughCutSegment)(nil),                          // 106: api.v1.RoughCutSegment
 	(*RoughCut)(nil),                                 // 107: api.v1.RoughCut
-	(*CreateRoughCutRequest)(nil),                    // 108: api.v1.CreateRoughCutRequest
-	(*GetRoughCutRequest)(nil),                       // 109: api.v1.GetRoughCutRequest
-	(*ListRoughCutsRequest)(nil),                     // 110: api.v1.ListRoughCutsRequest
-	(*ListRoughCutsResponse)(nil),                    // 111: api.v1.ListRoughCutsResponse
-	(*SaveRoughCutRequest)(nil),                      // 112: api.v1.SaveRoughCutRequest
-	(*SaveRoughCutToMediabankenRequest)(nil),         // 113: api.v1.SaveRoughCutToMediabankenRequest
-	(*SaveRoughCutToMediabankenResponse)(nil),        // 114: api.v1.SaveRoughCutToMediabankenResponse
-	(*GetRoughCutAssetRequest)(nil),                  // 115: api.v1.GetRoughCutAssetRequest
-	(*RoughCutAsset)(nil),                            // 116: api.v1.RoughCutAsset
-	(*RoughCutChapter)(nil),                          // 117: api.v1.RoughCutChapter
-	(*ListMediabankenCutsRequest)(nil),               // 118: api.v1.ListMediabankenCutsRequest
-	(*MediabankenCut)(nil),                           // 119: api.v1.MediabankenCut
-	(*ListMediabankenCutsResponse)(nil),              // 120: api.v1.ListMediabankenCutsResponse
-	(*ContinueMediabankenCutRequest)(nil),            // 121: api.v1.ContinueMediabankenCutRequest
-	(*IntroOutro)(nil),                               // 122: api.v1.IntroOutro
-	(*ListIntroOutroResponse)(nil),                   // 123: api.v1.ListIntroOutroResponse
-	(*AddIntroOutroRequest)(nil),                     // 124: api.v1.AddIntroOutroRequest
-	(*RemoveIntroOutroRequest)(nil),                  // 125: api.v1.RemoveIntroOutroRequest
-	(*WatchRoughCutRequest)(nil),                     // 126: api.v1.WatchRoughCutRequest
-	(*RoughCutPresence)(nil),                         // 127: api.v1.RoughCutPresence
-	(*RoughCutEvent)(nil),                            // 128: api.v1.RoughCutEvent
-	nil,                                              // 129: api.v1.PermissionsList.PermissionsEntry
-	nil,                                              // 130: api.v1.GetYearsResponse.DataEntry
-	(*timestamppb.Timestamp)(nil),                    // 131: google.protobuf.Timestamp
-	(*Void)(nil),                                     // 132: api.v1.Void
+	(*RoughCutSource)(nil),                           // 108: api.v1.RoughCutSource
+	(*CreateRoughCutRequest)(nil),                    // 109: api.v1.CreateRoughCutRequest
+	(*GetRoughCutRequest)(nil),                       // 110: api.v1.GetRoughCutRequest
+	(*ListRoughCutsRequest)(nil),                     // 111: api.v1.ListRoughCutsRequest
+	(*ListRoughCutsResponse)(nil),                    // 112: api.v1.ListRoughCutsResponse
+	(*SaveRoughCutRequest)(nil),                      // 113: api.v1.SaveRoughCutRequest
+	(*SaveRoughCutToMediabankenRequest)(nil),         // 114: api.v1.SaveRoughCutToMediabankenRequest
+	(*SaveRoughCutToMediabankenResponse)(nil),        // 115: api.v1.SaveRoughCutToMediabankenResponse
+	(*GetRoughCutAssetRequest)(nil),                  // 116: api.v1.GetRoughCutAssetRequest
+	(*RoughCutAsset)(nil),                            // 117: api.v1.RoughCutAsset
+	(*RoughCutChapter)(nil),                          // 118: api.v1.RoughCutChapter
+	(*ListMediabankenCutsRequest)(nil),               // 119: api.v1.ListMediabankenCutsRequest
+	(*MediabankenCut)(nil),                           // 120: api.v1.MediabankenCut
+	(*ListMediabankenCutsResponse)(nil),              // 121: api.v1.ListMediabankenCutsResponse
+	(*ContinueMediabankenCutRequest)(nil),            // 122: api.v1.ContinueMediabankenCutRequest
+	(*IntroOutro)(nil),                               // 123: api.v1.IntroOutro
+	(*ListIntroOutroResponse)(nil),                   // 124: api.v1.ListIntroOutroResponse
+	(*AddIntroOutroRequest)(nil),                     // 125: api.v1.AddIntroOutroRequest
+	(*RemoveIntroOutroRequest)(nil),                  // 126: api.v1.RemoveIntroOutroRequest
+	(*WatchRoughCutRequest)(nil),                     // 127: api.v1.WatchRoughCutRequest
+	(*RoughCutPresence)(nil),                         // 128: api.v1.RoughCutPresence
+	(*RoughCutEvent)(nil),                            // 129: api.v1.RoughCutEvent
+	nil,                                              // 130: api.v1.PermissionsList.PermissionsEntry
+	nil,                                              // 131: api.v1.GetYearsResponse.DataEntry
+	(*timestamppb.Timestamp)(nil),                    // 132: google.protobuf.Timestamp
+	(*Void)(nil),                                     // 133: api.v1.Void
 }
 var file_api_v1_api_proto_depIdxs = []int32{
 	2,   // 0: api.v1.Permissions.bmm:type_name -> api.v1.BMMPermission
@@ -8762,15 +8842,15 @@ var file_api_v1_api_proto_depIdxs = []int32{
 	10,  // 7: api.v1.Permissions.editorial:type_name -> api.v1.EditorialPermission
 	9,   // 8: api.v1.Permissions.live_ingest:type_name -> api.v1.LiveIngestPermission
 	11,  // 9: api.v1.SetPermissionsRequest.permissions:type_name -> api.v1.Permissions
-	129, // 10: api.v1.PermissionsList.permissions:type_name -> api.v1.PermissionsList.PermissionsEntry
-	130, // 11: api.v1.GetYearsResponse.data:type_name -> api.v1.GetYearsResponse.DataEntry
+	130, // 10: api.v1.PermissionsList.permissions:type_name -> api.v1.PermissionsList.PermissionsEntry
+	131, // 11: api.v1.GetYearsResponse.data:type_name -> api.v1.GetYearsResponse.DataEntry
 	0,   // 12: api.v1.GetYearsRequest.environment:type_name -> api.v1.BmmEnvironment
 	0,   // 13: api.v1.GetAlbumsRequest.environment:type_name -> api.v1.BmmEnvironment
 	20,  // 14: api.v1.AlbumsList.albums:type_name -> api.v1.Album
 	0,   // 15: api.v1.GetAlbumTracksRequest.environment:type_name -> api.v1.BmmEnvironment
 	0,   // 16: api.v1.GetPodcastTracksRequest.environment:type_name -> api.v1.BmmEnvironment
 	0,   // 17: api.v1.GetAvailableLanguagesRequest.environment:type_name -> api.v1.BmmEnvironment
-	131, // 18: api.v1.BMMTrack.publishedAt:type_name -> google.protobuf.Timestamp
+	132, // 18: api.v1.BMMTrack.publishedAt:type_name -> google.protobuf.Timestamp
 	27,  // 19: api.v1.BMMTrack.languages:type_name -> api.v1.LanguageList
 	27,  // 20: api.v1.BMMTrack.transcriptions:type_name -> api.v1.LanguageList
 	25,  // 21: api.v1.TracksList.tracks:type_name -> api.v1.BMMTrack
@@ -8792,177 +8872,179 @@ var file_api_v1_api_proto_depIdxs = []int32{
 	65,  // 37: api.v1.VaultSearchResponse.items:type_name -> api.v1.VaultItem
 	66,  // 38: api.v1.VaultSearchResponse.facets:type_name -> api.v1.VaultFacet
 	65,  // 39: api.v1.GetVaultItemResponse.item:type_name -> api.v1.VaultItem
-	131, // 40: api.v1.EditorialSession.created_at:type_name -> google.protobuf.Timestamp
-	131, // 41: api.v1.EditorialSession.updated_at:type_name -> google.protobuf.Timestamp
+	132, // 40: api.v1.EditorialSession.created_at:type_name -> google.protobuf.Timestamp
+	132, // 41: api.v1.EditorialSession.updated_at:type_name -> google.protobuf.Timestamp
 	70,  // 42: api.v1.EditorialSession.markers:type_name -> api.v1.EditorialMarker
-	131, // 43: api.v1.EditorialSession.clock_start:type_name -> google.protobuf.Timestamp
+	132, // 43: api.v1.EditorialSession.clock_start:type_name -> google.protobuf.Timestamp
 	71,  // 44: api.v1.ListEditorialSessionsResponse.sessions:type_name -> api.v1.EditorialSession
-	131, // 45: api.v1.CreateEditorialSessionRequest.clock_start:type_name -> google.protobuf.Timestamp
-	131, // 46: api.v1.AddEditorialMarkerRequest.at:type_name -> google.protobuf.Timestamp
+	132, // 45: api.v1.CreateEditorialSessionRequest.clock_start:type_name -> google.protobuf.Timestamp
+	132, // 46: api.v1.AddEditorialMarkerRequest.at:type_name -> google.protobuf.Timestamp
 	71,  // 47: api.v1.EditorialSessionEvent.session:type_name -> api.v1.EditorialSession
 	81,  // 48: api.v1.EditorialSessionEvent.presence:type_name -> api.v1.EditorialPresence
-	131, // 49: api.v1.ServerTime.now:type_name -> google.protobuf.Timestamp
-	131, // 50: api.v1.AttachEditorialRecordingRequest.recording_start:type_name -> google.protobuf.Timestamp
-	131, // 51: api.v1.AttachEditorialRecordingRequest.recording_end:type_name -> google.protobuf.Timestamp
+	132, // 49: api.v1.ServerTime.now:type_name -> google.protobuf.Timestamp
+	132, // 50: api.v1.AttachEditorialRecordingRequest.recording_start:type_name -> google.protobuf.Timestamp
+	132, // 51: api.v1.AttachEditorialRecordingRequest.recording_end:type_name -> google.protobuf.Timestamp
 	70,  // 52: api.v1.SaveEditorialSessionRequest.markers:type_name -> api.v1.EditorialMarker
-	131, // 53: api.v1.UpdateEditorialSessionInfoRequest.clock_start:type_name -> google.protobuf.Timestamp
+	132, // 53: api.v1.UpdateEditorialSessionInfoRequest.clock_start:type_name -> google.protobuf.Timestamp
 	70,  // 54: api.v1.ImportEditorialMarkersResponse.markers:type_name -> api.v1.EditorialMarker
-	131, // 55: api.v1.ImportEditorialMarkersFromPlayoutRequest.recording_start:type_name -> google.protobuf.Timestamp
-	131, // 56: api.v1.ImportEditorialMarkersFromPlayoutRequest.recording_end:type_name -> google.protobuf.Timestamp
-	131, // 57: api.v1.GetRecordingWindowResponse.start:type_name -> google.protobuf.Timestamp
-	131, // 58: api.v1.GetRecordingWindowResponse.end:type_name -> google.protobuf.Timestamp
+	132, // 55: api.v1.ImportEditorialMarkersFromPlayoutRequest.recording_start:type_name -> google.protobuf.Timestamp
+	132, // 56: api.v1.ImportEditorialMarkersFromPlayoutRequest.recording_end:type_name -> google.protobuf.Timestamp
+	132, // 57: api.v1.GetRecordingWindowResponse.start:type_name -> google.protobuf.Timestamp
+	132, // 58: api.v1.GetRecordingWindowResponse.end:type_name -> google.protobuf.Timestamp
 	99,  // 59: api.v1.ListPlayoutEventsResponse.events:type_name -> api.v1.PlayoutEvent
-	131, // 60: api.v1.RoughCut.created_at:type_name -> google.protobuf.Timestamp
-	131, // 61: api.v1.RoughCut.updated_at:type_name -> google.protobuf.Timestamp
-	131, // 62: api.v1.RoughCut.saved_at:type_name -> google.protobuf.Timestamp
+	132, // 60: api.v1.RoughCut.created_at:type_name -> google.protobuf.Timestamp
+	132, // 61: api.v1.RoughCut.updated_at:type_name -> google.protobuf.Timestamp
+	132, // 62: api.v1.RoughCut.saved_at:type_name -> google.protobuf.Timestamp
 	106, // 63: api.v1.RoughCut.segments:type_name -> api.v1.RoughCutSegment
-	107, // 64: api.v1.ListRoughCutsResponse.rough_cuts:type_name -> api.v1.RoughCut
-	106, // 65: api.v1.SaveRoughCutRequest.segments:type_name -> api.v1.RoughCutSegment
-	107, // 66: api.v1.SaveRoughCutToMediabankenResponse.rough_cut:type_name -> api.v1.RoughCut
-	117, // 67: api.v1.RoughCutAsset.chapters:type_name -> api.v1.RoughCutChapter
-	131, // 68: api.v1.MediabankenCut.created_at:type_name -> google.protobuf.Timestamp
-	119, // 69: api.v1.ListMediabankenCutsResponse.cuts:type_name -> api.v1.MediabankenCut
-	131, // 70: api.v1.IntroOutro.added_at:type_name -> google.protobuf.Timestamp
-	122, // 71: api.v1.ListIntroOutroResponse.entries:type_name -> api.v1.IntroOutro
-	107, // 72: api.v1.RoughCutEvent.rough_cut:type_name -> api.v1.RoughCut
-	127, // 73: api.v1.RoughCutEvent.presence:type_name -> api.v1.RoughCutPresence
-	11,  // 74: api.v1.PermissionsList.PermissionsEntry.value:type_name -> api.v1.Permissions
-	16,  // 75: api.v1.GetYearsResponse.DataEntry.value:type_name -> api.v1.BMMYear
-	132, // 76: api.v1.APIService.GetPermissions:input_type -> api.v1.Void
-	13,  // 77: api.v1.APIService.UpdatePermissions:input_type -> api.v1.SetPermissionsRequest
-	14,  // 78: api.v1.APIService.DeletePermissions:input_type -> api.v1.DeletePermissionsRequest
-	132, // 79: api.v1.APIService.ListPermissions:input_type -> api.v1.Void
-	29,  // 80: api.v1.APIService.GetTranscription:input_type -> api.v1.GetTranscriptionReqest
-	33,  // 81: api.v1.APIService.GetShortsPreview:input_type -> api.v1.GetPreviewRequest
-	36,  // 82: api.v1.APIService.SubmitTranscription:input_type -> api.v1.SubmitTranscriptionRequest
-	18,  // 83: api.v1.APIService.GetYears:input_type -> api.v1.GetYearsRequest
-	19,  // 84: api.v1.APIService.GetAlbums:input_type -> api.v1.GetAlbumsRequest
-	22,  // 85: api.v1.APIService.GetAlbumTracks:input_type -> api.v1.GetAlbumTracksRequest
-	23,  // 86: api.v1.APIService.GetPodcastTracks:input_type -> api.v1.GetPodcastTracksRequest
-	24,  // 87: api.v1.APIService.GetLanguages:input_type -> api.v1.GetAvailableLanguagesRequest
-	35,  // 88: api.v1.APIService.GetBMMTranscription:input_type -> api.v1.GetBMMTranscriptionRequest
-	37,  // 89: api.v1.APIService.SubmitShort:input_type -> api.v1.SubmitShortRequest
-	39,  // 90: api.v1.APIService.SubmitShorts:input_type -> api.v1.SubmitShortsRequest
-	29,  // 91: api.v1.APIService.GetShortsTranscript:input_type -> api.v1.GetTranscriptionReqest
-	45,  // 92: api.v1.APIService.GetExportConfig:input_type -> api.v1.GetExportConfigRequest
-	48,  // 93: api.v1.APIService.StartExport:input_type -> api.v1.StartExportRequest
-	50,  // 94: api.v1.APIService.ExportTimedMetadata:input_type -> api.v1.ExportTimedMetadataRequest
-	57,  // 95: api.v1.APIService.ResolveAssets:input_type -> api.v1.ResolveAssetsRequest
-	51,  // 96: api.v1.APIService.GetVBExportConfig:input_type -> api.v1.GetVBExportConfigRequest
-	54,  // 97: api.v1.APIService.StartVBExport:input_type -> api.v1.StartVBExportRequest
-	132, // 98: api.v1.APIService.GetExportDestinations:input_type -> api.v1.Void
-	60,  // 99: api.v1.APIService.TriggerCantemoAction:input_type -> api.v1.TriggerCantemoActionRequest
-	61,  // 100: api.v1.APIService.FinishLiveIngest:input_type -> api.v1.FinishLiveIngestRequest
-	64,  // 101: api.v1.APIService.VaultSearch:input_type -> api.v1.VaultSearchRequest
-	68,  // 102: api.v1.APIService.GetVaultItem:input_type -> api.v1.GetVaultItemRequest
-	132, // 103: api.v1.APIService.ListEditorialSessions:input_type -> api.v1.Void
-	73,  // 104: api.v1.APIService.CreateEditorialSession:input_type -> api.v1.CreateEditorialSessionRequest
-	90,  // 105: api.v1.APIService.GetEditorialSession:input_type -> api.v1.GetEditorialSessionRequest
-	91,  // 106: api.v1.APIService.SaveEditorialSession:input_type -> api.v1.SaveEditorialSessionRequest
-	102, // 107: api.v1.APIService.SetEditorialPublish:input_type -> api.v1.SetEditorialPublishRequest
-	103, // 108: api.v1.APIService.SetEditorialComment:input_type -> api.v1.SetEditorialCommentRequest
-	104, // 109: api.v1.APIService.SetEditorialName:input_type -> api.v1.SetEditorialNameRequest
-	105, // 110: api.v1.APIService.SetEditorialDetails:input_type -> api.v1.SetEditorialDetailsRequest
-	92,  // 111: api.v1.APIService.UpdateEditorialSessionInfo:input_type -> api.v1.UpdateEditorialSessionInfoRequest
-	93,  // 112: api.v1.APIService.DeleteEditorialSession:input_type -> api.v1.DeleteEditorialSessionRequest
-	94,  // 113: api.v1.APIService.ImportEditorialMarkers:input_type -> api.v1.ImportEditorialMarkersRequest
-	96,  // 114: api.v1.APIService.ImportEditorialMarkersFromPlayout:input_type -> api.v1.ImportEditorialMarkersFromPlayoutRequest
-	100, // 115: api.v1.APIService.ListPlayoutEvents:input_type -> api.v1.ListPlayoutEventsRequest
-	97,  // 116: api.v1.APIService.GetRecordingWindow:input_type -> api.v1.GetRecordingWindowRequest
-	74,  // 117: api.v1.APIService.AddEditorialMarker:input_type -> api.v1.AddEditorialMarkerRequest
-	75,  // 118: api.v1.APIService.SetEditorialMarkerStart:input_type -> api.v1.SetEditorialMarkerStartRequest
-	76,  // 119: api.v1.APIService.DeleteEditorialMarkers:input_type -> api.v1.DeleteEditorialMarkersRequest
-	77,  // 120: api.v1.APIService.SetEditorialTitle:input_type -> api.v1.SetEditorialTitleRequest
-	87,  // 121: api.v1.APIService.SyncEditorialSessionFromPlayout:input_type -> api.v1.SyncEditorialSessionFromPlayoutRequest
-	89,  // 122: api.v1.APIService.AttachEditorialRecording:input_type -> api.v1.AttachEditorialRecordingRequest
-	78,  // 123: api.v1.APIService.ExportEditorialSession:input_type -> api.v1.ExportEditorialSessionRequest
-	80,  // 124: api.v1.APIService.WatchEditorialSession:input_type -> api.v1.WatchEditorialSessionRequest
-	84,  // 125: api.v1.APIService.SetEditorialPresence:input_type -> api.v1.SetEditorialPresenceRequest
-	88,  // 126: api.v1.APIService.TakeEditorialSync:input_type -> api.v1.TakeEditorialSyncRequest
-	132, // 127: api.v1.APIService.GetServerTime:input_type -> api.v1.Void
-	85,  // 128: api.v1.APIService.ExportEditorialChapters:input_type -> api.v1.ExportEditorialChaptersRequest
-	108, // 129: api.v1.APIService.CreateRoughCut:input_type -> api.v1.CreateRoughCutRequest
-	109, // 130: api.v1.APIService.GetRoughCut:input_type -> api.v1.GetRoughCutRequest
-	110, // 131: api.v1.APIService.ListRoughCuts:input_type -> api.v1.ListRoughCutsRequest
-	112, // 132: api.v1.APIService.SaveRoughCut:input_type -> api.v1.SaveRoughCutRequest
-	113, // 133: api.v1.APIService.SaveRoughCutToMediabanken:input_type -> api.v1.SaveRoughCutToMediabankenRequest
-	115, // 134: api.v1.APIService.GetRoughCutAsset:input_type -> api.v1.GetRoughCutAssetRequest
-	118, // 135: api.v1.APIService.ListMediabankenCuts:input_type -> api.v1.ListMediabankenCutsRequest
-	121, // 136: api.v1.APIService.ContinueMediabankenCut:input_type -> api.v1.ContinueMediabankenCutRequest
-	126, // 137: api.v1.APIService.WatchRoughCut:input_type -> api.v1.WatchRoughCutRequest
-	132, // 138: api.v1.APIService.ListIntroOutro:input_type -> api.v1.Void
-	124, // 139: api.v1.APIService.AddIntroOutro:input_type -> api.v1.AddIntroOutroRequest
-	125, // 140: api.v1.APIService.RemoveIntroOutro:input_type -> api.v1.RemoveIntroOutroRequest
-	11,  // 141: api.v1.APIService.GetPermissions:output_type -> api.v1.Permissions
-	132, // 142: api.v1.APIService.UpdatePermissions:output_type -> api.v1.Void
-	132, // 143: api.v1.APIService.DeletePermissions:output_type -> api.v1.Void
-	15,  // 144: api.v1.APIService.ListPermissions:output_type -> api.v1.PermissionsList
-	30,  // 145: api.v1.APIService.GetTranscription:output_type -> api.v1.Transcription
-	34,  // 146: api.v1.APIService.GetShortsPreview:output_type -> api.v1.Preview
-	132, // 147: api.v1.APIService.SubmitTranscription:output_type -> api.v1.Void
-	17,  // 148: api.v1.APIService.GetYears:output_type -> api.v1.GetYearsResponse
-	21,  // 149: api.v1.APIService.GetAlbums:output_type -> api.v1.AlbumsList
-	26,  // 150: api.v1.APIService.GetAlbumTracks:output_type -> api.v1.TracksList
-	26,  // 151: api.v1.APIService.GetPodcastTracks:output_type -> api.v1.TracksList
-	27,  // 152: api.v1.APIService.GetLanguages:output_type -> api.v1.LanguageList
-	30,  // 153: api.v1.APIService.GetBMMTranscription:output_type -> api.v1.Transcription
-	132, // 154: api.v1.APIService.SubmitShort:output_type -> api.v1.Void
-	41,  // 155: api.v1.APIService.SubmitShorts:output_type -> api.v1.SubmitShortsResponse
-	30,  // 156: api.v1.APIService.GetShortsTranscript:output_type -> api.v1.Transcription
-	46,  // 157: api.v1.APIService.GetExportConfig:output_type -> api.v1.GetExportConfigResponse
-	49,  // 158: api.v1.APIService.StartExport:output_type -> api.v1.StartExportResponse
-	132, // 159: api.v1.APIService.ExportTimedMetadata:output_type -> api.v1.Void
-	59,  // 160: api.v1.APIService.ResolveAssets:output_type -> api.v1.ResolveAssetsResponse
-	53,  // 161: api.v1.APIService.GetVBExportConfig:output_type -> api.v1.GetVBExportConfigResponse
-	55,  // 162: api.v1.APIService.StartVBExport:output_type -> api.v1.StartVBExportResponse
-	56,  // 163: api.v1.APIService.GetExportDestinations:output_type -> api.v1.ExportDestinationsResponse
-	132, // 164: api.v1.APIService.TriggerCantemoAction:output_type -> api.v1.Void
-	63,  // 165: api.v1.APIService.FinishLiveIngest:output_type -> api.v1.FinishLiveIngestResponse
-	67,  // 166: api.v1.APIService.VaultSearch:output_type -> api.v1.VaultSearchResponse
-	69,  // 167: api.v1.APIService.GetVaultItem:output_type -> api.v1.GetVaultItemResponse
-	72,  // 168: api.v1.APIService.ListEditorialSessions:output_type -> api.v1.ListEditorialSessionsResponse
-	71,  // 169: api.v1.APIService.CreateEditorialSession:output_type -> api.v1.EditorialSession
-	71,  // 170: api.v1.APIService.GetEditorialSession:output_type -> api.v1.EditorialSession
-	71,  // 171: api.v1.APIService.SaveEditorialSession:output_type -> api.v1.EditorialSession
-	132, // 172: api.v1.APIService.SetEditorialPublish:output_type -> api.v1.Void
-	132, // 173: api.v1.APIService.SetEditorialComment:output_type -> api.v1.Void
-	132, // 174: api.v1.APIService.SetEditorialName:output_type -> api.v1.Void
-	132, // 175: api.v1.APIService.SetEditorialDetails:output_type -> api.v1.Void
-	71,  // 176: api.v1.APIService.UpdateEditorialSessionInfo:output_type -> api.v1.EditorialSession
-	132, // 177: api.v1.APIService.DeleteEditorialSession:output_type -> api.v1.Void
-	95,  // 178: api.v1.APIService.ImportEditorialMarkers:output_type -> api.v1.ImportEditorialMarkersResponse
-	95,  // 179: api.v1.APIService.ImportEditorialMarkersFromPlayout:output_type -> api.v1.ImportEditorialMarkersResponse
-	101, // 180: api.v1.APIService.ListPlayoutEvents:output_type -> api.v1.ListPlayoutEventsResponse
-	98,  // 181: api.v1.APIService.GetRecordingWindow:output_type -> api.v1.GetRecordingWindowResponse
-	70,  // 182: api.v1.APIService.AddEditorialMarker:output_type -> api.v1.EditorialMarker
-	132, // 183: api.v1.APIService.SetEditorialMarkerStart:output_type -> api.v1.Void
-	132, // 184: api.v1.APIService.DeleteEditorialMarkers:output_type -> api.v1.Void
-	132, // 185: api.v1.APIService.SetEditorialTitle:output_type -> api.v1.Void
-	71,  // 186: api.v1.APIService.SyncEditorialSessionFromPlayout:output_type -> api.v1.EditorialSession
-	71,  // 187: api.v1.APIService.AttachEditorialRecording:output_type -> api.v1.EditorialSession
-	79,  // 188: api.v1.APIService.ExportEditorialSession:output_type -> api.v1.ExportEditorialSessionResponse
-	82,  // 189: api.v1.APIService.WatchEditorialSession:output_type -> api.v1.EditorialSessionEvent
-	132, // 190: api.v1.APIService.SetEditorialPresence:output_type -> api.v1.Void
-	132, // 191: api.v1.APIService.TakeEditorialSync:output_type -> api.v1.Void
-	83,  // 192: api.v1.APIService.GetServerTime:output_type -> api.v1.ServerTime
-	86,  // 193: api.v1.APIService.ExportEditorialChapters:output_type -> api.v1.ExportEditorialChaptersResponse
-	107, // 194: api.v1.APIService.CreateRoughCut:output_type -> api.v1.RoughCut
-	107, // 195: api.v1.APIService.GetRoughCut:output_type -> api.v1.RoughCut
-	111, // 196: api.v1.APIService.ListRoughCuts:output_type -> api.v1.ListRoughCutsResponse
-	107, // 197: api.v1.APIService.SaveRoughCut:output_type -> api.v1.RoughCut
-	114, // 198: api.v1.APIService.SaveRoughCutToMediabanken:output_type -> api.v1.SaveRoughCutToMediabankenResponse
-	116, // 199: api.v1.APIService.GetRoughCutAsset:output_type -> api.v1.RoughCutAsset
-	120, // 200: api.v1.APIService.ListMediabankenCuts:output_type -> api.v1.ListMediabankenCutsResponse
-	107, // 201: api.v1.APIService.ContinueMediabankenCut:output_type -> api.v1.RoughCut
-	128, // 202: api.v1.APIService.WatchRoughCut:output_type -> api.v1.RoughCutEvent
-	123, // 203: api.v1.APIService.ListIntroOutro:output_type -> api.v1.ListIntroOutroResponse
-	122, // 204: api.v1.APIService.AddIntroOutro:output_type -> api.v1.IntroOutro
-	132, // 205: api.v1.APIService.RemoveIntroOutro:output_type -> api.v1.Void
-	141, // [141:206] is the sub-list for method output_type
-	76,  // [76:141] is the sub-list for method input_type
-	76,  // [76:76] is the sub-list for extension type_name
-	76,  // [76:76] is the sub-list for extension extendee
-	0,   // [0:76] is the sub-list for field type_name
+	108, // 64: api.v1.RoughCut.sources:type_name -> api.v1.RoughCutSource
+	107, // 65: api.v1.ListRoughCutsResponse.rough_cuts:type_name -> api.v1.RoughCut
+	106, // 66: api.v1.SaveRoughCutRequest.segments:type_name -> api.v1.RoughCutSegment
+	108, // 67: api.v1.SaveRoughCutRequest.sources:type_name -> api.v1.RoughCutSource
+	107, // 68: api.v1.SaveRoughCutToMediabankenResponse.rough_cut:type_name -> api.v1.RoughCut
+	118, // 69: api.v1.RoughCutAsset.chapters:type_name -> api.v1.RoughCutChapter
+	132, // 70: api.v1.MediabankenCut.created_at:type_name -> google.protobuf.Timestamp
+	120, // 71: api.v1.ListMediabankenCutsResponse.cuts:type_name -> api.v1.MediabankenCut
+	132, // 72: api.v1.IntroOutro.added_at:type_name -> google.protobuf.Timestamp
+	123, // 73: api.v1.ListIntroOutroResponse.entries:type_name -> api.v1.IntroOutro
+	107, // 74: api.v1.RoughCutEvent.rough_cut:type_name -> api.v1.RoughCut
+	128, // 75: api.v1.RoughCutEvent.presence:type_name -> api.v1.RoughCutPresence
+	11,  // 76: api.v1.PermissionsList.PermissionsEntry.value:type_name -> api.v1.Permissions
+	16,  // 77: api.v1.GetYearsResponse.DataEntry.value:type_name -> api.v1.BMMYear
+	133, // 78: api.v1.APIService.GetPermissions:input_type -> api.v1.Void
+	13,  // 79: api.v1.APIService.UpdatePermissions:input_type -> api.v1.SetPermissionsRequest
+	14,  // 80: api.v1.APIService.DeletePermissions:input_type -> api.v1.DeletePermissionsRequest
+	133, // 81: api.v1.APIService.ListPermissions:input_type -> api.v1.Void
+	29,  // 82: api.v1.APIService.GetTranscription:input_type -> api.v1.GetTranscriptionReqest
+	33,  // 83: api.v1.APIService.GetShortsPreview:input_type -> api.v1.GetPreviewRequest
+	36,  // 84: api.v1.APIService.SubmitTranscription:input_type -> api.v1.SubmitTranscriptionRequest
+	18,  // 85: api.v1.APIService.GetYears:input_type -> api.v1.GetYearsRequest
+	19,  // 86: api.v1.APIService.GetAlbums:input_type -> api.v1.GetAlbumsRequest
+	22,  // 87: api.v1.APIService.GetAlbumTracks:input_type -> api.v1.GetAlbumTracksRequest
+	23,  // 88: api.v1.APIService.GetPodcastTracks:input_type -> api.v1.GetPodcastTracksRequest
+	24,  // 89: api.v1.APIService.GetLanguages:input_type -> api.v1.GetAvailableLanguagesRequest
+	35,  // 90: api.v1.APIService.GetBMMTranscription:input_type -> api.v1.GetBMMTranscriptionRequest
+	37,  // 91: api.v1.APIService.SubmitShort:input_type -> api.v1.SubmitShortRequest
+	39,  // 92: api.v1.APIService.SubmitShorts:input_type -> api.v1.SubmitShortsRequest
+	29,  // 93: api.v1.APIService.GetShortsTranscript:input_type -> api.v1.GetTranscriptionReqest
+	45,  // 94: api.v1.APIService.GetExportConfig:input_type -> api.v1.GetExportConfigRequest
+	48,  // 95: api.v1.APIService.StartExport:input_type -> api.v1.StartExportRequest
+	50,  // 96: api.v1.APIService.ExportTimedMetadata:input_type -> api.v1.ExportTimedMetadataRequest
+	57,  // 97: api.v1.APIService.ResolveAssets:input_type -> api.v1.ResolveAssetsRequest
+	51,  // 98: api.v1.APIService.GetVBExportConfig:input_type -> api.v1.GetVBExportConfigRequest
+	54,  // 99: api.v1.APIService.StartVBExport:input_type -> api.v1.StartVBExportRequest
+	133, // 100: api.v1.APIService.GetExportDestinations:input_type -> api.v1.Void
+	60,  // 101: api.v1.APIService.TriggerCantemoAction:input_type -> api.v1.TriggerCantemoActionRequest
+	61,  // 102: api.v1.APIService.FinishLiveIngest:input_type -> api.v1.FinishLiveIngestRequest
+	64,  // 103: api.v1.APIService.VaultSearch:input_type -> api.v1.VaultSearchRequest
+	68,  // 104: api.v1.APIService.GetVaultItem:input_type -> api.v1.GetVaultItemRequest
+	133, // 105: api.v1.APIService.ListEditorialSessions:input_type -> api.v1.Void
+	73,  // 106: api.v1.APIService.CreateEditorialSession:input_type -> api.v1.CreateEditorialSessionRequest
+	90,  // 107: api.v1.APIService.GetEditorialSession:input_type -> api.v1.GetEditorialSessionRequest
+	91,  // 108: api.v1.APIService.SaveEditorialSession:input_type -> api.v1.SaveEditorialSessionRequest
+	102, // 109: api.v1.APIService.SetEditorialPublish:input_type -> api.v1.SetEditorialPublishRequest
+	103, // 110: api.v1.APIService.SetEditorialComment:input_type -> api.v1.SetEditorialCommentRequest
+	104, // 111: api.v1.APIService.SetEditorialName:input_type -> api.v1.SetEditorialNameRequest
+	105, // 112: api.v1.APIService.SetEditorialDetails:input_type -> api.v1.SetEditorialDetailsRequest
+	92,  // 113: api.v1.APIService.UpdateEditorialSessionInfo:input_type -> api.v1.UpdateEditorialSessionInfoRequest
+	93,  // 114: api.v1.APIService.DeleteEditorialSession:input_type -> api.v1.DeleteEditorialSessionRequest
+	94,  // 115: api.v1.APIService.ImportEditorialMarkers:input_type -> api.v1.ImportEditorialMarkersRequest
+	96,  // 116: api.v1.APIService.ImportEditorialMarkersFromPlayout:input_type -> api.v1.ImportEditorialMarkersFromPlayoutRequest
+	100, // 117: api.v1.APIService.ListPlayoutEvents:input_type -> api.v1.ListPlayoutEventsRequest
+	97,  // 118: api.v1.APIService.GetRecordingWindow:input_type -> api.v1.GetRecordingWindowRequest
+	74,  // 119: api.v1.APIService.AddEditorialMarker:input_type -> api.v1.AddEditorialMarkerRequest
+	75,  // 120: api.v1.APIService.SetEditorialMarkerStart:input_type -> api.v1.SetEditorialMarkerStartRequest
+	76,  // 121: api.v1.APIService.DeleteEditorialMarkers:input_type -> api.v1.DeleteEditorialMarkersRequest
+	77,  // 122: api.v1.APIService.SetEditorialTitle:input_type -> api.v1.SetEditorialTitleRequest
+	87,  // 123: api.v1.APIService.SyncEditorialSessionFromPlayout:input_type -> api.v1.SyncEditorialSessionFromPlayoutRequest
+	89,  // 124: api.v1.APIService.AttachEditorialRecording:input_type -> api.v1.AttachEditorialRecordingRequest
+	78,  // 125: api.v1.APIService.ExportEditorialSession:input_type -> api.v1.ExportEditorialSessionRequest
+	80,  // 126: api.v1.APIService.WatchEditorialSession:input_type -> api.v1.WatchEditorialSessionRequest
+	84,  // 127: api.v1.APIService.SetEditorialPresence:input_type -> api.v1.SetEditorialPresenceRequest
+	88,  // 128: api.v1.APIService.TakeEditorialSync:input_type -> api.v1.TakeEditorialSyncRequest
+	133, // 129: api.v1.APIService.GetServerTime:input_type -> api.v1.Void
+	85,  // 130: api.v1.APIService.ExportEditorialChapters:input_type -> api.v1.ExportEditorialChaptersRequest
+	109, // 131: api.v1.APIService.CreateRoughCut:input_type -> api.v1.CreateRoughCutRequest
+	110, // 132: api.v1.APIService.GetRoughCut:input_type -> api.v1.GetRoughCutRequest
+	111, // 133: api.v1.APIService.ListRoughCuts:input_type -> api.v1.ListRoughCutsRequest
+	113, // 134: api.v1.APIService.SaveRoughCut:input_type -> api.v1.SaveRoughCutRequest
+	114, // 135: api.v1.APIService.SaveRoughCutToMediabanken:input_type -> api.v1.SaveRoughCutToMediabankenRequest
+	116, // 136: api.v1.APIService.GetRoughCutAsset:input_type -> api.v1.GetRoughCutAssetRequest
+	119, // 137: api.v1.APIService.ListMediabankenCuts:input_type -> api.v1.ListMediabankenCutsRequest
+	122, // 138: api.v1.APIService.ContinueMediabankenCut:input_type -> api.v1.ContinueMediabankenCutRequest
+	127, // 139: api.v1.APIService.WatchRoughCut:input_type -> api.v1.WatchRoughCutRequest
+	133, // 140: api.v1.APIService.ListIntroOutro:input_type -> api.v1.Void
+	125, // 141: api.v1.APIService.AddIntroOutro:input_type -> api.v1.AddIntroOutroRequest
+	126, // 142: api.v1.APIService.RemoveIntroOutro:input_type -> api.v1.RemoveIntroOutroRequest
+	11,  // 143: api.v1.APIService.GetPermissions:output_type -> api.v1.Permissions
+	133, // 144: api.v1.APIService.UpdatePermissions:output_type -> api.v1.Void
+	133, // 145: api.v1.APIService.DeletePermissions:output_type -> api.v1.Void
+	15,  // 146: api.v1.APIService.ListPermissions:output_type -> api.v1.PermissionsList
+	30,  // 147: api.v1.APIService.GetTranscription:output_type -> api.v1.Transcription
+	34,  // 148: api.v1.APIService.GetShortsPreview:output_type -> api.v1.Preview
+	133, // 149: api.v1.APIService.SubmitTranscription:output_type -> api.v1.Void
+	17,  // 150: api.v1.APIService.GetYears:output_type -> api.v1.GetYearsResponse
+	21,  // 151: api.v1.APIService.GetAlbums:output_type -> api.v1.AlbumsList
+	26,  // 152: api.v1.APIService.GetAlbumTracks:output_type -> api.v1.TracksList
+	26,  // 153: api.v1.APIService.GetPodcastTracks:output_type -> api.v1.TracksList
+	27,  // 154: api.v1.APIService.GetLanguages:output_type -> api.v1.LanguageList
+	30,  // 155: api.v1.APIService.GetBMMTranscription:output_type -> api.v1.Transcription
+	133, // 156: api.v1.APIService.SubmitShort:output_type -> api.v1.Void
+	41,  // 157: api.v1.APIService.SubmitShorts:output_type -> api.v1.SubmitShortsResponse
+	30,  // 158: api.v1.APIService.GetShortsTranscript:output_type -> api.v1.Transcription
+	46,  // 159: api.v1.APIService.GetExportConfig:output_type -> api.v1.GetExportConfigResponse
+	49,  // 160: api.v1.APIService.StartExport:output_type -> api.v1.StartExportResponse
+	133, // 161: api.v1.APIService.ExportTimedMetadata:output_type -> api.v1.Void
+	59,  // 162: api.v1.APIService.ResolveAssets:output_type -> api.v1.ResolveAssetsResponse
+	53,  // 163: api.v1.APIService.GetVBExportConfig:output_type -> api.v1.GetVBExportConfigResponse
+	55,  // 164: api.v1.APIService.StartVBExport:output_type -> api.v1.StartVBExportResponse
+	56,  // 165: api.v1.APIService.GetExportDestinations:output_type -> api.v1.ExportDestinationsResponse
+	133, // 166: api.v1.APIService.TriggerCantemoAction:output_type -> api.v1.Void
+	63,  // 167: api.v1.APIService.FinishLiveIngest:output_type -> api.v1.FinishLiveIngestResponse
+	67,  // 168: api.v1.APIService.VaultSearch:output_type -> api.v1.VaultSearchResponse
+	69,  // 169: api.v1.APIService.GetVaultItem:output_type -> api.v1.GetVaultItemResponse
+	72,  // 170: api.v1.APIService.ListEditorialSessions:output_type -> api.v1.ListEditorialSessionsResponse
+	71,  // 171: api.v1.APIService.CreateEditorialSession:output_type -> api.v1.EditorialSession
+	71,  // 172: api.v1.APIService.GetEditorialSession:output_type -> api.v1.EditorialSession
+	71,  // 173: api.v1.APIService.SaveEditorialSession:output_type -> api.v1.EditorialSession
+	133, // 174: api.v1.APIService.SetEditorialPublish:output_type -> api.v1.Void
+	133, // 175: api.v1.APIService.SetEditorialComment:output_type -> api.v1.Void
+	133, // 176: api.v1.APIService.SetEditorialName:output_type -> api.v1.Void
+	133, // 177: api.v1.APIService.SetEditorialDetails:output_type -> api.v1.Void
+	71,  // 178: api.v1.APIService.UpdateEditorialSessionInfo:output_type -> api.v1.EditorialSession
+	133, // 179: api.v1.APIService.DeleteEditorialSession:output_type -> api.v1.Void
+	95,  // 180: api.v1.APIService.ImportEditorialMarkers:output_type -> api.v1.ImportEditorialMarkersResponse
+	95,  // 181: api.v1.APIService.ImportEditorialMarkersFromPlayout:output_type -> api.v1.ImportEditorialMarkersResponse
+	101, // 182: api.v1.APIService.ListPlayoutEvents:output_type -> api.v1.ListPlayoutEventsResponse
+	98,  // 183: api.v1.APIService.GetRecordingWindow:output_type -> api.v1.GetRecordingWindowResponse
+	70,  // 184: api.v1.APIService.AddEditorialMarker:output_type -> api.v1.EditorialMarker
+	133, // 185: api.v1.APIService.SetEditorialMarkerStart:output_type -> api.v1.Void
+	133, // 186: api.v1.APIService.DeleteEditorialMarkers:output_type -> api.v1.Void
+	133, // 187: api.v1.APIService.SetEditorialTitle:output_type -> api.v1.Void
+	71,  // 188: api.v1.APIService.SyncEditorialSessionFromPlayout:output_type -> api.v1.EditorialSession
+	71,  // 189: api.v1.APIService.AttachEditorialRecording:output_type -> api.v1.EditorialSession
+	79,  // 190: api.v1.APIService.ExportEditorialSession:output_type -> api.v1.ExportEditorialSessionResponse
+	82,  // 191: api.v1.APIService.WatchEditorialSession:output_type -> api.v1.EditorialSessionEvent
+	133, // 192: api.v1.APIService.SetEditorialPresence:output_type -> api.v1.Void
+	133, // 193: api.v1.APIService.TakeEditorialSync:output_type -> api.v1.Void
+	83,  // 194: api.v1.APIService.GetServerTime:output_type -> api.v1.ServerTime
+	86,  // 195: api.v1.APIService.ExportEditorialChapters:output_type -> api.v1.ExportEditorialChaptersResponse
+	107, // 196: api.v1.APIService.CreateRoughCut:output_type -> api.v1.RoughCut
+	107, // 197: api.v1.APIService.GetRoughCut:output_type -> api.v1.RoughCut
+	112, // 198: api.v1.APIService.ListRoughCuts:output_type -> api.v1.ListRoughCutsResponse
+	107, // 199: api.v1.APIService.SaveRoughCut:output_type -> api.v1.RoughCut
+	115, // 200: api.v1.APIService.SaveRoughCutToMediabanken:output_type -> api.v1.SaveRoughCutToMediabankenResponse
+	117, // 201: api.v1.APIService.GetRoughCutAsset:output_type -> api.v1.RoughCutAsset
+	121, // 202: api.v1.APIService.ListMediabankenCuts:output_type -> api.v1.ListMediabankenCutsResponse
+	107, // 203: api.v1.APIService.ContinueMediabankenCut:output_type -> api.v1.RoughCut
+	129, // 204: api.v1.APIService.WatchRoughCut:output_type -> api.v1.RoughCutEvent
+	124, // 205: api.v1.APIService.ListIntroOutro:output_type -> api.v1.ListIntroOutroResponse
+	123, // 206: api.v1.APIService.AddIntroOutro:output_type -> api.v1.IntroOutro
+	133, // 207: api.v1.APIService.RemoveIntroOutro:output_type -> api.v1.Void
+	143, // [143:208] is the sub-list for method output_type
+	78,  // [78:143] is the sub-list for method input_type
+	78,  // [78:78] is the sub-list for extension type_name
+	78,  // [78:78] is the sub-list for extension extendee
+	0,   // [0:78] is the sub-list for field type_name
 }
 
 func init() { file_api_v1_api_proto_init() }
@@ -8977,7 +9059,7 @@ func file_api_v1_api_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_v1_api_proto_rawDesc), len(file_api_v1_api_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   129,
+			NumMessages:   130,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

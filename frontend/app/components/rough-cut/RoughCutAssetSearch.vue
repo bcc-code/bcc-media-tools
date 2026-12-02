@@ -3,7 +3,7 @@
 // a link with one in it), see the item's title, length and frame rate, and
 // act on it in the #actions slot. Not a browser of Mediabanken: that stays
 // in Vault (docs/rough-cut-editor-plan.md, decision 19). Used by the intro
-// and outro lists, and meant for Add clips too.
+// and outro lists, Start from a video, and loading another video into Source.
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { RoughCutAsset } from "~~/src/gen/api/v1/api_pb";
 import { framesToDuration } from "~/utils/roughCutTime";
@@ -11,6 +11,8 @@ import { framesToDuration } from "~/utils/roughCutTime";
 const props = defineProps<{
     /** DesignDialog's initialFocus: the VXID box gets focus when it opens */
     initialFocus?: (el: unknown) => void;
+    /** a cut (sequence) is usable too: opening one continues it */
+    allowCuts?: boolean;
 }>();
 
 defineSlots<{
@@ -68,7 +70,8 @@ async function find() {
 const reason = computed(() => {
     const a = asset.value;
     if (!a) return "";
-    if (a.isSequence) return t("roughCut.assetSearch.isCut");
+    if (a.isSequence)
+        return props.allowCuts ? "" : t("roughCut.assetSearch.isCut");
     if (a.unsupported)
         return t(`roughCut.unsupported.${a.unsupported}`, {
             fps: a.frameRate,
@@ -108,32 +111,38 @@ const reason = computed(() => {
             v-if="asset"
             class="border-border-1 flex flex-col gap-3 rounded-xl border p-3"
         >
-            <div class="min-w-0">
-                <p class="text-body-2 text-text-default truncate">
-                    {{ asset.title || asset.VXID }}
-                </p>
-                <p
-                    class="text-caption-1 text-text-hint flex flex-wrap items-center gap-x-2"
-                >
-                    <RoughCutCopyVxid :vxid="asset.VXID" />
-                    <template v-if="!reason">
-                        <span class="font-mono tabular-nums">
-                            {{
-                                framesToDuration(
-                                    asset.durationFrames,
-                                    asset.frameRate,
-                                )
-                            }}
+            <div class="flex min-w-0 items-center gap-3">
+                <RoughCutThumbnail :vxid="asset.VXID" class="w-24" />
+                <div class="min-w-0">
+                    <p class="text-body-2 text-text-default truncate">
+                        {{ asset.title || asset.VXID }}
+                    </p>
+                    <p
+                        class="text-caption-1 text-text-hint flex flex-wrap items-center gap-x-2"
+                    >
+                        <RoughCutCopyVxid :vxid="asset.VXID" />
+                        <span v-if="asset.isSequence && allowCuts">
+                            {{ t("roughCut.assetSearch.cutContinues") }}
                         </span>
-                        <span>
-                            {{
-                                t("roughCut.editor.fps", {
-                                    fps: asset.frameRate,
-                                })
-                            }}
-                        </span>
-                    </template>
-                </p>
+                        <template v-else-if="!reason">
+                            <span class="font-mono tabular-nums">
+                                {{
+                                    framesToDuration(
+                                        asset.durationFrames,
+                                        asset.frameRate,
+                                    )
+                                }}
+                            </span>
+                            <span>
+                                {{
+                                    t("roughCut.editor.fps", {
+                                        fps: asset.frameRate,
+                                    })
+                                }}
+                            </span>
+                        </template>
+                    </p>
+                </div>
             </div>
             <DesignBanner
                 v-if="reason"

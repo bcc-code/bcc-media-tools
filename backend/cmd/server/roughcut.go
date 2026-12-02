@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"sync"
 	"time"
 
@@ -118,11 +119,53 @@ func (r RoughCutAPI) GetRoughCut(ctx context.Context, req *connect.Request[apiv1
 }
 
 func (r RoughCutAPI) loadRoughCut(ctx context.Context, id string) (*connect.Response[apiv1.RoughCut], error) {
-	cut, segs, err := r.readRoughCut(ctx, r.queries, id)
+	draft, err := r.readDraft(ctx, r.queries, id)
 	if err != nil {
 		return nil, roughCutErr(err)
 	}
-	return connect.NewResponse(roughCutToProto(cut, segs)), nil
+	return connect.NewResponse(draft), nil
+}
+
+// readDraft is the whole draft as the editor gets it: with its clips and the
+// videos in its Sources panel (the meeting first).
+func (r RoughCutAPI) readDraft(ctx context.Context, q *editorial.Queries, id string) (*apiv1.RoughCut, error) {
+	cut, segs, err := r.readRoughCut(ctx, q, id)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.ListRoughCutSources(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("list sources: %w", err)
+	}
+	draft := roughCutToProto(cut, segs)
+	sources := make([]*apiv1.RoughCutSource, 0, len(rows))
+	for _, s := range rows {
+		sources = append(sources, &apiv1.RoughCutSource{Vxid: s.Vxid, KeepGaps: s.KeepGaps != 0})
+	}
+	// Drafts saved before the Sources panel have no rows: just the meeting.
+	draft.Sources = panelSources(cut.SourceVxid, sources)
+	return draft, nil
+}
+
+// panelSources is the Sources list as stored: the meeting first (added with
+// Keep gaps on if missing), then the others in the order given, without
+// empty entries or repeats.
+func panelSources(meeting string, sources []*apiv1.RoughCutSource) []*apiv1.RoughCutSource {
+	out := []*apiv1.RoughCutSource{{Vxid: meeting, KeepGaps: true}}
+	seen := map[string]bool{"": true}
+	for _, s := range sources {
+		v := s.GetVxid()
+		if seen[v] {
+			continue
+		}
+		seen[v] = true
+		if v == meeting {
+			out[0] = &apiv1.RoughCutSource{Vxid: meeting, KeepGaps: s.GetKeepGaps()}
+			continue
+		}
+		out = append(out, &apiv1.RoughCutSource{Vxid: v, KeepGaps: s.GetKeepGaps()})
+	}
+	return out
 }
 
 func (r RoughCutAPI) readRoughCut(ctx context.Context, q *editorial.Queries, id string) (editorial.RoughCut, []editorial.RoughCutSegment, error) {
@@ -173,6 +216,9 @@ func (r RoughCutAPI) SaveRoughCut(ctx context.Context, req *connect.Request[apiv
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("segment %d: %w", i+1, err))
 		}
 	}
+	if err := validateSources(msg.GetSources()); err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
 
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -215,7 +261,28 @@ func (r RoughCutAPI) SaveRoughCut(ctx context.Context, req *connect.Request[apiv
 			return nil, roughCutErr(fmt.Errorf("insert segment: %w", err))
 		}
 	}
-	cut, segs, err := r.readRoughCut(ctx, qtx, msg.GetId())
+	cut, err := qtx.GetRoughCut(ctx, msg.GetId())
+	if err != nil {
+		return nil, roughCutErr(err)
+	}
+	if err := qtx.DeleteRoughCutSources(ctx, msg.GetId()); err != nil {
+		return nil, roughCutErr(fmt.Errorf("delete sources: %w", err))
+	}
+	for i, s := range panelSources(cut.SourceVxid, msg.GetSources()) {
+		keep := int64(0)
+		if s.GetKeepGaps() {
+			keep = 1
+		}
+		if err := qtx.InsertRoughCutSource(ctx, editorial.InsertRoughCutSourceParams{
+			RoughCutID: msg.GetId(),
+			Position:   int64(i),
+			Vxid:       s.GetVxid(),
+			KeepGaps:   keep,
+		}); err != nil {
+			return nil, roughCutErr(fmt.Errorf("insert source: %w", err))
+		}
+	}
+	draft, err := r.readDraft(ctx, qtx, msg.GetId())
 	if err != nil {
 		return nil, roughCutErr(err)
 	}
@@ -223,7 +290,28 @@ func (r RoughCutAPI) SaveRoughCut(ctx context.Context, req *connect.Request[apiv
 		return nil, roughCutErr(fmt.Errorf("commit: %w", err))
 	}
 	r.hub.changed(msg.GetId())
-	return connect.NewResponse(roughCutToProto(cut, segs)), nil
+	return connect.NewResponse(draft), nil
+}
+
+// maxRoughCutSources caps the Sources panel: a meeting and a few other
+// videos in practice; the cap keeps a bad client from storing thousands.
+const maxRoughCutSources = 50
+
+// VX- and an id: digits in Mediabanken; letters too in the tests.
+var vxidPattern = regexp.MustCompile(`^VX-[0-9A-Za-z]+$`)
+
+// validateSources checks the Sources list sent with a draft: at most
+// maxRoughCutSources entries, each a VXID (empty entries are dropped later).
+func validateSources(sources []*apiv1.RoughCutSource) error {
+	if len(sources) > maxRoughCutSources {
+		return fmt.Errorf("too many sources (%d, at most %d)", len(sources), maxRoughCutSources)
+	}
+	for i, s := range sources {
+		if v := s.GetVxid(); v != "" && !vxidPattern.MatchString(v) {
+			return fmt.Errorf("source %d: %q is not a VXID", i+1, v)
+		}
+	}
+	return nil
 }
 
 func validateSegment(s *apiv1.RoughCutSegment) error {

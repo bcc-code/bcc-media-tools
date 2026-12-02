@@ -529,7 +529,6 @@
             "savedAs": "Saved to Mediabanken as {vxid}",
             "notSaved": "Not saved to Mediabanken yet",
             "sourceClip": {
-                "heading": "Source",
                 "chapters": "1 chapter | {n} chapters",
                 "drag": "Drag onto the timeline to add it there",
                 "add": "Add the whole video at the end of the cut",
@@ -541,13 +540,12 @@
             "chapterList": {
                 "heading": "Chapters",
                 "partly": "{used} of {total}",
-                "none": "This meeting has no chapters in Mediabanken.",
                 "show": "Show {title} in Source",
                 "clips": "Clip {n} | Clips {n}",
                 "find": "Find {title} in the cut",
                 "gap": "Gap",
                 "keepGaps": "Keep gaps",
-                "keepGapsHint": "Keeps the parts between chapters, each as a clip of its own. On: ticking a chapter also adds the gaps next to it, and unticking takes them out again. Switching it on adds the gaps between chapters in the cut; switching it off takes every gap out.",
+                "keepGapsHint": "Keeps the parts of this video between its chapters, each as a clip of its own. On: ticking a chapter also adds the gaps next to it, and unticking takes them out again. Switching it on adds the gaps between this video's chapters in the cut; switching it off takes its gaps out. Saved with the draft.",
                 "settings": "How chapters go into the cut",
                 "gapAfter": "Gap after {title}",
                 "gapBefore": "Gap before {title}"
@@ -621,12 +619,11 @@
                 "out": "Set out to this frame (O) · clear with {alt}O",
                 "lengthMarked": "Length of the marked part",
                 "lengthWhole": "Nothing marked: the whole video is added",
-                "hint": "Press I and O to mark",
-                "insert": "Insert at playhead",
+                "insertKey": "Insert at playhead (,)",
                 "append": "Add to end",
                 "whatMarked": "the marked part",
                 "whatWhole": "the whole video",
-                "insertHint": "Puts {what} into the cut at the playhead, between two clips (,)",
+                "insertHint": "Puts {what} into the cut at the playhead, between two clips",
                 "appendHint": "Puts {what} after the last clip of the cut"
             }
         },
@@ -650,8 +647,6 @@
         "drafts": {
             "description": "Cuts being worked on. Everyone can open and continue them.",
             "start": "Start from a video",
-            "vxidPlaceholder": "VX-123456",
-            "invalidVxid": "Enter a VXID, like VX-123456.",
             "open": "Open",
             "empty": "No drafts yet. Open a meeting with the Rough cut action in Vault or Mediabanken, or paste its VXID above.",
             "from": "From {vxid}",
@@ -742,7 +737,28 @@
             "find": "Find",
             "invalid": "That doesn't look like a VXID (VX-123456).",
             "failed": "Couldn't look up the item. Try again.",
-            "isCut": "This item is a cut, not a video."
+            "isCut": "This item is a cut, not a video.",
+            "cutContinues": "A cut: opening it continues it."
+        },
+        "sources": {
+            "heading": "Sources",
+            "add": "Add a video",
+            "addShort": "Add",
+            "addHint": "Paste a VXID or a Vault link.",
+            "inList": "Already in Sources",
+            "show": "Show {title} in Source",
+            "remove": "Take {title} out of Sources",
+            "removeHint": "Take it out of Sources (asks first; its clips leave the cut too)",
+            "loading": "Loading…",
+            "failed": "Couldn't load this video",
+            "meeting": "Meeting",
+            "others": "Other videos",
+            "takeOut": {
+                "title": "Take this video out of Sources?",
+                "description": "It has no clips in the cut. Undo brings it back. | Its clip is taken out of the cut too. Undo brings both back. | Its {n} clips are taken out of the cut too. Undo brings them all back.",
+                "cancel": "Cancel",
+                "confirm": "Take out"
+            }
         }
     }
 }

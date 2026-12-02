@@ -152,11 +152,7 @@ func (r RoughCutAPI) watchUntilDone(ctx context.Context, draftID, clientID, emai
 
 	sendDraft := func() error {
 		draft, err := r.hub.current(draftID, func() (*apiv1.RoughCut, error) {
-			cut, segs, err := r.readRoughCut(ctx, r.queries, draftID)
-			if err != nil {
-				return nil, err
-			}
-			return roughCutToProto(cut, segs), nil
+			return r.readDraft(ctx, r.queries, draftID)
 		})
 		if err != nil {
 			return roughCutErr(err)

@@ -26,6 +26,14 @@ export interface TimelineChapter {
     outFrames: bigint;
 }
 
+/** A source in the Sources panel (the meeting or another video) with its
+ * chapters, in frames of its own frame rate. */
+export interface SourceChapters {
+    vxid: string;
+    chapters: readonly TimelineChapter[];
+    fps: number;
+}
+
 /**
  * Splits clip index at source frame `frame`. Both parts keep the clip's
  * chapter. Unchanged (the same array) unless the frame is strictly inside.

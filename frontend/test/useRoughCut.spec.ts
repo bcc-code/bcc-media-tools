@@ -291,6 +291,120 @@ describe("title", () => {
     });
 });
 
+describe("sources", () => {
+    type SourcesRequest = SaveRequest & {
+        sources: { vxid: string; keepGaps: boolean }[];
+    };
+    const sent = (rc: ReturnType<typeof setup>, call = 0) =>
+        (rc.saveRoughCut.mock.calls[call]![0] as SourcesRequest).sources;
+
+    it("adds videos once each, as undo steps, saved after the meeting", async () => {
+        const rc = setup();
+        expect(rc.addSource("VX-B")).toBe(true);
+        expect(rc.addSource("VX-B")).toBe(false);
+        expect(rc.addSource("VX-M")).toBe(false);
+        expect(rc.addSource("VX-C")).toBe(true);
+        expect(rc.otherSources.value).toEqual(["VX-B", "VX-C"]);
+        await settled();
+        // The meeting first; Keep gaps on by default.
+        expect(sent(rc)).toEqual([
+            { vxid: "VX-M", keepGaps: true },
+            { vxid: "VX-B", keepGaps: true },
+            { vxid: "VX-C", keepGaps: true },
+        ]);
+        rc.undo();
+        expect(rc.otherSources.value).toEqual(["VX-B"]);
+        rc.redo();
+        expect(rc.otherSources.value).toEqual(["VX-B", "VX-C"]);
+    });
+
+    it("takes a video out with its clips, as one undo step", () => {
+        const rc = setup();
+        rc.addSource("VX-B");
+        rc.addSource("VX-C");
+        const fromB = { ...seg(0, 10), VXID: "VX-B" } as RoughCutSegment;
+        const meeting = rc.segments.value;
+        rc.apply([meeting[0]!, fromB, meeting[1]!]);
+        const withB = rc.segments.value;
+
+        expect(rc.takeOutSource("VX-B")).toBe(true);
+        expect(rc.takeOutSource("VX-B")).toBe(false);
+        expect(rc.otherSources.value).toEqual(["VX-C"]);
+        expect(rc.segments.value).toEqual(meeting);
+
+        // Undo brings both back, in their places.
+        rc.undo();
+        expect(rc.otherSources.value).toEqual(["VX-B", "VX-C"]);
+        expect(rc.segments.value).toBe(withB);
+        rc.redo();
+        expect(rc.otherSources.value).toEqual(["VX-C"]);
+    });
+
+    it("keeps a video listed when its clips are deleted", () => {
+        const rc = setup();
+        const fromF = { ...seg(0, 10), VXID: "VX-F" } as RoughCutSegment;
+        const meeting = rc.segments.value;
+        rc.apply([...meeting, fromF]);
+        expect(rc.otherSources.value).toEqual(["VX-F"]);
+        rc.apply(meeting);
+        expect(rc.otherSources.value).toEqual(["VX-F"]);
+        // Undoing the clip that brought it in takes it away again.
+        rc.undo();
+        rc.undo();
+        expect(rc.otherSources.value).toEqual([]);
+    });
+
+    it("switches Keep gaps per source with its clips, as one undo step", async () => {
+        const rc = setup();
+        rc.addSource("VX-B");
+        const before = rc.segments.value;
+        const withoutGap = [before[0]!];
+        expect(rc.setKeepGaps("VX-M", false, withoutGap)).toBe(true);
+        expect(rc.keepGaps("VX-M")).toBe(false);
+        expect(rc.keepGaps("VX-B")).toBe(true);
+        expect(rc.segments.value).toEqual(withoutGap);
+        await settled();
+        expect(sent(rc).map((s) => s.keepGaps)).toEqual([false, true]);
+
+        rc.undo();
+        expect(rc.keepGaps("VX-M")).toBe(true);
+        expect(rc.segments.value).toBe(before);
+        rc.redo();
+        expect(rc.keepGaps("VX-M")).toBe(false);
+        expect(rc.segments.value).toEqual(withoutGap);
+        // Undo doesn't take the source off the panel.
+        rc.undo();
+        expect(rc.otherSources.value).toEqual(["VX-B"]);
+    });
+
+    it("saves the videos the cut has clips from, not the intro", async () => {
+        const rc = setup();
+        const fromF = { ...seg(0, 10), VXID: "VX-F" } as RoughCutSegment;
+        const intro = { ...seg(0, 10), VXID: "VX-I" } as RoughCutSegment;
+        rc.apply([...rc.segments.value, fromF, intro]);
+        await settled();
+        expect(sent(rc)).toEqual([
+            { vxid: "VX-M", keepGaps: true },
+            { vxid: "VX-F", keepGaps: true },
+        ]);
+    });
+
+    it("takes them from a draft saved elsewhere", () => {
+        const rc = setup();
+        rc.receive({
+            ...draft(),
+            version: 9n,
+            sources: [
+                { vxid: "VX-M", keepGaps: false },
+                { vxid: "VX-D", keepGaps: true },
+            ],
+        } as unknown as RoughCut);
+        expect(rc.otherSources.value).toEqual(["VX-D"]);
+        expect(rc.keepGaps("VX-M")).toBe(false);
+        expect(rc.keepGaps("VX-D")).toBe(true);
+    });
+});
+
 describe("flush", () => {
     it("saves pending edits at once and reports saved", async () => {
         const rc = setup();

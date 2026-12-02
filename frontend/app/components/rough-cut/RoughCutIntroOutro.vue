@@ -305,26 +305,30 @@ function optionsOf(kind: Kind): Option[] {
             <div
                 role="radiogroup"
                 :aria-labelledby="`rce-${kind}-heading`"
-                class="flex flex-col gap-0.5"
+                class="flex flex-col gap-1.5"
             >
                 <div
                     v-for="opt in optionsOf(kind)"
                     :key="opt.key"
                     :data-io-row="opt.key"
-                    class="group flex flex-wrap items-center gap-x-1 rounded-lg transition-colors has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-[var(--color-focus-ring)]"
+                    class="group relative flex flex-wrap items-center rounded-lg border transition-colors has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-[var(--color-focus-ring)]"
                     :class="
                         chosen(kind) === opt.vxid
-                            ? 'bg-primary-contrast/15 ring-primary-contrast/50 ring-1 ring-inset'
-                            : 'hover:bg-surface-indent'
+                            ? 'bg-primary-contrast/15 border-primary-contrast/70'
+                            : 'border-border-1 hover:bg-surface-indent'
                     "
                 >
+                    <!-- The box is the choice: a radio underneath (arrow
+                         keys, screen readers), no circle drawn. The chosen
+                         one has the accent border and a check. -->
                     <label
-                        class="flex min-w-0 grow basis-0 items-start gap-2.5 px-2 py-2"
-                        :class="
+                        class="flex min-w-0 grow basis-0 items-center gap-2.5"
+                        :class="[
+                            opt.vxid ? 'p-1.5' : 'px-2.5 py-1.5',
                             disabled
                                 ? 'cursor-not-allowed opacity-60'
-                                : 'cursor-pointer'
-                        "
+                                : 'cursor-pointer',
+                        ]"
                         @click="leaveAfterClick"
                     >
                         <input
@@ -335,26 +339,27 @@ function optionsOf(kind: Kind): Option[] {
                             :disabled="disabled"
                             @change="choose(kind, opt.vxid)"
                         />
-                        <!-- The radio, drawn: a ring, filled when chosen. -->
-                        <span
-                            aria-hidden="true"
-                            class="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border-2 transition-colors"
-                            :class="
-                                chosen(kind) === opt.vxid
-                                    ? 'border-primary-contrast'
-                                    : 'border-text-hint group-hover:border-text-muted'
-                            "
-                        >
+                        <span v-if="opt.vxid" class="relative shrink-0">
+                            <RoughCutThumbnail :vxid="opt.vxid" class="w-28" />
                             <span
                                 v-if="chosen(kind) === opt.vxid"
-                                class="bg-primary-contrast size-2 rounded-full"
-                            />
+                                aria-hidden="true"
+                                class="bg-surface-raise text-primary-contrast absolute top-1 left-1 flex size-5 items-center justify-center rounded-full"
+                            >
+                                <Icon name="tabler:check" class="size-3.5" />
+                            </span>
                         </span>
+                        <Icon
+                            v-else-if="chosen(kind) === opt.vxid"
+                            name="tabler:check"
+                            class="text-primary-contrast size-4 shrink-0"
+                            aria-hidden="true"
+                        />
                         <span class="flex min-w-0 grow flex-col gap-0.5">
                             <span
                                 class="text-body-3 line-clamp-2 [overflow-wrap:anywhere]"
                                 :class="
-                                    opt.vxid
+                                    opt.vxid || chosen(kind) === opt.vxid
                                         ? 'text-text-default'
                                         : 'text-text-muted'
                                 "
@@ -383,11 +388,12 @@ function optionsOf(kind: Kind): Option[] {
                         v-if="opt.entry && canManage"
                         :content="t('roughCut.introOutro.removeHint')"
                     >
-                        <!-- Just the icon, no background: it turns red on
-                             hover, as removing is what it does. -->
+                        <!-- Over the box's corner, on its own background so
+                             it can cover the title; it turns red on hover,
+                             as removing is what it does. -->
                         <button
                             type="button"
-                            class="text-text-hint hover:text-semantic-error aria-expanded:text-semantic-error ds-focus-ring mt-1.5 mr-1.5 flex cursor-pointer self-start rounded-md p-1 opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100"
+                            class="text-text-hint hover:text-semantic-error aria-expanded:text-semantic-error ds-focus-ring bg-surface-raise absolute top-1 right-1 flex cursor-pointer rounded-md p-1 opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100"
                             :aria-label="
                                 t('roughCut.introOutro.removeNamed', {
                                     title: opt.title,

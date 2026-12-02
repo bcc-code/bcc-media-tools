@@ -1,7 +1,10 @@
 // The clips of a rough cut while it is edited: undo/redo and saving.
 //
-// Every edit replaces the list of clips (see utils/roughCutTimeline.ts) or
-// the intro or outro, so undo keeps what each edit replaced. Edits are
+// Every edit replaces the list of clips (see utils/roughCutTimeline.ts), the
+// intro or outro, or a source's "Keep gaps" (with the gaps it adds or takes
+// out), so undo keeps what each edit replaced. Adding a video to the
+// Sources panel or taking one out is an undo step too. A video stays in the
+// panel once the cut has clips from it, also after they are deleted. Edits are
 // saved to the draft quietly, shortly after the last one (SaveRoughCut with
 // the version last saved).
 //
@@ -23,6 +26,10 @@ type Snapshot = {
     segments: RoughCutSegment[];
     intro: string;
     outro: string;
+    /** Keep gaps per source VXID; a source not in it keeps them */
+    keepGaps: Record<string, boolean>;
+    /** the videos besides the meeting in the Sources panel */
+    sources: string[];
 };
 
 export type UseRoughCutOptions = {
@@ -54,6 +61,12 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
     const title = ref("");
     const introVxid = ref("");
     const outroVxid = ref("");
+    /** the meeting: first in the Sources panel */
+    let meetingVxid = "";
+    /** the videos besides the meeting in the Sources panel */
+    const otherSources = shallowRef<string[]>([]);
+    /** Keep gaps per source; a source not in it keeps them (the default) */
+    const keepGapsOf = shallowRef<Record<string, boolean>>({});
 
     const past = shallowRef<Snapshot[]>([]);
     const future = shallowRef<Snapshot[]>([]);
@@ -84,6 +97,14 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
         title.value = draft.title;
         introVxid.value = draft.introVxid;
         outroVxid.value = draft.outroVxid;
+        meetingVxid = draft.sourceVxid;
+        otherSources.value = draft.sources
+            .map((s) => s.vxid)
+            .filter((v) => v !== draft.sourceVxid);
+        keepGapsOf.value = Object.fromEntries(
+            draft.sources.map((s) => [s.vxid, s.keepGaps]),
+        );
+        listClipSources();
         pending = undefined;
         past.value = [];
         future.value = [];
@@ -100,6 +121,8 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
             segments: segments.value,
             intro: introVxid.value,
             outro: outroVxid.value,
+            keepGaps: keepGapsOf.value,
+            sources: otherSources.value,
         };
     }
 
@@ -107,6 +130,32 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
         segments.value = s.segments;
         introVxid.value = s.intro;
         outroVxid.value = s.outro;
+        keepGapsOf.value = s.keepGaps;
+        otherSources.value = s.sources;
+        listClipSources();
+    }
+
+    /**
+     * Puts every video the cut has clips from (not the meeting, intro or
+     * outro) in the Sources panel, at the end. It stays there when its clips
+     * are deleted; only taking it out (takeOutSource) removes it.
+     */
+    function listClipSources() {
+        const skip = new Set([
+            meetingVxid,
+            introVxid.value,
+            outroVxid.value,
+            ...otherSources.value,
+        ]);
+        const added: string[] = [];
+        for (const s of segments.value) {
+            if (!skip.has(s.VXID)) {
+                skip.add(s.VXID);
+                added.push(s.VXID);
+            }
+        }
+        if (added.length)
+            otherSources.value = [...otherSources.value, ...added];
     }
 
     /** Remembers the cut as it is now, before an edit (one undo step). */
@@ -124,6 +173,7 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
         if (next === segments.value) return false;
         remember();
         segments.value = next;
+        listClipSources();
         keepSelection(select);
         changed();
         return true;
@@ -175,6 +225,64 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
         if (t === title.value) return;
         title.value = t;
         changed();
+    }
+
+    /** Adds a video to the Sources panel (at the end; once), as one undo
+     * step. */
+    function addSource(vxid: string): boolean {
+        if (!vxid || vxid === meetingVxid || otherSources.value.includes(vxid))
+            return false;
+        remember();
+        otherSources.value = [...otherSources.value, vxid];
+        changed();
+        return true;
+    }
+
+    /** The videos in the Sources panel, as saved: the meeting first. */
+    function panelVxids(): string[] {
+        return [meetingVxid, ...otherSources.value];
+    }
+
+    /** Whether a source's gaps go into the cut (on by default). */
+    function keepGaps(vxid: string): boolean {
+        return keepGapsOf.value[vxid] ?? true;
+    }
+
+    /**
+     * Switches a source's "Keep gaps", with `next` the clips with its gaps
+     * added or taken out, as one undo step (undo restores both).
+     */
+    function setKeepGaps(
+        vxid: string,
+        on: boolean,
+        next: RoughCutSegment[],
+        select?: number,
+    ): boolean {
+        if (keepGaps(vxid) === on && next === segments.value) return false;
+        remember();
+        keepGapsOf.value = { ...keepGapsOf.value, [vxid]: on };
+        segments.value = next;
+        listClipSources();
+        keepSelection(select);
+        changed();
+        return true;
+    }
+
+    /**
+     * Takes a video out of the Sources panel and its clips out of the cut,
+     * as one undo step (undo brings both back, in their places).
+     */
+    function takeOutSource(vxid: string): boolean {
+        if (!otherSources.value.includes(vxid)) return false;
+        remember();
+        const rest = segments.value.filter((s) => s.VXID !== vxid);
+        if (rest.length !== segments.value.length) {
+            segments.value = rest;
+            keepSelection(-1);
+        }
+        otherSources.value = otherSources.value.filter((v) => v !== vxid);
+        changed();
+        return true;
     }
 
     function changed() {
@@ -248,6 +356,10 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
             introVxid: introVxid.value,
             outroVxid: outroVxid.value,
             segments: segments.value,
+            sources: panelVxids().map((vxid) => ({
+                vxid,
+                keepGaps: keepGaps(vxid),
+            })),
         });
         inflight = req.catch(() => undefined);
         try {
@@ -319,6 +431,15 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
         outroVxid: readonly(outroVxid),
         setIntro,
         setOutro,
+        /** the videos besides the meeting in the Sources panel; change them
+         * with addSource / takeOutSource */
+        otherSources: computed(() => otherSources.value),
+        addSource,
+        takeOutSource,
+        /** Keep gaps of a source (reactive: it reads a ref); change it with
+         * setKeepGaps */
+        keepGaps,
+        setKeepGaps,
         apply,
         undo,
         redo,

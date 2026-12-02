@@ -13,7 +13,8 @@ import type {
     RoughCutSegment,
 } from "~~/src/gen/api/v1/api_pb";
 import type { Playhead, ProgramBookend } from "~/utils/roughCutProgram";
-import type { TimelineChapter } from "~/utils/roughCutTimeline";
+import type { SourceChapters, TimelineChapter } from "~/utils/roughCutTimeline";
+import type { SourceEntry } from "~/components/rough-cut/RoughCutSources.vue";
 
 const { t, locale } = useI18n();
 const api = useAPI();
@@ -208,13 +209,15 @@ const draftStatusIcon = {
     error: "tabler:cloud-off",
 } as const;
 
-// Every item the cut uses besides the meeting, loaded once each.
+// Every item the cut uses besides the meeting, and the other videos in the
+// Sources panel, loaded once each.
 const otherVxids = computed(() => {
     if (!draft.value) return [];
     const all = [
         cut.introVxid.value,
         cut.outroVxid.value,
         ...cut.segments.value.map((s) => s.VXID),
+        ...cut.otherSources.value,
     ];
     return [...new Set(all)].filter(
         (v) => v !== "" && v !== draft.value?.sourceVxid,
@@ -235,6 +238,98 @@ watch(otherVxids, (vxids) => {
         }),
     );
 });
+
+// ── Sources ───────────────────────────────────────────────
+// The Sources panel: the meeting, then the other videos (added with "+",
+// or brought in by clips; useRoughCut keeps the list, saved with the
+// draft). A video stays when its clips are deleted (its + comes back).
+// Every video but the meeting can be taken out with ×, after asking; its
+// clips leave the cut too, as one undo step.
+const sources = computed<SourceEntry[]>(() => {
+    const meeting = draft.value?.sourceVxid ?? "";
+    if (!meeting) return [];
+    return [meeting, ...cut.otherSources.value].map((vxid) => ({
+        vxid,
+        asset: assetOf(vxid),
+        failed: failedAssets.value.includes(vxid),
+        removable: vxid !== meeting,
+        keepGaps: cut.keepGaps(vxid),
+    }));
+});
+// The chapters of every source, for the timeline's chapter lane.
+const sourceChapters = computed<SourceChapters[]>(() =>
+    sources.value.flatMap((s) =>
+        s.asset
+            ? [
+                  {
+                      vxid: s.vxid,
+                      chapters: s.asset.chapters,
+                      fps: s.asset.frameRate,
+                  },
+              ]
+            : [],
+    ),
+);
+
+// What plays in Source: the meeting ("") or another video in the panel.
+const sourceVxid = ref("");
+// A video that leaves the panel some other way than × (undoing its adding,
+// a draft saved elsewhere) leaves Source too: back to the meeting.
+watch(cut.otherSources, (list) => {
+    if (sourceVxid.value && !list.includes(sourceVxid.value))
+        sourceVxid.value = "";
+});
+const sourceAsset = computed(() =>
+    sourceVxid.value ? assetOf(sourceVxid.value) : asset.value,
+);
+
+/** Shows a source in the Source player, at sec (seconds in its file). */
+async function showSource(vxid: string, sec?: number) {
+    sourceVxid.value = vxid === draft.value?.sourceVxid ? "" : vxid;
+    playerMode.value = "source";
+    if (sec === undefined) return;
+    await nextTick();
+    player.value?.seekSource(sec);
+}
+
+/** Adds a video found by VXID to the Sources panel and shows it. */
+function addSource(a: RoughCutAsset) {
+    if (a.VXID === draft.value?.sourceVxid) return;
+    // Known now: no second lookup.
+    requested.add(a.VXID);
+    otherAssets.value = { ...otherAssets.value, [a.VXID]: a };
+    failedAssets.value = failedAssets.value.filter((v) => v !== a.VXID);
+    cut.addSource(a.VXID);
+    void showSource(a.VXID);
+}
+
+/** Asks before taking a video out of Sources (and its clips out of the
+ * cut). */
+function removeSource(vxid: string) {
+    pendingRemove.value = {
+        vxid,
+        title: assetOf(vxid)?.title || vxid,
+        clips: cut.segments.value.filter((s) => s.VXID === vxid).length,
+    };
+}
+
+const pendingRemove = ref<{ vxid: string; title: string; clips: number }>();
+const confirmRemoveOpen = computed({
+    get: () => pendingRemove.value !== undefined,
+    set: (open) => {
+        if (!open) pendingRemove.value = undefined;
+    },
+});
+
+/**
+ * Takes a video out of Sources and its clips out of the cut, as one undo
+ * step. Source goes back to the meeting if it played there.
+ */
+function takeOut(vxid: string) {
+    pendingRemove.value = undefined;
+    cut.takeOutSource(vxid);
+    if (sourceVxid.value === vxid) sourceVxid.value = "";
+}
 
 function assetOf(vxid: string): RoughCutAsset | undefined {
     return vxid === draft.value?.sourceVxid
@@ -298,18 +393,20 @@ const hoveredClip = ref(-1);
 watch(cut.segments, () => (hoveredClip.value = -1));
 
 /** Selects clip clipIndex and shows where the chapter starts in it. */
-function findChapter(clipIndex: number, chapter: TimelineChapter) {
+function findChapter(
+    clipIndex: number,
+    chapter: TimelineChapter,
+    vxid: string,
+) {
     cut.selected.value = clipIndex;
     const sec = chapterStartInClip(
         program.value,
         clipIndex,
         chapter,
-        asset.value?.frameRate ?? 0,
+        assetOf(vxid)?.frameRate ?? 0,
     );
     if (sec !== undefined) seekProgram(sec);
 }
-
-const chapters = computed(() => asset.value?.chapters ?? []);
 
 /**
  * Inserts clips (the source, from + or a drop) into gap `at`, the first
@@ -364,13 +461,6 @@ function confirmAdd() {
     const p = pendingAdd.value;
     pendingAdd.value = undefined;
     if (p) insertNow(p);
-}
-
-/** Shows the meeting at sec (seconds in the file) in the Source player. */
-async function showSource(sec: number) {
-    playerMode.value = "source";
-    await nextTick();
-    player.value?.seekSource(sec);
 }
 
 // The cut is shown at the meeting's frame rate.
@@ -590,9 +680,9 @@ const panel =
                 class="grid min-h-0 grow grid-cols-1 gap-3 p-3 md:grid-cols-[18rem_1fr_16rem] md:grid-rows-[1fr_15rem]"
             >
                 <section :class="[panel, 'md:min-h-0']">
-                    <RoughCutSourcePanel
-                        :asset="asset"
-                        :vxid="draft.sourceVxid"
+                    <RoughCutSources
+                        :sources="sources"
+                        :current="sourceAsset?.VXID ?? ''"
                         :clips="cut.segments.value"
                         :disabled="!!(errorText || unsupported)"
                         :highlight-clip="hoveredClip"
@@ -602,6 +692,9 @@ const panel =
                         @show="showSource"
                         @find="findChapter"
                         @highlight="highlighted = $event"
+                        @add-source="addSource"
+                        @keep-gaps="cut.setKeepGaps"
+                        @remove-source="removeSource"
                     />
                 </section>
                 <section :class="[panel, 'min-h-80']">
@@ -609,10 +702,13 @@ const panel =
                         ref="player"
                         v-model:mode="playerMode"
                         :playhead="playhead"
-                        :source="asset"
+                        :source="sourceAsset"
                         :program="program"
                         :program-fps="fps"
                         :can-add="!(errorText || unsupported)"
+                        :source-keep-gaps="
+                            cut.keepGaps(sourceAsset?.VXID ?? '')
+                        "
                         @add="addFromSource"
                     />
                 </section>
@@ -637,9 +733,7 @@ const panel =
                         :clips="cut.segments.value"
                         :fps="fps"
                         :playhead="playhead"
-                        :meeting-vxid="draft.sourceVxid"
-                        :chapters="chapters"
-                        :chapter-fps="asset?.frameRate ?? 0"
+                        :sources="sourceChapters"
                         :titles="cutItems.titles"
                         :source-frames="cutItems.sourceFrames"
                         :can-undo="cut.canUndo.value"
@@ -674,6 +768,47 @@ const panel =
                             :ref="initialFocus"
                             :label="t('roughCut.editor.alreadyIn.add')"
                             @click="confirmAdd"
+                        />
+                    </div>
+                </template>
+            </DesignDialog>
+            <DesignDialog
+                v-model:open="confirmRemoveOpen"
+                size="sm"
+                icon="tabler:trash"
+                icon-variant="warning"
+                :title="t('roughCut.sources.takeOut.title')"
+            >
+                <!-- The file name on a line of its own: names are long and
+                     have no spaces, so they wrap anywhere. -->
+                <template #default="{ initialFocus }">
+                    <p
+                        class="bg-surface-indent text-body-3 text-text-default -mt-2 mb-3 line-clamp-2 rounded-lg px-3 py-2 [overflow-wrap:anywhere]"
+                        :title="pendingRemove?.title"
+                    >
+                        {{ pendingRemove?.title }}
+                    </p>
+                    <p class="text-body-3 text-text-muted mb-5">
+                        {{
+                            t(
+                                "roughCut.sources.takeOut.description",
+                                { n: pendingRemove?.clips ?? 0 },
+                                pendingRemove?.clips ?? 0,
+                            )
+                        }}
+                    </p>
+                    <div class="flex justify-end gap-3">
+                        <DesignButton
+                            variant="secondary"
+                            :label="t('roughCut.sources.takeOut.cancel')"
+                            @click="confirmRemoveOpen = false"
+                        />
+                        <DesignButton
+                            :ref="initialFocus"
+                            :label="t('roughCut.sources.takeOut.confirm')"
+                            @click="
+                                pendingRemove && takeOut(pendingRemove.vxid)
+                            "
                         />
                     </div>
                 </template>

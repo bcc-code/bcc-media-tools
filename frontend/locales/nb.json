@@ -529,7 +529,6 @@
             "savedAs": "Lagret i Mediabanken som {vxid}",
             "notSaved": "Ikke lagret i Mediabanken ennå",
             "sourceClip": {
-                "heading": "Kilde",
                 "chapters": "1 kapittel | {n} kapitler",
                 "drag": "Dra til tidslinjen for å legge den inn der",
                 "add": "Legg hele videoen til på slutten av klippen",
@@ -541,13 +540,12 @@
             "chapterList": {
                 "heading": "Kapitler",
                 "partly": "{used} av {total}",
-                "none": "Dette møtet har ingen kapitler i Mediabanken.",
                 "show": "Vis {title} i Kilde",
                 "clips": "Klipp {n} | Klipp {n}",
                 "find": "Finn {title} i klippen",
                 "gap": "Mellomrom",
                 "keepGaps": "Behold mellomrom",
-                "keepGapsHint": "Beholder delene mellom kapitlene, hver som et eget klipp. På: når du krysser av et kapittel, legges mellomrommene ved siden av inn, og fjerner du haken, tas de ut igjen. Slår du det på, legges mellomrommene mellom kapitlene i klippen inn; slår du det av, tas alle mellomrom ut.",
+                "keepGapsHint": "Beholder delene av denne videoen mellom kapitlene, hver som et eget klipp. På: når du krysser av et kapittel, legges mellomrommene ved siden av inn, og fjerner du haken, tas de ut igjen. Slår du det på, legges mellomrommene mellom denne videoens kapitler i klippen inn; slår du det av, tas mellomrommene dens ut. Lagres med utkastet.",
                 "settings": "Hvordan kapitler legges inn",
                 "gapAfter": "Mellomrom etter {title}",
                 "gapBefore": "Mellomrom før {title}"
@@ -621,12 +619,11 @@
                 "out": "Sett slutt til dette bildet (O) · fjern med {alt}O",
                 "lengthMarked": "Lengden på den merkede delen",
                 "lengthWhole": "Ingenting er merket: hele videoen legges til",
-                "hint": "Trykk I og O for å merke",
-                "insert": "Sett inn ved spillehodet",
+                "insertKey": "Sett inn ved spillehodet (,)",
                 "append": "Legg til på slutten",
                 "whatMarked": "den merkede delen",
                 "whatWhole": "hele videoen",
-                "insertHint": "Setter {what} inn i klippen ved spillehodet, mellom to klipp (,)",
+                "insertHint": "Setter {what} inn i klippen ved spillehodet, mellom to klipp",
                 "appendHint": "Setter {what} etter det siste klippet i klippen"
             }
         },
@@ -650,8 +647,6 @@
         "drafts": {
             "description": "Klipp som er under arbeid. Alle kan åpne og fortsette dem.",
             "start": "Start fra en video",
-            "vxidPlaceholder": "VX-123456",
-            "invalidVxid": "Skriv inn en VXID, som VX-123456.",
             "open": "Åpne",
             "empty": "Ingen utkast ennå. Åpne et møte med Grovklipp-handlingen i Vault eller Mediabanken, eller lim inn VXID-en over.",
             "from": "Fra {vxid}",
@@ -742,7 +737,28 @@
             "find": "Finn",
             "invalid": "Det ser ikke ut som en VXID (VX-123456).",
             "failed": "Kunne ikke slå opp objektet. Prøv igjen.",
-            "isCut": "Dette objektet er et klipp, ikke en video."
+            "isCut": "Dette objektet er et klipp, ikke en video.",
+            "cutContinues": "En klipp: åpner du den, fortsetter du på den."
+        },
+        "sources": {
+            "heading": "Kilder",
+            "add": "Legg til en video",
+            "addShort": "Legg til",
+            "addHint": "Lim inn en VXID eller en Vault-lenke.",
+            "inList": "Allerede i Kilder",
+            "show": "Vis {title} i Kilde",
+            "remove": "Ta {title} ut av Kilder",
+            "removeHint": "Ta den ut av Kilder (spør først; klippene dens tas ut av klippen også)",
+            "loading": "Laster …",
+            "failed": "Fikk ikke lastet denne videoen",
+            "meeting": "Møtet",
+            "others": "Andre videoer",
+            "takeOut": {
+                "title": "Ta denne videoen ut av Kilder?",
+                "description": "Den har ingen klipp i klippen. Angre henter den tilbake. | Klippet dens tas ut av klippen også. Angre henter begge tilbake. | De {n} klippene dens tas ut av klippen også. Angre henter alt tilbake.",
+                "cancel": "Avbryt",
+                "confirm": "Ta ut"
+            }
         }
     }
 }

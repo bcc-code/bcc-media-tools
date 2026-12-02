@@ -55,12 +55,10 @@ useEventListener(
     },
 );
 
-const vxid = ref("");
-const vxidInvalid = ref(false);
-async function startFrom() {
-    const id = extractVXIDs(vxid.value)[0];
-    vxidInvalid.value = !id;
-    if (!id) return;
+// Found by VXID first (title, thumbnail, length), then opened: open.vue
+// makes or continues the draft, as from the Rough cut action. A cut opens
+// too: that continues it.
+async function startFrom(id: string) {
     await navigateTo({ path: "/rough-cut/open", query: { id } });
 }
 
@@ -84,27 +82,29 @@ function editingNow(d: RoughCut): string {
             </p>
         </div>
 
-        <form
-            class="bg-surface-raise gradient-border flex flex-wrap items-end gap-3 rounded-2xl p-4"
-            @submit.prevent="startFrom"
+        <section
+            class="bg-surface-raise gradient-border flex flex-col gap-3 rounded-2xl p-4"
+            aria-labelledby="rce-start-heading"
         >
-            <DesignInput
-                v-model="vxid"
-                class="min-w-56 grow"
-                :label="t('roughCut.drafts.start')"
-                :placeholder="t('roughCut.drafts.vxidPlaceholder')"
-                :invalid="vxidInvalid"
-                :error-text="t('roughCut.drafts.invalidVxid')"
-                @update:model-value="vxidInvalid = false"
-            />
-            <DesignButton
-                type="submit"
-                icon="tabler:scissors"
-                :class="vxidInvalid ? 'mb-6' : ''"
+            <h2
+                id="rce-start-heading"
+                class="text-body-2 text-text-default font-medium"
             >
-                {{ t("roughCut.drafts.open") }}
-            </DesignButton>
-        </form>
+                {{ t("roughCut.drafts.start") }}
+            </h2>
+            <RoughCutAssetSearch allow-cuts>
+                <template #actions="{ asset, usable }">
+                    <div class="flex justify-end">
+                        <DesignButton
+                            icon="tabler:scissors"
+                            :label="t('roughCut.drafts.open')"
+                            :disabled="!usable"
+                            @click="startFrom(asset.VXID)"
+                        />
+                    </div>
+                </template>
+            </RoughCutAssetSearch>
+        </section>
 
         <div
             v-if="loading"

@@ -37,7 +37,7 @@ import {
     snapTime,
     splitClip,
     trimClip,
-    type TimelineChapter,
+    type SourceChapters,
 } from "~/utils/roughCutTimeline";
 
 interface Props {
@@ -47,10 +47,9 @@ interface Props {
     fps: number;
     /** the playhead, shared with the player */
     playhead: Playhead;
-    meetingVxid: string;
-    chapters: readonly TimelineChapter[];
-    /** frame rate the chapters are in (the meeting's) */
-    chapterFps: number;
+    /** the chapters of every source (the meeting and the other videos in
+     * the Sources panel), each in its own frame rate */
+    sources: readonly SourceChapters[];
     /** titles of the items in the cut, by VXID */
     titles: Record<string, string>;
     /** length in frames of each item in the cut, by VXID (for trimming) */
@@ -219,15 +218,18 @@ const ticks = computed(() => {
 // ---- Lanes -----------------------------------------------------------------
 
 const chapterTitles = computed(
-    () => new Map(props.chapters.map((c) => [c.id, c.title])),
+    () =>
+        new Map(
+            props.sources.flatMap((s) =>
+                s.chapters.map((c): [string, string] => [c.id, c.title]),
+            ),
+        ),
 );
+const sourceOf = computed(() => new Map(props.sources.map((s) => [s.vxid, s])));
 
 const spans = computed(() =>
-    chapterSpans(
-        props.program,
-        props.meetingVxid,
-        [...props.chapters],
-        props.chapterFps,
+    props.sources.flatMap((s) =>
+        chapterSpans(props.program, s.vxid, [...s.chapters], s.fps),
     ),
 );
 
@@ -239,9 +241,9 @@ const items = computed(() =>
             !!clip &&
             isGapClip(
                 clip,
-                props.meetingVxid,
-                props.chapters,
-                props.chapterFps,
+                clip.VXID,
+                sourceOf.value.get(clip.VXID)?.chapters ?? [],
+                sourceOf.value.get(clip.VXID)?.fps ?? 0,
             );
         const title =
             e.kind !== "clip"
@@ -452,14 +454,17 @@ function trimFrame(d: Extract<Drag, { kind: "trim" }>, sec: number): number {
     // the playhead, clip edges, and the chapters' own starts and ends
     const targets = [time.value];
     for (const e of props.program.entries) targets.push(e.startSec, e.endSec);
-    targets.push(
-        ...chapterEdges(
-            entry,
-            props.meetingVxid,
-            [...props.chapters],
-            props.chapterFps,
-        ),
-    );
+    const source = sourceOf.value.get(entry.vxid);
+    if (source) {
+        targets.push(
+            ...chapterEdges(
+                entry,
+                source.vxid,
+                [...source.chapters],
+                source.fps,
+            ),
+        );
+    }
     const snapped = snapTime(sec, targets, SNAP_PX / pxPerSec.value);
     const frame =
         entry.inFrame + Math.round((snapped - entry.startSec) * entry.fps);
@@ -684,7 +689,7 @@ onKeyStroke("Escape", () => {
             >
                 {{
                     t(
-                        chapters.length
+                        sources.some((s) => s.chapters.length)
                             ? "roughCut.timeline.empty"
                             : "roughCut.timeline.emptyNoChapters",
                     )
@@ -760,13 +765,16 @@ onKeyStroke("Escape", () => {
                                 : item.gap
                                   ? 'bg-primary-contrast/10 border-primary-contrast/50 cursor-grab border-dashed'
                                   : 'bg-primary-contrast/25 border-primary-contrast/50 cursor-grab',
+                            // Selected (ring) and highlighted (from the
+                            // Sources panel or a chapter row) show together.
                             item.entry.kind === 'clip' &&
                             item.entry.clipIndex === selected
                                 ? 'ring-primary-contrast ring-2'
-                                : item.entry.kind === 'clip' &&
-                                    highlight?.includes(item.entry.clipIndex)
-                                  ? 'bg-primary-contrast/45'
-                                  : '',
+                                : '',
+                            item.entry.kind === 'clip' &&
+                            highlight?.includes(item.entry.clipIndex)
+                                ? 'bg-primary-contrast/45'
+                                : '',
                             drag?.kind === 'move' &&
                             drag.clipIndex === item.entry.clipIndex &&
                             item.entry.kind === 'clip'

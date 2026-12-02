@@ -488,3 +488,75 @@ func TestPickUserByEmail(t *testing.T) {
 	_, err = parseCantemoUsers([]byte(`<html>`))
 	assert.Error(t, err)
 }
+
+// The videos in the Sources panel are saved with the draft, each with its
+// own Keep gaps: the meeting first (added, Keep gaps on, when missing), the
+// others in order, without empty entries or repeats, replaced on every save.
+func TestRoughCutSources(t *testing.T) {
+	ctx := context.Background()
+	api := newTestRoughCutAPI(t, newFakeWriter(), nil)
+	cut := createTestRoughCut(t, api)
+	type src = apiv1.RoughCutSource
+	meetingOn := &src{Vxid: "VX-MEET", KeepGaps: true}
+	// A new draft has no rows: just the meeting, with Keep gaps on.
+	assertSources := func(want []*src, got []*src) {
+		t.Helper()
+		require.Len(t, got, len(want))
+		for i := range want {
+			assert.Equal(t, want[i].Vxid, got[i].Vxid, "source %d", i)
+			assert.Equal(t, want[i].KeepGaps, got[i].KeepGaps, "keep gaps of %s", want[i].Vxid)
+		}
+	}
+	assertSources([]*src{meetingOn}, cut.Sources)
+
+	save := func(version int64, sources ...*src) *apiv1.RoughCut {
+		res, err := api.SaveRoughCut(ctx, connect.NewRequest(&apiv1.SaveRoughCutRequest{
+			Id: cut.Id, Version: version, Title: cut.Title, Sources: sources,
+		}))
+		require.NoError(t, err)
+		return res.Msg
+	}
+	saved := save(cut.Version,
+		&src{Vxid: "VX-B", KeepGaps: false},
+		&src{Vxid: "VX-MEET", KeepGaps: false},
+		&src{Vxid: ""},
+		&src{Vxid: "VX-A", KeepGaps: true},
+		&src{Vxid: "VX-B", KeepGaps: true},
+	)
+	want := []*src{{Vxid: "VX-MEET"}, {Vxid: "VX-B"}, {Vxid: "VX-A", KeepGaps: true}}
+	assertSources(want, saved.Sources)
+
+	got, err := api.GetRoughCut(ctx, connect.NewRequest(&apiv1.GetRoughCutRequest{Id: cut.Id}))
+	require.NoError(t, err)
+	assertSources(want, got.Msg.Sources)
+
+	// The meeting left out: added back, Keep gaps on.
+	saved = save(saved.Version, &src{Vxid: "VX-A"})
+	assertSources([]*src{meetingOn, {Vxid: "VX-A"}}, saved.Sources)
+
+	// The drafts list doesn't carry them.
+	list, err := api.ListRoughCuts(ctx, connect.NewRequest(&apiv1.ListRoughCutsRequest{}))
+	require.NoError(t, err)
+	require.Len(t, list.Msg.RoughCuts, 1)
+	assert.Empty(t, list.Msg.RoughCuts[0].Sources)
+
+	// Not a VXID, or too many: refused, nothing changed.
+	for _, bad := range [][]*src{
+		{{Vxid: "VX-1; DROP"}},
+		func() []*src {
+			many := make([]*src, maxRoughCutSources+1)
+			for i := range many {
+				many[i] = &src{Vxid: fmt.Sprintf("VX-%d", i+1)}
+			}
+			return many
+		}(),
+	} {
+		_, err := api.SaveRoughCut(ctx, connect.NewRequest(&apiv1.SaveRoughCutRequest{
+			Id: cut.Id, Version: saved.Version, Title: cut.Title, Sources: bad,
+		}))
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	}
+	got, err = api.GetRoughCut(ctx, connect.NewRequest(&apiv1.GetRoughCutRequest{Id: cut.Id}))
+	require.NoError(t, err)
+	assert.Equal(t, saved.Version, got.Msg.Version)
+}

@@ -1,18 +1,16 @@
 <script setup lang="ts">
-// The left panel: the source (RoughCutSourceClip) and, under it, its
-// chapters (RoughCutChapterList). See docs/rough-cut-editor-plan.md, Phase 4.
+// One source in the Sources panel (RoughCutSources): the meeting or another
+// video. Its card (RoughCutSourceClip) and, under it, its chapters
+// (RoughCutChapterList). See docs/rough-cut-editor-plan.md, Phase 4.
 //
 // Adding the source (+ or drag) puts it in as one clip per chapter (and per
-// gap, with "Keep gaps"); without chapters as one clip. Under a "Chapters"
-// header (the arrow in front folds it) the one setting, as a small switch
-// in a strip of its own, then the list:
-// - "Keep gaps": the parts between chapters are kept, each as a clip of its
-//   own. Switching it on adds the gaps between chapters the cut uses,
-//   switching it off takes every gap out; each is one undo step. While it
-//   is on, gaps are rows in the list and ticking a chapter brings the gaps
-//   to its neighbours in the cut.
-// It and the arrow are remembered in this browser, not saved with the
-// draft.
+// gap, with "Keep gaps"); without chapters as one clip. Ticking a chapter
+// adds it in this source's own order among its clips in the cut, or at the
+// end when the cut has none of them yet. Clicking the card's title shows
+// the source in the Source player. Under a "Chapters" header (the arrow in
+// front folds it) the "Keep gaps" switch and the list, all in one box per
+// source. "Keep gaps" is one setting for every source: the switch shows it
+// in each drawer, and RoughCutSources applies it to all of them.
 import { create } from "@bufbuild/protobuf";
 import {
     RoughCutSegmentSchema,
@@ -21,38 +19,49 @@ import {
 } from "~~/src/gen/api/v1/api_pb";
 import { framesToDuration } from "~/utils/roughCutTime";
 import {
-    addGapsBetweenUsed,
     chapterUsage,
-    removeGaps,
     sourceGaps,
     sourcePieces,
     type TimelineChapter,
-    type TimelineClip,
 } from "~/utils/roughCutTimeline";
 
 const props = defineProps<{
+    /** undefined while it loads, or when it couldn't be loaded */
     asset?: RoughCutAsset;
     vxid: string;
     clips: RoughCutSegment[];
+    keepGaps: boolean;
     disabled?: boolean;
+    /** it plays in the Source player now */
+    active?: boolean;
+    /** it can be taken off the panel (not the meeting) */
+    removable?: boolean;
+    /** it is the meeting */
+    meeting?: boolean;
+    /** it couldn't be loaded */
+    failed?: boolean;
     highlightClip?: number;
     selectedClip?: number;
 }>();
+
+const open = defineModel<boolean>("open", { default: true });
 
 const emit = defineEmits<{
     /** the new clips, and the clip to select (-1 for none) */
     edit: [clips: RoughCutSegment[], select: number];
     /** add these clips at the end of the cut */
     add: [clips: RoughCutSegment[]];
-    show: [sec: number];
+    /** show the source in the Source player, at sec (undefined: as is) */
+    show: [sec?: number];
     find: [clipIndex: number, chapter: TimelineChapter];
     highlight: [clipIndexes: number[]];
+    remove: [];
+    /** switch "Keep gaps" (for every source) */
+    keepGaps: [on: boolean];
 }>();
 
 const { t } = useI18n();
-
-const open = useLocalStorage("roughCut.chaptersOpen", true);
-const keepGaps = useLocalStorage("roughCut.keepGaps", true);
+const uid = useId();
 
 const fps = computed(() => props.asset?.frameRate ?? 0);
 const durationFrames = computed(() =>
@@ -67,7 +76,7 @@ const gaps = computed(() =>
 // so they can still be found and unticked. Short gaps are never rows.
 const listedGaps = computed(() => {
     const long = gaps.value.filter((g) => !g.short);
-    if (keepGaps.value) return long;
+    if (props.keepGaps) return long;
     return long.filter(
         (g) =>
             chapterUsage(props.clips, props.vxid, g, fps.value).state !==
@@ -83,11 +92,37 @@ const pieces = computed(() => {
         durationFrames.value,
         fps.value,
         chapters.value,
-        keepGaps.value ? gaps.value : [],
+        props.keepGaps ? gaps.value : [],
     ).map((c) => create(RoughCutSegmentSchema, c));
 });
 
+/** the cut has clips from it already */
+const inCut = computed(() => props.clips.some((c) => c.VXID === props.vxid));
+
+// Highlighted on the timeline: while the box is hovered, every clip from
+// this video; while a chapter row is hovered (or focused), that chapter's.
+const boxHovered = ref(false);
+const rowHighlight = ref<number[]>([]);
+const ownClips = computed(() =>
+    props.clips.flatMap((c, i) => (c.VXID === props.vxid ? [i] : [])),
+);
+const highlighted = computed(() =>
+    rowHighlight.value.length
+        ? rowHighlight.value
+        : boxHovered.value
+          ? ownClips.value
+          : [],
+);
+watch(highlighted, (v, old) => {
+    if (v.join() !== old?.join()) emit("highlight", v);
+});
+onBeforeUnmount(() => {
+    if (highlighted.value.length) emit("highlight", []);
+});
+
 const meta = computed(() => {
+    if (props.failed) return t("roughCut.sources.failed");
+    if (!props.asset) return t("roughCut.sources.loading");
     const parts: string[] = [];
     if (fps.value > 0)
         parts.push(framesToDuration(durationFrames.value, fps.value));
@@ -99,59 +134,46 @@ const meta = computed(() => {
 const addLabel = computed(() => {
     const n = chapters.value.length;
     if (!n) return t("roughCut.editor.sourceClip.add");
-    return keepGaps.value
+    return props.keepGaps
         ? t("roughCut.editor.sourceClip.addChaptersAndGaps", { n }, n)
         : t("roughCut.editor.sourceClip.addChapters", { n }, n);
 });
-
-/** Switches "Keep gaps" and adds or removes the gaps in the cut. */
-function setKeepGaps(on: boolean) {
-    keepGaps.value = on;
-    const make = (c: TimelineClip) => create(RoughCutSegmentSchema, c);
-    const next = on
-        ? addGapsBetweenUsed(
-              props.clips,
-              props.vxid,
-              chapters.value,
-              gaps.value,
-              fps.value,
-              make,
-          )
-        : removeGaps(props.clips, props.vxid, gaps.value, fps.value);
-    if (next === props.clips) return;
-    // Keep the selected clip selected if it is left whole.
-    const sel = props.clips[props.selectedClip ?? -1];
-    emit("edit", next, sel ? next.indexOf(sel) : -1);
-}
 </script>
 
 <template>
-    <div class="flex min-h-0 grow flex-col gap-3">
-        <h2 class="text-title-3 text-text-default">
-            {{ t("roughCut.editor.sourceClip.heading") }}
-        </h2>
+    <div
+        class="bg-surface-indent/40 flex flex-col rounded-xl border p-1 transition-colors"
+        :class="active ? 'border-primary-contrast/70' : 'border-border-1'"
+        @mouseenter="boxHovered = true"
+        @mouseleave="boxHovered = false"
+    >
         <RoughCutSourceClip
             :asset="asset"
             :vxid="vxid"
             :clips="pieces"
             :meta="meta"
             :add-label="addLabel"
+            :active="active"
+            :removable="removable"
+            :meeting="meeting"
+            :in-cut="inCut"
             @add="emit('add', $event)"
+            @show="emit('show')"
+            @remove="emit('remove')"
         />
 
-        <p v-if="!chapters.length" class="text-caption-1 text-text-hint">
-            {{ t("roughCut.editor.chapterList.none") }}
-        </p>
-        <template v-else>
+        <template v-if="chapters.length">
             <!-- Header like Intro / Outro; the arrow in front folds the
                  section (a disclosure button inside the heading). -->
-            <div class="-ml-1 flex items-center gap-2">
-                <h3 id="rce-chapters-heading">
+            <div
+                class="border-border-1 mx-1 mt-1 flex items-center gap-2 border-t pt-1.5 pb-0.5"
+            >
+                <h3 :id="`${uid}-heading`">
                     <button
                         type="button"
                         class="ds-focus-ring text-caption-1 text-text-default flex cursor-pointer items-center gap-1 rounded pr-1 font-medium tracking-wide uppercase"
                         :aria-expanded="open"
-                        aria-controls="rce-chapters-section"
+                        :aria-controls="`${uid}-section`"
                         :title="
                             t(
                                 open
@@ -176,8 +198,8 @@ function setKeepGaps(on: boolean) {
             </div>
             <div
                 v-show="open"
-                id="rce-chapters-section"
-                class="flex min-h-0 flex-col gap-2"
+                :id="`${uid}-section`"
+                class="flex flex-col gap-2 px-1 pt-1.5 pb-0.5"
             >
                 <!-- Settings: how chapters go into the cut. -->
                 <div
@@ -191,11 +213,11 @@ function setKeepGaps(on: boolean) {
                         :label="t('roughCut.editor.chapterList.keepGaps')"
                         :title="t('roughCut.editor.chapterList.keepGapsHint')"
                         :disabled="disabled || !fps"
-                        @update:model-value="setKeepGaps"
+                        @update:model-value="emit('keepGaps', $event)"
                     />
                 </div>
                 <RoughCutChapterList
-                    aria-labelledby="rce-chapters-heading"
+                    :aria-labelledby="`${uid}-heading`"
                     :chapters="chapters"
                     :gaps="gaps"
                     :listed-gaps="listedGaps"
@@ -209,7 +231,7 @@ function setKeepGaps(on: boolean) {
                     @edit="(c, s) => emit('edit', c, s)"
                     @show="emit('show', $event)"
                     @find="(i, c) => emit('find', i, c)"
-                    @highlight="emit('highlight', $event)"
+                    @highlight="rowHighlight = $event"
                 />
             </div>
         </template>

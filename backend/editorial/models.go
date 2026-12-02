@@ -76,6 +76,13 @@ type RoughCutSegment struct {
 	ChapterID  string
 }
 
+type RoughCutSource struct {
+	RoughCutID string
+	Position   int64
+	Vxid       string
+	KeepGaps   int64
+}
+
 type Session struct {
 	ID               string
 	Vxid             string

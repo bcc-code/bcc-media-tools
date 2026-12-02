@@ -150,6 +150,19 @@ WHERE rough_cut_id = ?;
 INSERT INTO rough_cut_segments (rough_cut_id, position, vxid, in_samples, out_samples, timebase, chapter_id)
 VALUES (?, ?, ?, ?, ?, ?, ?);
 
+-- name: ListRoughCutSources :many
+SELECT vxid, keep_gaps FROM rough_cut_sources
+WHERE rough_cut_id = ?
+ORDER BY position ASC;
+
+-- name: DeleteRoughCutSources :exec
+DELETE FROM rough_cut_sources
+WHERE rough_cut_id = ?;
+
+-- name: InsertRoughCutSource :exec
+INSERT INTO rough_cut_sources (rough_cut_id, position, vxid, keep_gaps)
+VALUES (?, ?, ?, ?);
+
 -- name: ListIntroOutro :many
 -- By kind, then oldest first; the editor sorts the titles for the reader.
 SELECT * FROM rough_cut_intro_outro
