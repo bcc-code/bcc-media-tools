@@ -18,8 +18,9 @@ import type { RoughCut, RoughCutSegment } from "~~/src/gen/api/v1/api_pb";
 
 /** "failed": the last save didn't go through (try again); "stale": the
  * draft was saved elsewhere since it was loaded and this tab hasn't heard
- * of it (no live stream), so nothing more is saved. */
-export type RoughCutSaveError = "" | "failed" | "stale";
+ * of it (no live stream), so nothing more is saved; "deleted": the draft is
+ * gone, so the cut can't be edited or saved any more. */
+export type RoughCutSaveError = "" | "failed" | "stale" | "deleted";
 
 /** What one undo step restores. */
 type Snapshot = {
@@ -70,13 +71,15 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
 
     const past = shallowRef<Snapshot[]>([]);
     const future = shallowRef<Snapshot[]>([]);
-    const canUndo = computed(() => past.value.length > 0);
-    const canRedo = computed(() => future.value.length > 0);
+    const canUndo = computed(() => past.value.length > 0 && !readOnly.value);
+    const canRedo = computed(() => future.value.length > 0 && !readOnly.value);
 
     /** edits not saved yet */
     const dirty = ref(false);
     const saving = ref(false);
     const saveError = ref<RoughCutSaveError>("");
+    /** The draft was deleted: the cut can only be looked at. */
+    const readOnly = computed(() => saveError.value === "deleted");
     let timer: ReturnType<typeof setTimeout> | undefined;
     /** the save request on its way, if any (settles, never rejects) */
     let inflight: Promise<unknown> | undefined;
@@ -303,7 +306,11 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
      * taken now.
      */
     function receive(remote: RoughCut): boolean {
-        if (remote.id !== draftId || remote.version <= version.value)
+        if (
+            readOnly.value ||
+            remote.id !== draftId ||
+            remote.version <= version.value
+        )
             return false;
         if (remote.version > latest) latest = remote.version;
         if (!pending || remote.version > pending.version) pending = remote;
@@ -343,7 +350,13 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
     async function save(): Promise<void> {
         clearTimeout(timer);
         timer = undefined;
-        if (!dirty.value || saving.value || saveError.value === "stale") return;
+        if (
+            !dirty.value ||
+            saving.value ||
+            saveError.value === "stale" ||
+            readOnly.value
+        )
+            return;
         saving.value = true;
         dirty.value = false;
         // Over the newest version heard of, so this save wins over one made
@@ -368,11 +381,14 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
             saveError.value = "";
         } catch (err) {
             dirty.value = true;
-            const aborted = ConnectError.from(err).code === Code.Aborted;
-            // Saved elsewhere while this save was on its way: try again over
-            // that version (the loop below). Otherwise there's a save this
-            // tab hasn't heard of.
-            if (aborted && latest > sent) saveError.value = "";
+            const code = ConnectError.from(err).code;
+            const aborted = code === Code.Aborted;
+            // Deleted meanwhile (the stream may have said so first). Saved
+            // elsewhere while this save was on its way: try again over that
+            // version (the loop below). Otherwise there's a save this tab
+            // hasn't heard of.
+            if (code === Code.NotFound || readOnly.value) markDeleted();
+            else if (aborted && latest > sent) saveError.value = "";
             else saveError.value = aborted ? "stale" : "failed";
         } finally {
             saving.value = false;
@@ -396,6 +412,29 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
         return !dirty.value && saveError.value === "";
     }
 
+    /**
+     * An edit as the editor gets it: refused (returning `refused`) while the
+     * cut is read-only, so no edit function needs its own check.
+     */
+    function edit<A extends unknown[], R>(
+        fn: (...args: A) => R,
+        refused: R,
+    ): (...args: A) => R {
+        return (...args) => (readOnly.value ? refused : fn(...args));
+    }
+
+    /**
+     * The draft was deleted (by someone else, or in another tab): nothing is
+     * saved any more and the cut can't be edited; what this tab shows stays
+     * until it is left.
+     */
+    function markDeleted() {
+        clearTimeout(timer);
+        timer = undefined;
+        pending = undefined;
+        saveError.value = "deleted";
+    }
+
     /** Tries a failed save again. */
     function retry() {
         if (saveError.value !== "failed") return;
@@ -411,7 +450,9 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
             typeof window === "undefined" ? undefined : window,
             "beforeunload",
             (e: BeforeUnloadEvent) => {
-                if (dirty.value || saving.value) e.preventDefault();
+                // Nothing can be saved into a deleted draft: don't ask.
+                if ((dirty.value || saving.value) && !readOnly.value)
+                    e.preventDefault();
             },
         );
     }
@@ -419,30 +460,32 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
     return {
         reset,
         receive,
+        /** the draft was deleted: every edit is refused, nothing is saved */
+        readOnly,
         hold,
         /** the clips; change them with apply, undo and redo */
         segments: computed(() => segments.value),
         selected,
         version: readonly(version),
         title: readonly(title),
-        setTitle,
+        setTitle: edit(setTitle, undefined),
         /** "" for none; change them with setIntro / setOutro */
         introVxid: readonly(introVxid),
         outroVxid: readonly(outroVxid),
-        setIntro,
-        setOutro,
+        setIntro: edit(setIntro, false),
+        setOutro: edit(setOutro, false),
         /** the videos besides the meeting in the Sources panel; change them
          * with addSource / takeOutSource */
         otherSources: computed(() => otherSources.value),
-        addSource,
-        takeOutSource,
+        addSource: edit(addSource, false),
+        takeOutSource: edit(takeOutSource, false),
         /** Keep gaps of a source (reactive: it reads a ref); change it with
          * setKeepGaps */
         keepGaps,
-        setKeepGaps,
-        apply,
-        undo,
-        redo,
+        setKeepGaps: edit(setKeepGaps, false),
+        apply: edit(apply, false),
+        undo: edit(undo, false),
+        redo: edit(redo, false),
         canUndo,
         canRedo,
         dirty: readonly(dirty),
@@ -451,5 +494,6 @@ export function useRoughCut(options: UseRoughCutOptions = {}) {
         save,
         flush,
         retry,
+        markDeleted,
     };
 }

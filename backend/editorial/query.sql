@@ -124,6 +124,11 @@ ORDER BY updated_at DESC;
 UPDATE rough_cuts SET title = ?, intro_vxid = ?, outro_vxid = ?, version = version + 1, updated_at = ?, updated_by = ?
 WHERE id = ? AND version = ?;
 
+-- name: DeleteRoughCut :execrows
+-- Its segments and sources go with it (ON DELETE CASCADE).
+DELETE FROM rough_cuts
+WHERE id = ?;
+
 -- name: SetRoughCutPendingVxid :execrows
 -- Records a new Mediabanken item as soon as it exists, so a failed write is
 -- retried into the same item.

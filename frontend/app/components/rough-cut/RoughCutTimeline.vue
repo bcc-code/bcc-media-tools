@@ -58,6 +58,9 @@ interface Props {
     canRedo: boolean;
     /** clips to highlight (indexes), e.g. a chapter hovered in the list */
     highlight?: readonly number[];
+    /** the cut can only be looked at and played (the draft was deleted):
+     * no split, delete, trim, drag or drop */
+    readonly?: boolean;
 }
 
 const props = defineProps<Props>();
@@ -295,8 +298,13 @@ function onPointerDown(e: PointerEvent) {
     if (e.button !== 0 || duration.value <= 0) return;
     const target = e.target as HTMLElement;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    const handle = target.closest<HTMLElement>("[data-edge]");
-    const item = target.closest<HTMLElement>("[data-entry]");
+    // Read-only: a click anywhere only moves the playhead.
+    const handle = props.readonly
+        ? null
+        : target.closest<HTMLElement>("[data-edge]");
+    const item = props.readonly
+        ? null
+        : target.closest<HTMLElement>("[data-entry]");
     if (handle && item) {
         const entryIndex = Number(item.dataset.entry);
         const entry = props.program.entries[entryIndex]!;
@@ -417,7 +425,7 @@ function isClipDrag(e: DragEvent) {
 }
 
 function onDragOver(e: DragEvent) {
-    if (!isClipDrag(e) || drag.value) return;
+    if (props.readonly || !isClipDrag(e) || drag.value) return;
     e.preventDefault();
     e.dataTransfer!.dropEffect = "copy";
     if (duration.value <= 0) {
@@ -523,7 +531,10 @@ const canSplit = computed(() => {
     const s = splitTarget.value;
     const c = s && props.clips[s.clipIndex];
     return (
-        !!c && s.frame > Number(c.inSamples) && s.frame < Number(c.outSamples)
+        !props.readonly &&
+        !!c &&
+        s.frame > Number(c.inSamples) &&
+        s.frame < Number(c.outSamples)
     );
 });
 
@@ -539,7 +550,7 @@ function split() {
 
 function remove() {
     const i = selected.value;
-    if (i < 0 || i >= props.clips.length) return;
+    if (props.readonly || i < 0 || i >= props.clips.length) return;
     emit("edit", removeClip([...props.clips], i), i);
 }
 
@@ -608,7 +619,7 @@ onKeyStroke("Escape", () => {
                 icon="tabler:trash"
                 :aria-label="t('roughCut.timeline.delete')"
                 :title="t('roughCut.timeline.delete')"
-                :disabled="selected < 0"
+                :disabled="readonly || selected < 0"
                 @click="remove"
             />
             <DesignButton
@@ -765,6 +776,8 @@ onKeyStroke("Escape", () => {
                                 : item.gap
                                   ? 'bg-primary-contrast/10 border-primary-contrast/50 cursor-grab border-dashed'
                                   : 'bg-primary-contrast/25 border-primary-contrast/50 cursor-grab',
+                            // Read-only: a click only moves the playhead.
+                            readonly && 'cursor-pointer!',
                             // Selected (ring) and highlighted (from the
                             // Sources panel or a chapter row) show together.
                             item.entry.kind === 'clip' &&
@@ -807,7 +820,9 @@ onKeyStroke("Escape", () => {
                             >
                                 {{ item.length }}
                             </span>
-                            <template v-if="item.entry.kind === 'clip'">
+                            <template
+                                v-if="item.entry.kind === 'clip' && !readonly"
+                            >
                                 <div
                                     data-edge="in"
                                     class="hover:bg-primary-contrast/60 absolute inset-y-0 left-0 w-2 cursor-ew-resize"

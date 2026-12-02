@@ -195,6 +195,20 @@ func (q *Queries) DeleteMarkersForSession(ctx context.Context, sessionID string)
 	return err
 }
 
+const deleteRoughCut = `-- name: DeleteRoughCut :execrows
+DELETE FROM rough_cuts
+WHERE id = ?
+`
+
+// Its segments and sources go with it (ON DELETE CASCADE).
+func (q *Queries) DeleteRoughCut(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteRoughCut, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteRoughCutSegments = `-- name: DeleteRoughCutSegments :exec
 DELETE FROM rough_cut_segments
 WHERE rough_cut_id = ?

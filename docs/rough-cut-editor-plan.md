@@ -1,6 +1,6 @@
 # Rough Cut Editor — Implementation Plan
 
-> Status: **Building** (backend save, opening a meeting, the player, the timeline, drafts, the save dialog, chapters, the intro/outro lists, marking in Source and adding clips from other videos done) · Owner: Edvin Covaci · Target: internal/backoffice
+> Status: **Building** (backend save, opening a meeting, the player, the timeline, drafts, the save dialog, chapters, the intro/outro lists, marking in Source, adding clips from other videos and deleting drafts done) · Owner: Edvin Covaci · Target: internal/backoffice
 >
 > **Source of truth for building the Rough Cut Editor (RCE).** What it does for
 > users: the ClickUp doc [RCE - First version](https://app.clickup.com/9004075864/docs/8cayjur-708495).
@@ -106,6 +106,7 @@ are in §9.
 | 17 | Cuts made in the old editor | **Decided:** "Continue" works for v5 cuts too: load the existing SequenceDocument (video track only, ignore the 8 audio tracks; rebuild them on save) | Same storage format, no reason to block |
 | 18 | Two people on one draft | **Decided:** show "_name_ is editing this draft", last save wins. Presence is the editor's live stream to the server (`WatchRoughCut`, as in the editorial tool), not a heartbeat stored in the database (changed in the Drafts ticket) | Simple; 3–4 uses a month makes conflicts rare. The stream is instant, needs no table or cleanup, and also brings saves made elsewhere |
 | 19 | Who can play and search what | **Decided** (2026-11-27): the editor stays open to everyone logged in (decision 6), and so does `/rough-cut/preview`: it streams any item by VXID, without the Vault permission. The editor's "search" is not an exploration tool: paste a VXID, get that video (title, length, frame rate from `GetRoughCutAsset`). Browsing Mediabanken stays in Vault, which needs the Vault permission | A user without Vault access (e.g. a transcription volunteer) can only open items whose VXID they already have; accepted, since VXIDs are shared with the people who should work on them |
+| 20 | Deleting drafts | **Decided** (Delete drafts ticket, 2026-12-02): from the drafts list, after a confirmation. Tools admins delete any draft, everyone else only the drafts they started (`created_by`). Deleting removes the draft from the tools database only: the cut in Mediabanken stays, and "Continue" on it makes a new draft from its sequence (decision 17). Tabs with the draft open are told who deleted it and stop saving; their unsaved changes are lost (the confirmation warns when someone has it open) | Keeps the list tidy without risking anything in Mediabanken; no undo needed, since the saved cut is the real result |
 
 ## 4. Architecture
 
@@ -171,6 +172,7 @@ Queries in `query.sql`, then `make sqlc`.
 | `ListMediabankenCuts(source_vxid)` | Cuts in Mediabanken that use the item (this editor's and the old one's), with title, creator, date and the draft that saves to it, if any (**done**) |
 | `ContinueMediabankenCut(vxid, source_vxid?)` | The draft that saves to a Mediabanken cut, or a new one read from its sequence (decision 17) (**done**) |
 | `ListIntroOutro` / `AddIntroOutro` / `RemoveIntroOutro` | The common intro and outro lists (**done**) |
+| `DeleteRoughCut(id)` | Deletes a draft (decision 20); `ListRoughCuts` says per draft whether the caller may (`can_delete`). `PERMISSION_DENIED` for others, `NOT_FOUND` when gone. Never touches Mediabanken (**done**) |
 | `SaveRoughCutToMediabanken(id, as_new, version)` | Write the sequence (update `saved_vxid`, or a new item when `as_new`; the draft then points at the new item); return the VXID. A stale `version` fails with `ABORTED`, so a late autosave or a colleague's edit is never saved unseen. Does not start processing (**done**) |
 
 Opening another item is a VXID lookup (`GetRoughCutAsset`), not `VaultSearch` (decision 19), so it needs no Vault permission.
@@ -194,7 +196,9 @@ cause a Vidispine fetch and a cache entry per frame asked for (code review).
 **Permissions** — everyone logged in to tools uses the editor (decision 6);
 only tools admins change the intro/outro lists. Every check goes through one
 helper: `canUseRoughCut` (true for everyone logged in) and
-`canManageIntroOutro` (`roughcut_intro_outro.go`, tools admins). The editor
+`canManageIntroOutro` (`roughcut_intro_outro.go`, tools admins), and
+`canDeleteRoughCut` (`roughcut_delete.go`, tools admins and the draft's
+creator; the list learns it from `RoughCut.can_delete`). The editor
 learns the second from `ListIntroOutroResponse.can_manage`, so it never
 repeats the rule. If access is restricted further, add `RoughCutPermission`
 to the `Permissions` message, the admin UI and `permissions.example.json`, and
@@ -267,7 +271,8 @@ with blocked-by links. Mapping to the phases below:
 | [Save to Mediabanken dialog](https://app.clickup.com/t/124kk1zfwu7) (**done** 2026-11-30) | 5 | Save a cut, Timeline |
 | [Only admins manage the intro and outro lists](https://app.clickup.com/t/124kk1zge92) (**done** 2026-12-01) | 4 | Intro and outro lists |
 | [Mark in and out in Source](https://app.clickup.com/t/124kk1zgdxa) (**done** 2026-12-01) | 4 | Timeline |
-| [Test with editors on a real meeting](https://app.clickup.com/t/124kk1zfwu8) | 5 | Chapters, Add clips, Intro/outro, Drafts, Save dialog |
+| [Delete drafts](https://app.clickup.com/t/124kk1zgeax) (**done** 2026-12-02) | 5 | Drafts |
+| [Test with editors on a real meeting](https://app.clickup.com/t/124kk1zfwu8) | 5 | Chapters, Add clips, Intro/outro, Drafts, Save dialog, Delete drafts |
 
 ### Phase 0 — Spikes and confirmations (done)
 
@@ -985,8 +990,8 @@ Done in [Drafts](https://app.clickup.com/t/124kk1zfwu6):
   with meeting, Mediabanken cut, who last edited it and when, and who has it
   open now (refreshed every 20 s while the tab is visible, and when it is
   shown again; only the newest answer is used); "Start from a video" takes a
-  VXID to `open.vue`. `open.vue` shows who has a draft open too. Drafts can't
-  be deleted in v1.
+  VXID to `open.vue`. `open.vue` shows who has a draft open too. Deleting
+  came later, in Delete drafts (below).
 - Tests: Go (`roughcut_watch_test.go`: presence, saves reaching other tabs,
   saving to Mediabanken, one entry per person, `updated_by`); vitest
   (`useRoughCut.spec.ts`: taking a remote draft, ignoring its own echo,
@@ -1067,6 +1072,61 @@ Done in [Save to Mediabanken dialog](https://app.clickup.com/t/124kk1zfwu7)
   deleting the items, Save showed the "no longer in Mediabanken" message with
   only Save as new. Test items and their relations deleted afterwards. The
   empty-cut and `ABORTED` messages were not triggered in the browser.
+
+Done in [Delete drafts](https://app.clickup.com/t/124kk1zgeax) (decision 20):
+
+- **Drafts list:** a trash button on the drafts the user may delete
+  (`can_delete`). It refreshes the list first, then asks: the draft's name;
+  "_name_ is editing this draft now. Their changes will be lost." when
+  someone has it open; "The cut VX-… stays in Mediabanken. You can continue
+  it from there later, as a new draft." or, never saved, "…its clips will be
+  gone". The dialog shows the draft as the list has it, so the 20 s refresh
+  keeps "is editing now" current while it is open. A draft already gone
+  counts as deleted. Not offered in `open.vue`.
+- **Backend** (`roughcut_delete.go`): `DeleteRoughCut` takes the per-draft
+  save lock (not in the middle of a save to Mediabanken), deletes the row
+  (clips and sources cascade) and logs it, with the `pending_vxid` if there
+  is one: that empty item stays in Mediabanken, like everything there.
+  `ListRoughCuts` looks the caller's permissions up once (`roughCutDeleter`).
+  `ContinueMediabankenCut` passes over a draft deleted between finding and
+  reading it, so a Continue at that moment makes a new draft instead of
+  failing.
+- **Open tabs:** the hub remembers who deleted the draft (in memory) and
+  wakes its watchers; finding the draft gone, each sends `RoughCutEvent`
+  `deleted` + `deleted_by` and ends the stream. A tab reconnecting later gets
+  the same event, or `NOT_FOUND` after a server restart, which the editor also
+  takes as deleted. A save that finds the draft gone does too.
+- **Editor:** `useRoughCut.markDeleted` makes the cut `readOnly`: no more
+  saves, every edit the editor is given is refused in one place (`edit`
+  wrapper), drafts from the stream are ignored, and leaving doesn't ask
+  about unsaved changes. The page passes `readOnly` to every panel, so the
+  controls are disabled, not just ignored: the timeline (`readonly`: no
+  split, delete, trim handles, drag or drop; a click only moves the
+  playhead), Sources, intro/outro and the player's add buttons. A banner
+  says "_name_ deleted this draft. Changes made here aren't saved." with
+  Back to drafts; Save to Mediabanken is disabled and the draft status is
+  hidden. An open Save dialog stays open: it may show a save that went
+  through just before (the delete waits for it), else it says the draft
+  can't be saved any more. The cut stays on screen and can be played.
+- Tests: Go (`roughcut_delete_test.go`: creator, other user, admin, email
+  case, cascade, Mediabanken untouched, a later save gets `NOT_FOUND`, open
+  and reconnecting tabs told who deleted it, a tab finding the draft gone
+  without knowing who, a delete waiting for a save to Mediabanken,
+  continuing the saved cut makes a new draft); vitest (`useRoughCut.spec.ts`: nothing saved or edited after
+  `markDeleted`, a save answered `NOT_FOUND` marks it deleted).
+- Checked in the browser on the sandbox (test backend with a copy of the
+  database): deleting the saved draft of `VX-519716` while it was open in
+  another tab showed "Edvin Covaci is editing…" in the confirmation, removed
+  the row, and put the banner in the other tab, where Delete and S then
+  changed nothing; `open.vue?id=VX-519716` continued the cut into a new draft
+  that saves to it (8 clips; intro not detected, as before). An unsaved
+  draft's confirmation says its clips will be gone. As a user who isn't a
+  tools admin and started none of the drafts, the list showed no trash
+  buttons. The admin case is covered by the Go tests only. After the code
+  review: a draft deleted with its Save dialog open kept the dialog, with
+  "can't be saved any more" and the button disabled; split, delete, undo,
+  trim handles, chapter ticks and the intro/outro choice were disabled; a
+  confirmation left open picked up "is editing now" at the next refresh.
 
 Still to do in Phase 5:
 

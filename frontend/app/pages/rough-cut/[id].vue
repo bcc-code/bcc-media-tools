@@ -104,6 +104,10 @@ async function watchDraft() {
                 { signal: watchAbort.signal },
             )) {
                 backoff = 1000;
+                if (ev.deleted) {
+                    onDeleted(ev.deletedBy);
+                    return;
+                }
                 // Keep-alives carry neither; presence always includes us.
                 if (ev.roughCut || ev.presence.length) {
                     presence.value = ev.presence;
@@ -112,7 +116,11 @@ async function watchDraft() {
             }
         } catch (err) {
             if (unmounted) return;
-            if (ConnectError.from(err).code === Code.NotFound) return;
+            // Gone, e.g. deleted while the server restarted.
+            if (ConnectError.from(err).code === Code.NotFound) {
+                onDeleted("");
+                return;
+            }
         }
         presence.value = [];
         await new Promise((r) => setTimeout(r, backoff));
@@ -123,6 +131,19 @@ onBeforeUnmount(() => {
     unmounted = true;
     watchAbort?.abort();
 });
+
+// Deleted (from the drafts list, by anyone): nothing more is saved or
+// edited here; the banner says who, with the way back to the drafts.
+const deletedBy = ref("");
+function onDeleted(email: string) {
+    presence.value = [];
+    deletedBy.value = email;
+    // An open Save dialog stays: it may be showing a save that went through
+    // just before (the delete waited for it), and otherwise says why it
+    // can't save now.
+    cut.markDeleted();
+}
+const deleted = cut.readOnly;
 
 /** The draft as saved now, by this tab or elsewhere. */
 function onSaved(saved: RoughCut) {
@@ -479,9 +500,16 @@ const unsupported = computed(() =>
         : "",
 );
 const clipCount = computed(() => cut.segments.value.length);
-const saveErrorText = computed(() =>
-    cut.saveError.value ? t(`roughCut.editor.save.${cut.saveError.value}`) : "",
-);
+const saveErrorText = computed(() => {
+    const e = cut.saveError.value;
+    if (e === "deleted")
+        return deletedBy.value
+            ? t("roughCut.editor.deleted.by", {
+                  name: displayName(deletedBy.value),
+              })
+            : t("roughCut.editor.deleted.unknown");
+    return e ? t(`roughCut.editor.save.${e}`) : "";
+});
 function reload() {
     window.location.reload();
 }
@@ -578,6 +606,7 @@ const panel =
                             </p>
                         </DesignTooltip>
                         <p
+                            v-if="!deleted"
                             class="flex items-center gap-1"
                             :class="
                                 draftStatus === 'error'
@@ -628,6 +657,7 @@ const panel =
                     icon="tabler:cloud-upload"
                     size="small"
                     :label="t('roughCut.saveDialog.open')"
+                    :disabled="deleted"
                     @click="saveOpen = true"
                 />
             </div>
@@ -640,9 +670,9 @@ const panel =
             <div v-if="saveErrorText" class="px-4 pt-3">
                 <DesignBanner
                     :variant="
-                        cut.saveError.value === 'stale' ? 'error' : 'warning'
+                        cut.saveError.value === 'failed' ? 'warning' : 'error'
                     "
-                    icon="tabler:cloud-off"
+                    :icon="deleted ? 'tabler:trash' : 'tabler:cloud-off'"
                 >
                     <div class="flex flex-wrap items-center gap-3">
                         <span>{{ saveErrorText }}</span>
@@ -653,6 +683,13 @@ const panel =
                             :label="t('roughCut.retry')"
                             :loading="cut.saving.value"
                             @click="cut.retry()"
+                        />
+                        <DesignButton
+                            v-else-if="deleted"
+                            variant="secondary"
+                            size="small"
+                            :label="t('roughCut.editor.deleted.back')"
+                            @click="navigateTo('/rough-cut')"
                         />
                         <DesignButton
                             v-else
@@ -684,7 +721,7 @@ const panel =
                         :sources="sources"
                         :current="sourceAsset?.VXID ?? ''"
                         :clips="cut.segments.value"
-                        :disabled="!!(errorText || unsupported)"
+                        :disabled="!!(errorText || unsupported || deleted)"
                         :highlight-clip="hoveredClip"
                         :selected-clip="cut.selected.value"
                         @edit="cut.apply"
@@ -705,7 +742,7 @@ const panel =
                         :source="sourceAsset"
                         :program="program"
                         :program-fps="fps"
-                        :can-add="!(errorText || unsupported)"
+                        :can-add="!(errorText || unsupported || deleted)"
                         :source-keep-gaps="
                             cut.keepGaps(sourceAsset?.VXID ?? '')
                         "
@@ -721,7 +758,7 @@ const panel =
                         :intro-vxid="cut.introVxid.value"
                         :outro-vxid="cut.outroVxid.value"
                         :titles="cutItems.titles"
-                        :disabled="!!(errorText || unsupported)"
+                        :disabled="!!(errorText || unsupported || deleted)"
                         @intro="cut.setIntro"
                         @outro="cut.setOutro"
                     />
@@ -739,6 +776,7 @@ const panel =
                         :can-undo="cut.canUndo.value"
                         :can-redo="cut.canRedo.value"
                         :highlight="highlighted"
+                        :readonly="deleted"
                         @edit="cut.apply"
                         @drop="addClips"
                         @seek="seekProgram"

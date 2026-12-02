@@ -141,6 +141,8 @@ export function useRoughCutSaveSummary(o: UseRoughCutSaveSummaryOptions) {
         if (o.cantCut.value) return o.cantCut.value;
         if (cut.saveError.value === "stale")
             return t("roughCut.saveDialog.stale");
+        if (cut.saveError.value === "deleted")
+            return t("roughCut.saveDialog.deleted");
         if (cut.segments.value.length === 0)
             return t("roughCut.saveDialog.empty");
         return "";

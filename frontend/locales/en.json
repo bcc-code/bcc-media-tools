@@ -573,6 +573,11 @@
                 "otherTabShort": "Also open in another tab",
                 "updatedBy": "Updated with {name}'s changes",
                 "updatedOtherTab": "Updated with the changes from your other tab"
+            },
+            "deleted": {
+                "by": "{name} deleted this draft. Changes made here aren't saved.",
+                "unknown": "This draft was deleted. Changes made here aren't saved.",
+                "back": "Back to drafts"
             }
         },
         "player": {
@@ -652,7 +657,9 @@
             "from": "From {vxid}",
             "updatedBy": "Edited by {name}, {date}",
             "editingNow": "{names} is editing now | {names} are editing now",
-            "loadFailed": "Could not load the drafts"
+            "loadFailed": "Could not load the drafts",
+            "delete": "Delete {title}",
+            "deleteHint": "Delete draft"
         },
         "saveDialog": {
             "open": "Save to Mediabanken",
@@ -674,6 +681,7 @@
             "saveAsNew": "Save as new",
             "empty": "The cut is empty. Add at least one clip before saving.",
             "stale": "This draft was changed somewhere else. Reload before saving.",
+            "deleted": "This draft was deleted, so it can't be saved any more.",
             "bookendFailed": "Couldn't load {vxids}. Check the intro and outro before saving.",
             "clipsFailed": "Couldn't load {vxids}, used in the cut. Saving may fail.",
             "mixedFps": "The clips have different frame rates ({rates} fps). Export renders the cut at {fps} fps, the rate of its longest clip ({title}), and converts the rest.",
@@ -759,6 +767,16 @@
                 "cancel": "Cancel",
                 "confirm": "Take out"
             }
+        },
+        "deleteDialog": {
+            "title": "Delete this draft?",
+            "keepsCut": "The cut {vxid} stays in Mediabanken. You can continue it from there later, as a new draft.",
+            "notSaved": "This draft isn't saved to Mediabanken, so its clips will be gone.",
+            "editingNow": "{names} is editing this draft now. Their changes will be lost. | {names} are editing this draft now. Their changes will be lost.",
+            "cancel": "Cancel",
+            "delete": "Delete draft",
+            "notAllowed": "Only tools admins and whoever started this draft can delete it.",
+            "failed": "Couldn't delete the draft. Try again."
         }
     }
 }

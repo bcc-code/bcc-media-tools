@@ -2,7 +2,8 @@
 // Drafts of the Rough Cut Editor. Everyone with access sees every draft and
 // can continue it (plan decision 12), and sees who has one open now. A new
 // cut starts from a video's VXID, through the same page the Rough cut action
-// in Vault and Mediabanken opens.
+// in Vault and Mediabanken opens. Tools admins delete any draft, others the
+// ones they started; the cut in Mediabanken stays.
 import type { RoughCut } from "~~/src/gen/api/v1/api_pb";
 
 const { t, locale } = useI18n();
@@ -60,6 +61,29 @@ useEventListener(
 // too: that continues it.
 async function startFrom(id: string) {
     await navigateTo({ path: "/rough-cut/open", query: { id } });
+}
+
+// Deleting (tools admins any draft, others the drafts they started; the
+// server says which with canDelete). The confirmation shows the draft as the
+// list has it now, so who has it open stays current: the list is refreshed
+// when it opens, and every 20 s as always. A draft gone from the list
+// meanwhile is shown as last seen.
+const toDeleteId = ref("");
+let lastSeen: RoughCut | undefined;
+const toDelete = computed(() => {
+    if (!toDeleteId.value) return undefined;
+    const d = drafts.value.find((x) => x.id === toDeleteId.value);
+    if (d) lastSeen = d;
+    return d ?? lastSeen;
+});
+function askDelete(d: RoughCut) {
+    lastSeen = d;
+    toDeleteId.value = d.id;
+    void load(true);
+}
+function onDeleted(id: string) {
+    drafts.value = drafts.value.filter((d) => d.id !== id);
+    toDeleteId.value = "";
 }
 
 function editingNow(d: RoughCut): string {
@@ -181,13 +205,35 @@ function editingNow(d: RoughCut): string {
                         {{ editingNow(d) }}
                     </p>
                 </div>
-                <DesignButton
-                    size="small"
-                    @click="navigateTo(`/rough-cut/${d.id}`)"
-                >
-                    {{ t("roughCut.drafts.open") }}
-                </DesignButton>
+                <div class="flex shrink-0 items-center gap-1">
+                    <DesignButton
+                        v-if="d.canDelete"
+                        size="small"
+                        variant="tertiary"
+                        intent="danger"
+                        icon="tabler:trash"
+                        :aria-label="
+                            t('roughCut.drafts.delete', {
+                                title: d.title || t('roughCut.untitled'),
+                            })
+                        "
+                        :title="t('roughCut.drafts.deleteHint')"
+                        @click="askDelete(d)"
+                    />
+                    <DesignButton
+                        size="small"
+                        @click="navigateTo(`/rough-cut/${d.id}`)"
+                    >
+                        {{ t("roughCut.drafts.open") }}
+                    </DesignButton>
+                </div>
             </li>
         </ul>
+
+        <RoughCutDeleteDialog
+            :draft="toDelete"
+            @close="toDeleteId = ''"
+            @deleted="onDeleted"
+        />
     </div>
 </template>

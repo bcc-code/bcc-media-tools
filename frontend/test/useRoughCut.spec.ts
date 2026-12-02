@@ -628,3 +628,49 @@ describe("drafts saved elsewhere", () => {
         expect(rc.segments.value).toHaveLength(3);
     });
 });
+
+describe("deleted draft", () => {
+    it("stops saving and editing once told the draft is gone", async () => {
+        const rc = setup();
+        rc.apply(splitClip(rc.segments.value, 0, 50));
+        rc.markDeleted();
+        await settled();
+        expect(rc.saveRoughCut).not.toHaveBeenCalled();
+        expect(rc.saveError.value).toBe("deleted");
+        expect(rc.readOnly.value).toBe(true);
+
+        expect(rc.apply(removeClip(rc.segments.value, 0))).toBe(false);
+        expect(rc.setIntro("")).toBe(false);
+        expect(rc.setOutro("VX-O")).toBe(false);
+        expect(rc.addSource("VX-O")).toBe(false);
+        expect(rc.takeOutSource("VX-M")).toBe(false);
+        expect(rc.setKeepGaps("VX-M", false, rc.segments.value)).toBe(false);
+        expect(rc.undo()).toBe(false);
+        expect(rc.canUndo.value).toBe(false);
+        rc.setTitle("Nytt");
+        expect(rc.title.value).toBe("Søndag");
+        expect(spans(rc.segments.value)).toEqual([
+            [0, 50],
+            [50, 100],
+            [200, 300],
+        ]);
+
+        const newer = create(RoughCutSchema, { ...draft(), version: 9n });
+        expect(rc.receive(newer)).toBe(false);
+        expect(await rc.flush()).toBe(false);
+        expect(rc.saveRoughCut).not.toHaveBeenCalled();
+    });
+
+    it("takes a save that finds the draft gone as deleted", async () => {
+        const rc = setup(async () => {
+            throw new ConnectError("gone", Code.NotFound);
+        });
+        rc.apply(splitClip(rc.segments.value, 0, 50));
+        await settled();
+        expect(rc.saveError.value).toBe("deleted");
+        rc.retry();
+        rc.apply(removeClip(rc.segments.value, 0));
+        await settled();
+        expect(rc.saveRoughCut).toHaveBeenCalledTimes(1);
+    });
+});

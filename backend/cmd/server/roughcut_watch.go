@@ -29,6 +29,9 @@ type roughCutHub struct {
 	cacheMu sync.Mutex
 	gen     map[string]uint64
 	cache   map[string]cachedRoughCut
+	// deletedBy: who deleted a draft, so its open tabs can say so. Kept in
+	// memory only, never removed; there are a few drafts a month.
+	deletedBy map[string]string
 }
 
 type cachedRoughCut struct {
@@ -38,9 +41,10 @@ type cachedRoughCut struct {
 
 func newRoughCutHub() *roughCutHub {
 	return &roughCutHub{
-		watchHub: newWatchHub[*apiv1.RoughCutPresence](),
-		gen:      map[string]uint64{},
-		cache:    map[string]cachedRoughCut{},
+		watchHub:  newWatchHub[*apiv1.RoughCutPresence](),
+		gen:       map[string]uint64{},
+		cache:     map[string]cachedRoughCut{},
+		deletedBy: map[string]string{},
 	}
 }
 
@@ -73,6 +77,33 @@ func (h *roughCutHub) changed(draftID string) {
 	}
 	h.cacheMu.Unlock()
 	h.watchHub.changed(draftID)
+}
+
+// deleted records who deleted the draft and wakes its watchers, who then
+// find it gone and say so. Safe on a nil hub.
+func (h *roughCutHub) deleted(draftID, email string) {
+	if h == nil {
+		return
+	}
+	h.cacheMu.Lock()
+	h.deletedBy[draftID] = email
+	h.cacheMu.Unlock()
+	h.changed(draftID)
+}
+
+// wasDeleted: the draft was deleted since the server started.
+func (h *roughCutHub) wasDeleted(draftID string) bool {
+	h.cacheMu.Lock()
+	defer h.cacheMu.Unlock()
+	_, ok := h.deletedBy[draftID]
+	return ok
+}
+
+// deletedEvent is the last event on the stream of a deleted draft.
+func (h *roughCutHub) deletedEvent(draftID string) *apiv1.RoughCutEvent {
+	h.cacheMu.Lock()
+	defer h.cacheMu.Unlock()
+	return &apiv1.RoughCutEvent{Deleted: true, DeletedBy: h.deletedBy[draftID]}
 }
 
 // current returns the draft as it is now, reading it with load only when it
@@ -143,8 +174,13 @@ func (r RoughCutAPI) watch(ctx context.Context, draftID, clientID, email string,
 }
 
 func (r RoughCutAPI) watchUntilDone(ctx context.Context, draftID, clientID, email string, send func(*apiv1.RoughCutEvent) error) error {
-	// A draft that doesn't exist has nothing to watch.
+	// A draft that doesn't exist has nothing to watch. One deleted since the
+	// server started (a tab reconnecting) is told so, as the open tabs were;
+	// the editor takes NOT_FOUND to mean deleted too.
 	if _, err := r.queries.GetRoughCut(ctx, draftID); err != nil {
+		if isNotFound(err) && r.hub.wasDeleted(draftID) {
+			return send(r.hub.deletedEvent(draftID))
+		}
 		return roughCutErr(err)
 	}
 	w := r.hub.join(draftID, clientID, email)
@@ -159,8 +195,16 @@ func (r RoughCutAPI) watchUntilDone(ctx context.Context, draftID, clientID, emai
 		}
 		return send(&apiv1.RoughCutEvent{RoughCut: draft, Presence: r.hub.presence(draftID)})
 	}
+	// Ends the stream once the draft is gone, after saying so.
+	sendDraftOrDeleted := func() (done bool, err error) {
+		err = sendDraft()
+		if err != nil && connect.CodeOf(err) == connect.CodeNotFound {
+			return true, send(r.hub.deletedEvent(draftID))
+		}
+		return false, err
+	}
 
-	if err := sendDraft(); err != nil {
+	if done, err := sendDraftOrDeleted(); done || err != nil {
 		return err
 	}
 	keepAlive := time.NewTicker(watchKeepAlive)
@@ -170,7 +214,7 @@ func (r RoughCutAPI) watchUntilDone(ctx context.Context, draftID, clientID, emai
 		case <-ctx.Done():
 			return nil
 		case <-w.changed:
-			if err := sendDraft(); err != nil {
+			if done, err := sendDraftOrDeleted(); done || err != nil {
 				return err
 			}
 		case <-w.presenceC:

@@ -80,8 +80,12 @@ func requireRoughCut[T any](req *connect.Request[T]) (string, error) {
 	return email, nil
 }
 
+func isNotFound(err error) bool {
+	return errors.Is(err, errRoughCutNotFound) || errors.Is(err, sql.ErrNoRows)
+}
+
 func roughCutErr(err error) error {
-	if errors.Is(err, errRoughCutNotFound) || errors.Is(err, sql.ErrNoRows) {
+	if isNotFound(err) {
 		return connect.NewError(connect.CodeNotFound, errRoughCutNotFound)
 	}
 	return connect.NewError(connect.CodeInternal, err)
@@ -181,11 +185,11 @@ func (r RoughCutAPI) readRoughCut(ctx context.Context, q *editorial.Queries, id 
 }
 
 func (r RoughCutAPI) ListRoughCuts(ctx context.Context, req *connect.Request[apiv1.ListRoughCutsRequest]) (*connect.Response[apiv1.ListRoughCutsResponse], error) {
-	if _, err := requireRoughCut(req); err != nil {
+	email, err := requireRoughCut(req)
+	if err != nil {
 		return nil, err
 	}
 	var cuts []editorial.RoughCut
-	var err error
 	if src := req.Msg.GetSourceVxid(); src != "" {
 		cuts, err = r.queries.ListRoughCutsForSource(ctx, src)
 	} else {
@@ -194,10 +198,12 @@ func (r RoughCutAPI) ListRoughCuts(ctx context.Context, req *connect.Request[api
 	if err != nil {
 		return nil, roughCutErr(fmt.Errorf("list rough cuts: %w", err))
 	}
+	canDelete := roughCutDeleter(email)
 	resp := &apiv1.ListRoughCutsResponse{}
 	for _, c := range cuts {
 		p := roughCutToProto(c, nil)
 		p.OpenBy = r.hub.openBy(c.ID)
+		p.CanDelete = canDelete(c)
 		resp.RoughCuts = append(resp.RoughCuts, p)
 	}
 	return connect.NewResponse(resp), nil

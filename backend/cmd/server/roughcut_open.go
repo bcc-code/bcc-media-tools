@@ -208,10 +208,20 @@ func (r RoughCutAPI) ContinueMediabankenCut(ctx context.Context, req *connect.Re
 	unlock := r.saving.lock("continue:" + vxID)
 	defer unlock()
 
-	if draft, err := r.queries.GetRoughCutBySavedVxid(ctx, vxID); err == nil {
-		return r.loadRoughCut(ctx, draft.ID)
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return nil, roughCutErr(fmt.Errorf("find draft of %s: %w", vxID, err))
+	// The draft that saves to the cut, if there is one. One deleted between
+	// finding and reading it is passed over: then the next, or a new draft.
+	for {
+		draft, err := r.queries.GetRoughCutBySavedVxid(ctx, vxID)
+		if errors.Is(err, sql.ErrNoRows) {
+			break
+		}
+		if err != nil {
+			return nil, roughCutErr(fmt.Errorf("find draft of %s: %w", vxID, err))
+		}
+		res, err := r.loadRoughCut(ctx, draft.ID)
+		if connect.CodeOf(err) != connect.CodeNotFound {
+			return res, err
+		}
 	}
 
 	info, err := r.items.ItemInfo(ctx, vxID)

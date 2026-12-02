@@ -194,6 +194,9 @@ const (
 	APIServiceListRoughCutsProcedure = "/api.v1.APIService/ListRoughCuts"
 	// APIServiceSaveRoughCutProcedure is the fully-qualified name of the APIService's SaveRoughCut RPC.
 	APIServiceSaveRoughCutProcedure = "/api.v1.APIService/SaveRoughCut"
+	// APIServiceDeleteRoughCutProcedure is the fully-qualified name of the APIService's DeleteRoughCut
+	// RPC.
+	APIServiceDeleteRoughCutProcedure = "/api.v1.APIService/DeleteRoughCut"
 	// APIServiceSaveRoughCutToMediabankenProcedure is the fully-qualified name of the APIService's
 	// SaveRoughCutToMediabanken RPC.
 	APIServiceSaveRoughCutToMediabankenProcedure = "/api.v1.APIService/SaveRoughCutToMediabanken"
@@ -300,6 +303,7 @@ type APIServiceClient interface {
 	GetRoughCut(context.Context, *connect.Request[v1.GetRoughCutRequest]) (*connect.Response[v1.RoughCut], error)
 	ListRoughCuts(context.Context, *connect.Request[v1.ListRoughCutsRequest]) (*connect.Response[v1.ListRoughCutsResponse], error)
 	SaveRoughCut(context.Context, *connect.Request[v1.SaveRoughCutRequest]) (*connect.Response[v1.RoughCut], error)
+	DeleteRoughCut(context.Context, *connect.Request[v1.DeleteRoughCutRequest]) (*connect.Response[v1.Void], error)
 	SaveRoughCutToMediabanken(context.Context, *connect.Request[v1.SaveRoughCutToMediabankenRequest]) (*connect.Response[v1.SaveRoughCutToMediabankenResponse], error)
 	GetRoughCutAsset(context.Context, *connect.Request[v1.GetRoughCutAssetRequest]) (*connect.Response[v1.RoughCutAsset], error)
 	ListMediabankenCuts(context.Context, *connect.Request[v1.ListMediabankenCutsRequest]) (*connect.Response[v1.ListMediabankenCutsResponse], error)
@@ -663,6 +667,12 @@ func NewAPIServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(aPIServiceMethods.ByName("SaveRoughCut")),
 			connect.WithClientOptions(opts...),
 		),
+		deleteRoughCut: connect.NewClient[v1.DeleteRoughCutRequest, v1.Void](
+			httpClient,
+			baseURL+APIServiceDeleteRoughCutProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("DeleteRoughCut")),
+			connect.WithClientOptions(opts...),
+		),
 		saveRoughCutToMediabanken: connect.NewClient[v1.SaveRoughCutToMediabankenRequest, v1.SaveRoughCutToMediabankenResponse](
 			httpClient,
 			baseURL+APIServiceSaveRoughCutToMediabankenProcedure,
@@ -773,6 +783,7 @@ type aPIServiceClient struct {
 	getRoughCut                       *connect.Client[v1.GetRoughCutRequest, v1.RoughCut]
 	listRoughCuts                     *connect.Client[v1.ListRoughCutsRequest, v1.ListRoughCutsResponse]
 	saveRoughCut                      *connect.Client[v1.SaveRoughCutRequest, v1.RoughCut]
+	deleteRoughCut                    *connect.Client[v1.DeleteRoughCutRequest, v1.Void]
 	saveRoughCutToMediabanken         *connect.Client[v1.SaveRoughCutToMediabankenRequest, v1.SaveRoughCutToMediabankenResponse]
 	getRoughCutAsset                  *connect.Client[v1.GetRoughCutAssetRequest, v1.RoughCutAsset]
 	listMediabankenCuts               *connect.Client[v1.ListMediabankenCutsRequest, v1.ListMediabankenCutsResponse]
@@ -1068,6 +1079,11 @@ func (c *aPIServiceClient) SaveRoughCut(ctx context.Context, req *connect.Reques
 	return c.saveRoughCut.CallUnary(ctx, req)
 }
 
+// DeleteRoughCut calls api.v1.APIService.DeleteRoughCut.
+func (c *aPIServiceClient) DeleteRoughCut(ctx context.Context, req *connect.Request[v1.DeleteRoughCutRequest]) (*connect.Response[v1.Void], error) {
+	return c.deleteRoughCut.CallUnary(ctx, req)
+}
+
 // SaveRoughCutToMediabanken calls api.v1.APIService.SaveRoughCutToMediabanken.
 func (c *aPIServiceClient) SaveRoughCutToMediabanken(ctx context.Context, req *connect.Request[v1.SaveRoughCutToMediabankenRequest]) (*connect.Response[v1.SaveRoughCutToMediabankenResponse], error) {
 	return c.saveRoughCutToMediabanken.CallUnary(ctx, req)
@@ -1188,6 +1204,7 @@ type APIServiceHandler interface {
 	GetRoughCut(context.Context, *connect.Request[v1.GetRoughCutRequest]) (*connect.Response[v1.RoughCut], error)
 	ListRoughCuts(context.Context, *connect.Request[v1.ListRoughCutsRequest]) (*connect.Response[v1.ListRoughCutsResponse], error)
 	SaveRoughCut(context.Context, *connect.Request[v1.SaveRoughCutRequest]) (*connect.Response[v1.RoughCut], error)
+	DeleteRoughCut(context.Context, *connect.Request[v1.DeleteRoughCutRequest]) (*connect.Response[v1.Void], error)
 	SaveRoughCutToMediabanken(context.Context, *connect.Request[v1.SaveRoughCutToMediabankenRequest]) (*connect.Response[v1.SaveRoughCutToMediabankenResponse], error)
 	GetRoughCutAsset(context.Context, *connect.Request[v1.GetRoughCutAssetRequest]) (*connect.Response[v1.RoughCutAsset], error)
 	ListMediabankenCuts(context.Context, *connect.Request[v1.ListMediabankenCutsRequest]) (*connect.Response[v1.ListMediabankenCutsResponse], error)
@@ -1547,6 +1564,12 @@ func NewAPIServiceHandler(svc APIServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(aPIServiceMethods.ByName("SaveRoughCut")),
 		connect.WithHandlerOptions(opts...),
 	)
+	aPIServiceDeleteRoughCutHandler := connect.NewUnaryHandler(
+		APIServiceDeleteRoughCutProcedure,
+		svc.DeleteRoughCut,
+		connect.WithSchema(aPIServiceMethods.ByName("DeleteRoughCut")),
+		connect.WithHandlerOptions(opts...),
+	)
 	aPIServiceSaveRoughCutToMediabankenHandler := connect.NewUnaryHandler(
 		APIServiceSaveRoughCutToMediabankenProcedure,
 		svc.SaveRoughCutToMediabanken,
@@ -1711,6 +1734,8 @@ func NewAPIServiceHandler(svc APIServiceHandler, opts ...connect.HandlerOption) 
 			aPIServiceListRoughCutsHandler.ServeHTTP(w, r)
 		case APIServiceSaveRoughCutProcedure:
 			aPIServiceSaveRoughCutHandler.ServeHTTP(w, r)
+		case APIServiceDeleteRoughCutProcedure:
+			aPIServiceDeleteRoughCutHandler.ServeHTTP(w, r)
 		case APIServiceSaveRoughCutToMediabankenProcedure:
 			aPIServiceSaveRoughCutToMediabankenHandler.ServeHTTP(w, r)
 		case APIServiceGetRoughCutAssetProcedure:
@@ -1962,6 +1987,10 @@ func (UnimplementedAPIServiceHandler) ListRoughCuts(context.Context, *connect.Re
 
 func (UnimplementedAPIServiceHandler) SaveRoughCut(context.Context, *connect.Request[v1.SaveRoughCutRequest]) (*connect.Response[v1.RoughCut], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.SaveRoughCut is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) DeleteRoughCut(context.Context, *connect.Request[v1.DeleteRoughCutRequest]) (*connect.Response[v1.Void], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.DeleteRoughCut is not implemented"))
 }
 
 func (UnimplementedAPIServiceHandler) SaveRoughCutToMediabanken(context.Context, *connect.Request[v1.SaveRoughCutToMediabankenRequest]) (*connect.Response[v1.SaveRoughCutToMediabankenResponse], error) {

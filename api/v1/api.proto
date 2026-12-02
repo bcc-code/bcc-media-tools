@@ -835,6 +835,9 @@ message RoughCut {
   // the videos in the editor's Sources panel: the meeting first, then the
   // others in the order they were added; not set by ListRoughCuts
   repeated RoughCutSource sources = 16;
+  // whether the caller may delete the draft (tools admins, and whoever
+  // started it); only set by ListRoughCuts
+  bool can_delete = 17;
 }
 
 // A video in the Rough Cut Editor's Sources panel.
@@ -850,6 +853,13 @@ message CreateRoughCutRequest {
 }
 
 message GetRoughCutRequest {
+  string id = 1;
+}
+
+// Deletes a draft. The cut saved in Mediabanken stays, and can be continued
+// from there. Fails with PERMISSION_DENIED for anyone but tools admins and
+// whoever started the draft, NOT_FOUND when it is already gone.
+message DeleteRoughCutRequest {
   string id = 1;
 }
 
@@ -1016,6 +1026,10 @@ message RoughCutEvent {
   RoughCut rough_cut = 1;
   // everyone with the draft open, this tab included; empty on keep-alives
   repeated RoughCutPresence presence = 2;
+  // the draft was deleted; the last event on the stream
+  bool deleted = 3;
+  // who deleted it; empty when not known (e.g. after a server restart)
+  string deleted_by = 4;
 }
 
 service APIService {
@@ -1108,6 +1122,7 @@ service APIService {
   rpc GetRoughCut(GetRoughCutRequest) returns (RoughCut) {}
   rpc ListRoughCuts(ListRoughCutsRequest) returns (ListRoughCutsResponse) {}
   rpc SaveRoughCut(SaveRoughCutRequest) returns (RoughCut) {}
+  rpc DeleteRoughCut(DeleteRoughCutRequest) returns (Void) {}
   rpc SaveRoughCutToMediabanken(SaveRoughCutToMediabankenRequest) returns (SaveRoughCutToMediabankenResponse) {}
   rpc GetRoughCutAsset(GetRoughCutAssetRequest) returns (RoughCutAsset) {}
   rpc ListMediabankenCuts(ListMediabankenCutsRequest) returns (ListMediabankenCutsResponse) {}

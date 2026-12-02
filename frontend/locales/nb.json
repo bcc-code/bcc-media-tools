@@ -573,6 +573,11 @@
                 "otherTabShort": "Også åpent i en annen fane",
                 "updatedBy": "Oppdatert med endringene til {name}",
                 "updatedOtherTab": "Oppdatert med endringene fra den andre fanen din"
+            },
+            "deleted": {
+                "by": "{name} slettet utkastet. Endringer som gjøres her, blir ikke lagret.",
+                "unknown": "Utkastet er slettet. Endringer som gjøres her, blir ikke lagret.",
+                "back": "Tilbake til utkastene"
             }
         },
         "player": {
@@ -652,7 +657,9 @@
             "from": "Fra {vxid}",
             "updatedBy": "Endret av {name}, {date}",
             "editingNow": "{names} redigerer nå | {names} redigerer nå",
-            "loadFailed": "Kunne ikke laste utkastene"
+            "loadFailed": "Kunne ikke laste utkastene",
+            "delete": "Slett {title}",
+            "deleteHint": "Slett utkast"
         },
         "saveDialog": {
             "open": "Lagre i Mediabanken",
@@ -674,6 +681,7 @@
             "saveAsNew": "Lagre som ny",
             "empty": "Klippen er tom. Legg til minst ett klipp før du lagrer.",
             "stale": "Utkastet er endret et annet sted. Last inn på nytt før du lagrer.",
+            "deleted": "Utkastet er slettet, så det kan ikke lagres lenger.",
             "bookendFailed": "Kunne ikke laste {vxids}. Sjekk intro og outro før du lagrer.",
             "clipsFailed": "Kunne ikke laste {vxids}, som brukes i klippen. Lagringen kan feile.",
             "mixedFps": "Klippene har ulik bildefrekvens ({rates} fps). Eksporten rendrer klippen i {fps} fps, bildefrekvensen til det lengste klippet ({title}), og gjør om resten.",
@@ -759,6 +767,16 @@
                 "cancel": "Avbryt",
                 "confirm": "Ta ut"
             }
+        },
+        "deleteDialog": {
+            "title": "Slette utkastet?",
+            "keepsCut": "Klippen {vxid} blir liggende i Mediabanken. Du kan fortsette den derfra senere, som et nytt utkast.",
+            "notSaved": "Utkastet er ikke lagret i Mediabanken, så klippene i det forsvinner.",
+            "editingNow": "{names} redigerer utkastet nå. Endringene deres går tapt. | {names} redigerer utkastet nå. Endringene deres går tapt.",
+            "cancel": "Avbryt",
+            "delete": "Slett utkast",
+            "notAllowed": "Bare tools-admins og den som startet utkastet kan slette det.",
+            "failed": "Kunne ikke slette utkastet. Prøv igjen."
         }
     }
 }
