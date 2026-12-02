@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/bcc-code/mediabank-bridge/log"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
 // RoughCutAPI backs the Rough Cut Editor (docs/rough-cut-editor-plan.md):
@@ -96,8 +98,8 @@ func (r RoughCutAPI) CreateRoughCut(ctx context.Context, req *connect.Request[ap
 	if err != nil {
 		return nil, err
 	}
-	if req.Msg.GetSourceVxid() == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing source_vxid"))
+	if err := checkVXID("source_vxid", req.Msg.GetSourceVxid()); err != nil {
+		return nil, err
 	}
 	now := time.Now().UnixMilli()
 	id := uuid.NewString()
@@ -217,12 +219,7 @@ func (r RoughCutAPI) SaveRoughCut(ctx context.Context, req *connect.Request[apiv
 		return nil, err
 	}
 	msg := req.Msg
-	for i, s := range msg.GetSegments() {
-		if err := validateSegment(s); err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("segment %d: %w", i+1, err))
-		}
-	}
-	if err := validateSources(msg.GetSources()); err != nil {
+	if err := validateDraft(msg); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 
@@ -306,6 +303,19 @@ const maxRoughCutSources = 50
 // VX- and an id: digits in Mediabanken; letters too in the tests.
 var vxidPattern = regexp.MustCompile(`^VX-[0-9A-Za-z]+$`)
 
+// checkVXID refuses a missing or malformed VXID with INVALID_ARGUMENT, so
+// no draft is stored with a VXID its autosave would then refuse (a meeting
+// opened as "vx-123", say).
+func checkVXID(name, v string) error {
+	if v == "" {
+		return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing %s", name))
+	}
+	if !vxidPattern.MatchString(v) {
+		return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s: %q is not a VXID", name, v))
+	}
+	return nil
+}
+
 // validateSources checks the Sources list sent with a draft: at most
 // maxRoughCutSources entries, each a VXID (empty entries are dropped later).
 func validateSources(sources []*apiv1.RoughCutSource) error {
@@ -320,9 +330,36 @@ func validateSources(sources []*apiv1.RoughCutSource) error {
 	return nil
 }
 
+// maxRoughCutSegments caps the clips in a draft: a cut has tens of clips in
+// practice; the cap keeps a bad client from storing (and every autosave and
+// open tab from rewriting and re-reading) hundreds of thousands.
+const maxRoughCutSegments = 2000
+
+// validateDraft checks what SaveRoughCut stores: the clips, the intro and
+// outro ("" for none) and the Sources list.
+func validateDraft(msg *apiv1.SaveRoughCutRequest) error {
+	if n := len(msg.GetSegments()); n > maxRoughCutSegments {
+		return fmt.Errorf("too many clips (%d, at most %d)", n, maxRoughCutSegments)
+	}
+	for i, s := range msg.GetSegments() {
+		if err := validateSegment(s); err != nil {
+			return fmt.Errorf("segment %d: %w", i+1, err)
+		}
+	}
+	for name, v := range map[string]string{"intro": msg.GetIntroVxid(), "outro": msg.GetOutroVxid()} {
+		if v != "" && !vxidPattern.MatchString(v) {
+			return fmt.Errorf("%s: %q is not a VXID", name, v)
+		}
+	}
+	return validateSources(msg.GetSources())
+}
+
 func validateSegment(s *apiv1.RoughCutSegment) error {
 	if s.GetVXID() == "" {
 		return fmt.Errorf("missing VXID")
+	}
+	if !vxidPattern.MatchString(s.GetVXID()) {
+		return fmt.Errorf("%q is not a VXID", s.GetVXID())
 	}
 	if !roughCutFrameRates[int64(s.GetTimebase())] {
 		return fmt.Errorf("timebase %d is not supported (25 or 50)", s.GetTimebase())
@@ -357,6 +394,11 @@ func (r RoughCutAPI) SaveRoughCutToMediabanken(ctx context.Context, req *connect
 	if req.Msg.GetVersion() != cut.Version {
 		return nil, connect.NewError(connect.CodeAborted, fmt.Errorf("the draft was changed since it was loaded; reload it before saving"))
 	}
+	if !req.Msg.GetAsNew() && cut.SavedVxid != "" {
+		if err := r.mayOverwrite(ctx, cut, email); err != nil {
+			return nil, err
+		}
+	}
 
 	doc, err := r.sequenceFor(ctx, cut, segs)
 	if err != nil {
@@ -373,11 +415,15 @@ func (r RoughCutAPI) SaveRoughCutToMediabanken(ctx context.Context, req *connect
 	}
 
 	var target string
+	// A new item is the draft's own cut (decision 21); saving over the cut
+	// it saves to keeps whose that is.
+	savedHere := cut.SavedHere
 	if req.Msg.GetAsNew() || cut.SavedVxid == "" {
 		target, err = r.newItem(ctx, cut, title, email)
 		if err != nil {
 			return nil, err
 		}
+		savedHere = 1
 	} else {
 		target = cut.SavedVxid
 		if err := r.writer.SetSequenceTitle(ctx, target, title); err != nil {
@@ -393,6 +439,7 @@ func (r RoughCutAPI) SaveRoughCutToMediabanken(ctx context.Context, req *connect
 		SavedVxid: target,
 		SavedBy:   email,
 		SavedAt:   time.Now().UnixMilli(),
+		SavedHere: savedHere,
 		ID:        id,
 	}); err != nil {
 		return nil, roughCutErr(fmt.Errorf("record save: %w", err))
@@ -431,9 +478,57 @@ func (r RoughCutAPI) newItem(ctx context.Context, cut editorial.RoughCut, title,
 	return target, nil
 }
 
+// mayOverwrite says whether the caller may save over the cut the draft saves
+// to (plan decision 21). A cut made by saving this draft is the draft's:
+// whoever works on the draft may save over it (drafts are shared, decision
+// 18), also when Cantemo shows the service account as its creator (RunAs
+// refused). A cut the draft was continued from was made elsewhere: only its
+// creator in Mediabanken (its Cantemo user) and tools admins may save over
+// it; everyone else saves it as new, so a cut can't be replaced by someone
+// who only found it. PERMISSION_DENIED otherwise; a cut deleted in
+// Mediabanken is FAILED_PRECONDITION, as when writing it.
+func (r RoughCutAPI) mayOverwrite(ctx context.Context, cut editorial.RoughCut, email string) error {
+	if cut.SavedHere != 0 || PermissionsForEmail(email).GetAdmin() {
+		return nil
+	}
+	creator := ""
+	if r.items != nil {
+		info, err := r.items.ItemInfo(ctx, cut.SavedVxid)
+		if err != nil {
+			return mediabankenErr(err, cut.SavedVxid)
+		}
+		creator = info.User
+	}
+	if creator != "" && r.users != nil {
+		username, ok, err := r.users.UsernameByEmail(ctx, email)
+		if err != nil {
+			log.L.Warn().Err(err).Msg("rough cut: Cantemo user lookup failed; can't tell who may save over the cut")
+		} else if ok && strings.EqualFold(username, creator) {
+			return nil
+		}
+	}
+	who := "whoever made it"
+	if creator != "" {
+		who = creator
+	}
+	return connect.NewError(connect.CodePermissionDenied,
+		fmt.Errorf("only %s or a tools admin can save over %s; save it as new", who, cut.SavedVxid))
+}
+
+// roughCutCutGone is the reason (a google.protobuf.StringValue error detail)
+// on the FAILED_PRECONDITION of a save whose cut was deleted in Mediabanken.
+// The same code also says the cut can't be saved as it is (a clip past the
+// end of its source, a frame rate, no clips), where Save as new doesn't help
+// either, so the editor tells the two apart by this.
+const roughCutCutGone = "cut_gone"
+
 func mediabankenErr(err error, vxID string) error {
 	if errors.Is(err, errItemNotFound) {
-		return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("the saved cut %s is no longer in Mediabanken; use Save as new", vxID))
+		gone := connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("the saved cut %s is no longer in Mediabanken; use Save as new", vxID))
+		if d, err := connect.NewErrorDetail(wrapperspb.String(roughCutCutGone)); err == nil {
+			gone.AddDetail(d)
+		}
+		return gone
 	}
 	return connect.NewError(connect.CodeInternal, err)
 }

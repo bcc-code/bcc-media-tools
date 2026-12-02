@@ -107,6 +107,7 @@ are in §9.
 | 18 | Two people on one draft | **Decided:** show "_name_ is editing this draft", last save wins. Presence is the editor's live stream to the server (`WatchRoughCut`, as in the editorial tool), not a heartbeat stored in the database (changed in the Drafts ticket) | Simple; 3–4 uses a month makes conflicts rare. The stream is instant, needs no table or cleanup, and also brings saves made elsewhere |
 | 19 | Who can play and search what | **Decided** (2026-11-27): the editor stays open to everyone logged in (decision 6), and so does `/rough-cut/preview`: it streams any item by VXID, without the Vault permission. The editor's "search" is not an exploration tool: paste a VXID, get that video (title, length, frame rate from `GetRoughCutAsset`). Browsing Mediabanken stays in Vault, which needs the Vault permission | A user without Vault access (e.g. a transcription volunteer) can only open items whose VXID they already have; accepted, since VXIDs are shared with the people who should work on them |
 | 20 | Deleting drafts | **Decided** (Delete drafts ticket, 2026-12-02): from the drafts list, after a confirmation. Tools admins delete any draft, everyone else only the drafts they started (`created_by`). Deleting removes the draft from the tools database only: the cut in Mediabanken stays, and "Continue" on it makes a new draft from its sequence (decision 17). Tabs with the draft open are told who deleted it and stop saving; their unsaved changes are lost (the confirmation warns when someone has it open) | Keeps the list tidy without risking anything in Mediabanken; no undo needed, since the saved cut is the real result |
+| 21 | Who can save over a cut in Mediabanken | **Decided** (code review, 2026-12-02): anyone may continue any cut (decision 17). A cut made by saving a draft (its first save, or Save as new) is the draft's: everyone working on the draft saves over it (drafts are shared, decision 18), recorded as `rough_cuts.saved_here`. A cut the draft was continued from was made elsewhere: only its creator in Mediabanken (Cantemo user) and tools admins save over it; everyone else gets "Save as new" only (the dialog says why after a refused Save and remembers it for that cut), and that new cut is then the draft's. Checked on the server before anything is written (`mayOverwrite`). **More open than Cantemo 5**, where a cut is its creator's alone: the old editor's `VX-519568` and our cuts saved with RunAs (`VX-519714`, `VX-519716`) carry only `OWNER` (the creator) and `WRITE` for `_transcoder` on the sandbox, no group access (meetings have `FullAccess`/`ReadOnly`), so other users can't open or save them in Cantemo. Our editor reads and writes as the service account, so Vidispine's access rules don't apply; matching Cantemo (write with RunAs and let Vidispine refuse) was considered and not chosen, as it brings back a new item per person on a shared draft | Continuing is open to everyone, so without this anyone could replace any sequence in Mediabanken, written by the service account; tying it to the draft keeps colleagues on one draft saving to one cut instead of making a new item each |
 
 ## 4. Architecture
 
@@ -135,28 +136,35 @@ intro/outro) are allowed in the editor, but **on save every timepoint is
 converted to one sequence timebase** (1/50 covers 25 and 50 fps exactly),
 because Cantemo ignores per-segment timebases (§9).
 
-**Database** — goose migrations in `backend/editorial/migrations/`. Like the
-other tables, "not set" is `''` / `0`, not NULL.
+**Database** — one goose migration, `backend/editorial/migrations/00005_rough_cuts.sql`
+(**done**), with a comment on every table and column. Like the other tables,
+"not set" is `''` / `0`, not NULL. It was five migrations (00005–00009), one
+per ticket; they were squashed into one before the RCE reached `main`, as no
+database outside development had run them (2026-12-02). A development database
+already at version 8 is brought in line by adding `saved_here` (and filling it
+in, below) and deleting goose versions 6–9 from `goose_db_version`: its schema
+is then the same as a fresh one.
 
-- **Done** (`00005_rough_cuts.sql`): `rough_cuts`: `id`, `title`, `source_vxid`
-  (indexed), `intro_vxid`, `outro_vxid`, `version` (bumped on every draft save;
-  a stale save is refused), `created_by`, `created_at`, `updated_at`,
-  `saved_vxid` (the sequence item in Mediabanken), `saved_by`, `saved_at`,
-  `pending_vxid` (a new item whose sequence write failed; reused by the next
-  new save).
-- **Done:** `rough_cut_segments`: `rough_cut_id`, `position`, `vxid`,
-  `in_samples`, `out_samples`, `timebase` (samples per second, numerator 1),
-  `chapter_id` (drives the checkbox state).
-- **Done** (`00006_rough_cut_updated_by.sql`): `updated_by` on `rough_cuts`
-  (who last saved the draft). Presence is not stored (decision 18).
-- **Done** (`00008_rough_cut_sources.sql`): `rough_cut_sources`:
-  `rough_cut_id`, `position`, `vxid`, `keep_gaps`: the videos in the
-  Sources panel, the meeting first, each with its own Keep gaps (Add
-  clips). A draft without rows has just the meeting, Keep gaps on.
-- **Done** (`00007_rough_cut_intro_outro.sql`): `rough_cut_intro_outro`:
-  `id`, `kind` (intro/outro), `vxid`, `title`, `frame_rate`,
-  `duration_frames`, `added_by`, `added_at`; unique on (`kind`, `vxid`).
-  Starts empty (decision 5).
+- `rough_cuts`: `id`, `title`, `source_vxid` (indexed), `intro_vxid`,
+  `outro_vxid`, `version` (bumped on every draft save; a stale save is
+  refused), `created_by`, `created_at`, `updated_at`, `saved_vxid` (the
+  sequence item in Mediabanken), `saved_by`, `saved_at`, `pending_vxid` (a new
+  item whose sequence write failed; reused by the next new save),
+  `updated_by` (who last saved the draft; presence is not stored, decision
+  18), `saved_here` (1 when `saved_vxid` was made by saving this draft, first
+  save or Save as new, so everyone working on the draft may save over it; 0
+  when the draft saves to the cut it was continued from, decision 21; drafts
+  from before it were filled in from `saved_by`: an email means made here, a
+  Cantemo username continued).
+- `rough_cut_segments`: `rough_cut_id`, `position`, `vxid`, `in_samples`,
+  `out_samples`, `timebase` (samples per second, numerator 1), `chapter_id`
+  (drives the checkbox state).
+- `rough_cut_sources`: `rough_cut_id`, `position`, `vxid`, `keep_gaps`: the
+  videos in the Sources panel, the meeting first, each with its own Keep gaps
+  (Add clips). A draft without rows has just the meeting, Keep gaps on.
+- `rough_cut_intro_outro`: `id`, `kind` (intro/outro), `vxid`, `title`,
+  `frame_rate`, `duration_frames`, `added_by`, `added_at`; unique on
+  (`kind`, `vxid`). Starts empty (decision 5).
 
 Queries in `query.sql`, then `make sqlc`.
 
@@ -164,16 +172,16 @@ Queries in `query.sql`, then `make sqlc`.
 
 | RPC | Purpose |
 |---|---|
-| `CreateRoughCut(source_vxid)` | New draft from a Mediabanken asset (**done**) |
+| `CreateRoughCut(source_vxid)` | New draft from a Mediabanken asset; a source that isn't a VXID (`VX-` and letters or digits) is `INVALID_ARGUMENT`, as in `GetRoughCutAsset` and `ContinueMediabankenCut` (**done**) |
 | `ListRoughCuts(source_vxid?)` / `GetRoughCut(id)` | Drafts list (optionally for one meeting, for "already has a cut"), with who has each draft open now (`open_by`), and load (**done**) |
 | `WatchRoughCut(id, client_id)` | Server stream while the editor is open: the draft after every save (to the draft or to Mediabanken) and who has it open; counts as the tab's presence (**done**) |
-| `SaveRoughCut(draft, version)` | Save segments, intro, outro, sources (`RoughCutSource`: VXID, Keep gaps); a stale version fails with `ABORTED` (**done**) |
+| `SaveRoughCut(draft, version)` | Save segments, intro, outro, sources (`RoughCutSource`: VXID, Keep gaps); a stale version fails with `ABORTED`. At most 2000 clips and 50 sources, and every VXID (clips, intro, outro, sources) must be one, else `INVALID_ARGUMENT` (**done**) |
 | `GetRoughCutAsset(vxid)` | Title, frame rate, length, start timecode, whether the item is a cut, why it can't be cut (`no_video`, `frame_rate`), and its chapters (**done**) |
 | `ListMediabankenCuts(source_vxid)` | Cuts in Mediabanken that use the item (this editor's and the old one's), with title, creator, date and the draft that saves to it, if any (**done**) |
 | `ContinueMediabankenCut(vxid, source_vxid?)` | The draft that saves to a Mediabanken cut, or a new one read from its sequence (decision 17) (**done**) |
 | `ListIntroOutro` / `AddIntroOutro` / `RemoveIntroOutro` | The common intro and outro lists (**done**) |
 | `DeleteRoughCut(id)` | Deletes a draft (decision 20); `ListRoughCuts` says per draft whether the caller may (`can_delete`). `PERMISSION_DENIED` for others, `NOT_FOUND` when gone. Never touches Mediabanken (**done**) |
-| `SaveRoughCutToMediabanken(id, as_new, version)` | Write the sequence (update `saved_vxid`, or a new item when `as_new`; the draft then points at the new item); return the VXID. A stale `version` fails with `ABORTED`, so a late autosave or a colleague's edit is never saved unseen. Does not start processing (**done**) |
+| `SaveRoughCutToMediabanken(id, as_new, version)` | Write the sequence (update `saved_vxid`, or a new item when `as_new`; the draft then points at the new item); return the VXID. A stale `version` fails with `ABORTED`, so a late autosave or a colleague's edit is never saved unseen. Saving over a cut the caller may not (decision 21) is `PERMISSION_DENIED`; a cut deleted in Mediabanken is `FAILED_PRECONDITION` with the reason `cut_gone` (a `google.protobuf.StringValue` error detail), which tells it apart from a cut that can't be saved as it is (same code, no reason). Does not start processing (**done**) |
 
 Opening another item is a VXID lookup (`GetRoughCutAsset`), not `VaultSearch` (decision 19), so it needs no Vault permission.
 
@@ -711,8 +719,9 @@ Done in [Only admins manage the intro and outro lists](https://app.clickup.com/t
 - `PermissionsForEmail` (shared by every tool) no longer panics on an
   entry without a `bmm` block, and keeps the parsed `permissions.json` until
   the file changes (modification time and size), so the check on every list
-  doesn't read the file each time; callers get a copy
-  (`permissions_test.go`).
+  doesn't read the file each time; callers get a copy. A write from the
+  admin page forgets it at once, as an edit of the same size within the file
+  system's time resolution would otherwise go unseen (`permissions_test.go`).
 - Admins see their buttons at once: until the lists load, the panel uses
   what the app knows of the user (`usePermissions().isAdmin`), then the
   backend's `can_manage`. When the lists can't be loaded, the empty-list
@@ -801,7 +810,7 @@ Done in [Mark in and out in Source](https://app.clickup.com/t/124kk1zgdxa)
 
 Done in [Add clips from other videos](https://app.clickup.com/t/124kk1zfwu4)
 (`RoughCutSources.vue`, `RoughCutSourcePanel.vue` (one source),
-`RoughCutThumbnail.vue`, `/rough-cut/thumbnail`, `00008_rough_cut_sources.sql`):
+`RoughCutThumbnail.vue`, `/rough-cut/thumbnail`, the `rough_cut_sources` table):
 
 - **Sources panel** (decided with Edvin after a first version with a
   menu in the player's header, which hid the other video's chapters): the
@@ -1030,6 +1039,14 @@ Done in [Save to Mediabanken dialog](https://app.clickup.com/t/124kk1zfwu7)
   `dismissable` prop: no Escape, outside click or close button). The
   editor's keyboard shortcuts ignore keys pressed inside a dialog
   (`isInDialog`), so S, Delete or Space there can't edit or play the cut.
+- **Refused saves:** a Save refused because the cut is someone else's
+  (`PERMISSION_DENIED`, decision 21) or gone from Mediabanken (the
+  `cut_gone` reason) leaves only Save as new, with the reason in the
+  banner ("replaces VX-…" becomes "saves as a new item"). It is remembered
+  for that cut while the editor is open, so the dialog opens that way next
+  time instead of failing again. Any other `FAILED_PRECONDITION` (a clip past
+  the end of its video, a frame rate) shows the server's message and keeps
+  Save.
 - The final frame rate is `renderFrameRate` in `utils/roughCutProgram.ts`
   (unit-tested), shown only once every item in the cut has loaded.
 - **Frame rate** in the summary is the rate Export renders at, not the
@@ -1224,6 +1241,46 @@ Done in [Resizable panels](https://app.clickup.com/t/124kk1zgdxd)
   a reload, defaults matching the old layout, and the stacked layout at
   700 px wide with no sideways scroll.
 
+Done in the **code review of `feat/rce`** (2026-12-02, branch
+`rce/review-fixes`):
+
+- **Saving over a cut** (decision 21, `mayOverwrite`, `saved_here`): before,
+  anyone could continue any sequence and overwrite it as the service
+  account. The Save dialog handles the refusal (see above).
+- **Draft checks** (`validateDraft`): at most 2000 clips; clip, intro, outro
+  and source VXIDs must be VXIDs. `CreateRoughCut`, `GetRoughCutAsset` and
+  `ContinueMediabankenCut` refuse a malformed VXID (`checkVXID`), and
+  `open.vue` upper-cases `?id=`, so a draft whose autosave would refuse its
+  own meeting can't be made.
+- **Watching drafts** (`roughCutHub.current`): the draft is read without the
+  hub's lock (a slow read no longer holds up other drafts' tabs or a save's
+  `changed()`), the tabs one save wakes share one read (singleflight by draft
+  and generation, not cut short when one tab closes), and a read overtaken by
+  a change is sent but not cached.
+- **Opening a meeting** (`ListMediabankenCuts`): reads only the drafts saved
+  to the listed cuts (`ListRoughCutsSavedTo`) instead of every draft.
+- **Player** (`cue`): a cue that a newer one replaced while it waited for
+  the video's metadata no longer seeks the element.
+- **Permissions:** the cache is forgotten when the admin page writes the file
+  (see Phase 4).
+- **Kept as decided:** `/rough-cut/preview` and `/rough-cut/thumbnail` stay
+  open to everyone logged in (decision 19); requiring Vault there would block
+  the editor itself.
+- **One migration:** the RCE's five migrations were squashed into
+  `00005_rough_cuts.sql` (see §4, Database). Checked: a fresh database and
+  Edvin's development database brought in line have the same tables,
+  columns, indexes, foreign keys and goose versions (0–5); the latter opens
+  without running anything and keeps its drafts. The sqlc output is
+  unchanged. Branches from before the squash (`feat/rce`, `rce/*`) would try
+  to run 00006 again on such a database and fail; run the editor from
+  `rce/review-fixes` or later.
+- Tests: Go (`TestSaveOverSomeoneElsesCut`, `TestSaveOverTheDraftsOwnCut`,
+  the `cut_gone` reason on and only on a deleted cut, draft and VXID
+  validation, `TestRoughCutHubReadOvertakenByChange`,
+  `TestRoughCutHubSharesConcurrentReads`, `TestPermissionsWriteForgetsCache`);
+  the `saved_here` fill-in was checked on a database with drafts. Not checked in the browser yet: the Save dialog's refusals and the
+  player change.
+
 Still to do in Phase 5:
 
 - Test with real editors on a real meeting (save, then the existing Export
@@ -1386,7 +1443,11 @@ Don't use Cantemo `POST /API/v2/items/` to create the item: it fails with
 - RunAs refused with 401 (unknown user) or 403 (may not create items) falls
   back to the service account.
 - Save on a cut that was deleted in Mediabanken fails with
-  `FAILED_PRECONDITION` ("use Save as new").
+  `FAILED_PRECONDITION` ("use Save as new") and the reason `cut_gone`.
+- Save over an existing cut first checks who may (`mayOverwrite`, decision
+  21): the draft's own cut (`saved_here`), a tools admin, or the cut's
+  creator in Mediabanken (its `user`, matched by the caller's Cantemo
+  username). Nothing is written when it is refused.
 - One save per draft at a time (a lock per draft), so a double click can't
   create two items.
 

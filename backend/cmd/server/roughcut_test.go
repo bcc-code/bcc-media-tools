@@ -19,6 +19,7 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
 // fakeShapes answers GetShapes from a table of fps / length / channels.
@@ -203,6 +204,15 @@ func TestRoughCutValidationAndNotFound(t *testing.T) {
 
 	_, err := api.CreateRoughCut(ctx, connect.NewRequest(&apiv1.CreateRoughCutRequest{}))
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	// Not a VXID: a draft whose autosave would refuse its own meeting.
+	for _, v := range []string{"vx-123", "VX-1 ", "../VX-1"} {
+		_, err = api.CreateRoughCut(ctx, connect.NewRequest(&apiv1.CreateRoughCutRequest{SourceVxid: v}))
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), v)
+	}
+	_, err = api.GetRoughCutAsset(ctx, connect.NewRequest(&apiv1.GetRoughCutAssetRequest{VXID: "vx-123"}))
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	_, err = api.ContinueMediabankenCut(ctx, connect.NewRequest(&apiv1.ContinueMediabankenCutRequest{VXID: "VX-1", SourceVxid: "vx-123"}))
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 
 	_, err = api.GetRoughCut(ctx, connect.NewRequest(&apiv1.GetRoughCutRequest{Id: "nope"}))
 	requireNotFound(t, err)
@@ -216,8 +226,24 @@ func TestRoughCutValidationAndNotFound(t *testing.T) {
 		"no item":       {InSamples: 0, OutSamples: 10, Timebase: 25},
 		"29.97":         {VXID: "VX-MEET", InSamples: 0, OutSamples: 10, Timebase: 30},
 		"out before in": {VXID: "VX-MEET", InSamples: 10, OutSamples: 5, Timebase: 25},
+		"not a VXID":    {VXID: "../item", InSamples: 0, OutSamples: 10, Timebase: 25},
 	} {
 		_, err := api.SaveRoughCut(ctx, connect.NewRequest(&apiv1.SaveRoughCutRequest{Id: cut.Id, Version: cut.Version, Segments: []*apiv1.RoughCutSegment{seg}}))
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), name)
+	}
+	for name, req := range map[string]*apiv1.SaveRoughCutRequest{
+		"intro not a VXID": {IntroVxid: "VX-1?x=1"},
+		"outro not a VXID": {OutroVxid: "nope"},
+		"too many clips": {Segments: func() []*apiv1.RoughCutSegment {
+			segs := make([]*apiv1.RoughCutSegment, maxRoughCutSegments+1)
+			for i := range segs {
+				segs[i] = &apiv1.RoughCutSegment{VXID: "VX-MEET", InSamples: 0, OutSamples: 10, Timebase: 25}
+			}
+			return segs
+		}()},
+	} {
+		req.Id, req.Version = cut.Id, cut.Version
+		_, err := api.SaveRoughCut(ctx, connect.NewRequest(req))
 		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), name)
 	}
 
@@ -399,6 +425,7 @@ func TestRoughCutSaveFailures(t *testing.T) {
 
 		_, err = saveToMB(t, api, cut.Id, false)
 		assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), "Save says to use Save as new")
+		assert.True(t, cutGone(err), "with the reason, so the editor offers Save as new")
 		res, err := saveToMB(t, api, cut.Id, true)
 		require.NoError(t, err)
 		assert.Equal(t, "VX-SEQ2", res.VXID)
@@ -416,6 +443,7 @@ func TestRoughCutSaveFailures(t *testing.T) {
 			c := saveTestRoughCut(t, api, createTestRoughCut(t, api), segs...)
 			_, err := saveToMB(t, api, c.Id, false)
 			assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), name)
+			assert.False(t, cutGone(err), "%s: not the cut gone, so the editor shows why", name)
 			if name == "30 fps source" {
 				assert.Contains(t, err.Error(), "30 fps")
 			}
@@ -559,4 +587,19 @@ func TestRoughCutSources(t *testing.T) {
 	got, err = api.GetRoughCut(ctx, connect.NewRequest(&apiv1.GetRoughCutRequest{Id: cut.Id}))
 	require.NoError(t, err)
 	assert.Equal(t, saved.Version, got.Msg.Version)
+}
+
+// cutGone: the error carries the "cut gone" reason (roughCutCutGone).
+func cutGone(err error) bool {
+	var ce *connect.Error
+	if !errors.As(err, &ce) {
+		return false
+	}
+	for _, d := range ce.Details() {
+		v, derr := d.Value()
+		if s, ok := v.(*wrapperspb.StringValue); derr == nil && ok && s.GetValue() == roughCutCutGone {
+			return true
+		}
+	}
+	return false
 }

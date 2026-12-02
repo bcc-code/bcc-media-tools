@@ -699,6 +699,7 @@
             "draftFailed": "Kunne ikke lagre utkastet, så ingenting ble lagret i Mediabanken. Prøv igjen.",
             "changed": "Utkastet ble endret mens du lagret (av noen andre). Sjekk klippen og lagre igjen.",
             "gone": "Klippen {vxid} finnes ikke lenger i Mediabanken. Bruk Lagre som ny.",
+            "notYours": "Bare den som laget klippen {vxid} i Mediabanken, eller en tools-admin, kan lagre over den. Bruk Lagre som ny.",
             "failed": "Kunne ikke lagre i Mediabanken",
             "doneTitle": "Lagret i Mediabanken",
             "done": "«{title}» er lagret som {vxid}",

@@ -5,6 +5,7 @@
 // writes the sequence only; processing is the Export action
 // (docs/rough-cut-editor-plan.md, decisions 11, 14 and 15).
 import { Code, ConnectError } from "@connectrpc/connect";
+import { StringValueSchema } from "@bufbuild/protobuf/wkt";
 import type { RoughCut } from "~~/src/gen/api/v1/api_pb";
 import type { RoughCutSaveSummary } from "~/composables/useRoughCutSaveSummary";
 
@@ -27,16 +28,28 @@ const title = ref("");
 const errorText = ref("");
 /** the item saved to, shown when done */
 const savedVxid = ref("");
-/** Save failed because the cut was deleted in Mediabanken: only Save as
- * new can work. */
-const cutGone = ref(false);
+
+/** Why Save (over the cut the draft saves to) can't work: "gone" (deleted
+ * in Mediabanken) or "notYours" (a cut made elsewhere, decision 21). */
+type Refusal = "gone" | "notYours";
+/** A refused Save, remembered for that cut while the editor is open, so
+ * the dialog then offers only Save as new (and says why) instead of
+ * failing again. */
+const refused = ref<{ vxid: string; why: Refusal }>();
+const saveRefused = computed(() =>
+    refused.value && refused.value.vxid === props.draft.savedVxid
+        ? refused.value.why
+        : undefined,
+);
+function refusalText(why: Refusal): string {
+    return t(`roughCut.saveDialog.${why}`, { vxid: props.draft.savedVxid });
+}
 
 watch(open, (isOpen) => {
     if (!isOpen) return;
     phase.value = "summary";
     title.value = props.cut.title.value;
-    errorText.value = "";
-    cutGone.value = false;
+    errorText.value = saveRefused.value ? refusalText(saveRefused.value) : "";
 });
 
 // Stays open while saving, so the result is seen: the dialog can't be
@@ -58,14 +71,14 @@ const canSave = computed(
 );
 
 // The save buttons, main one last. Never saved: one that creates the cut.
-// Saved: Save (that cut) and Save as new. That cut deleted in Mediabanken:
-// only Save as new. Enter does the main one.
+// Saved: Save (that cut) and Save as new. That cut deleted in Mediabanken,
+// or someone else's: only Save as new. Enter does the main one.
 const actions = computed(() => {
     const first = { asNew: false, main: true, label: "saveFirst" };
     const asNew = { asNew: true, main: false, label: "saveAsNew" };
     const update = { asNew: false, main: true, label: "save" };
     if (!props.draft.savedVxid) return [first];
-    if (cutGone.value) return [{ ...asNew, main: true }];
+    if (saveRefused.value) return [{ ...asNew, main: true }];
     return [asNew, update];
 });
 const mainAsNew = computed(() => actions.value.some((a) => a.main && a.asNew));
@@ -106,21 +119,36 @@ async function save(asNew: boolean) {
     }
 }
 
+// The reason the server puts on a FAILED_PRECONDITION when the cut was
+// deleted in Mediabanken (roughCutCutGone in backend/cmd/server/roughcut.go).
+// Without it, that code means the cut can't be saved as it is (a clip past
+// the end of its video, a frame rate, …): its message says why.
+const CUT_GONE = "cut_gone";
+
 function describe(err: unknown): string {
     const e = ConnectError.from(err);
     switch (e.code) {
         case Code.Aborted:
             return t("roughCut.saveDialog.changed");
         case Code.FailedPrecondition:
-            cutGone.value = true;
-            return t("roughCut.saveDialog.gone", {
-                vxid: props.draft.savedVxid,
-            });
-        default:
-            return e.rawMessage
-                ? `${t("roughCut.saveDialog.failed")}: ${e.rawMessage}`
-                : t("roughCut.saveDialog.failed");
+            if (
+                e
+                    .findDetails(StringValueSchema)
+                    .some((d) => d.value === CUT_GONE)
+            )
+                return refuse("gone");
+            break;
+        case Code.PermissionDenied:
+            return refuse("notYours");
     }
+    return e.rawMessage
+        ? `${t("roughCut.saveDialog.failed")}: ${e.rawMessage}`
+        : t("roughCut.saveDialog.failed");
+}
+
+function refuse(why: Refusal): string {
+    refused.value = { vxid: props.draft.savedVxid, why };
+    return refusalText(why);
 }
 
 function openInVault() {
@@ -266,7 +294,7 @@ function openInVault() {
 
             <p class="text-body-3 text-text-muted">
                 <i18n-t
-                    v-if="draft.savedVxid && !cutGone"
+                    v-if="draft.savedVxid && !saveRefused"
                     keypath="roughCut.saveDialog.replaces"
                     scope="global"
                 >

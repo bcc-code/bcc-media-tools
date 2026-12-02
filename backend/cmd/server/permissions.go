@@ -111,6 +111,8 @@ func writePermissionsFile(permissions map[string]*apiv1.Permissions) error {
 	}
 
 	err = os.WriteFile(PermissionsFile, permissionsBytes, 0644)
+	// Even after a failed write: the file may have changed in part.
+	forgetCachedPermissions()
 	if err != nil {
 		return err
 	}
@@ -120,7 +122,9 @@ func writePermissionsFile(permissions map[string]*apiv1.Permissions) error {
 
 // permissionsCache keeps the parsed permissions file until it changes on
 // disk (another modification time or size), so permission checks on every
-// request don't read and parse it each time. Keyed by path, as tests point
+// request don't read and parse it each time. A write from here forgets it
+// at once: an edit of the same size within the file system's time
+// resolution would otherwise go unseen. Keyed by path, as tests point
 // PermissionsFile elsewhere.
 var permissionsCache struct {
 	sync.Mutex
@@ -149,6 +153,16 @@ func cachedPermissions() map[string]*apiv1.Permissions {
 	}
 	c.path, c.modTime, c.size, c.perms = PermissionsFile, info.ModTime(), info.Size(), perms
 	return perms
+}
+
+// forgetCachedPermissions makes the next check read the file again. A check
+// that read the file before a write and stores it after is forgotten too,
+// as this waits for it.
+func forgetCachedPermissions() {
+	c := &permissionsCache
+	c.Lock()
+	c.perms = nil
+	c.Unlock()
 }
 
 func PermissionsForEmail(email string) *apiv1.Permissions {

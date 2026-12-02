@@ -53,6 +53,7 @@ type RoughCut struct {
 	SavedAt     int64
 	PendingVxid string
 	UpdatedBy   string
+	SavedHere   int64
 }
 
 type RoughCutIntroOutro struct {

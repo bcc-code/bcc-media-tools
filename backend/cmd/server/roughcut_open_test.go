@@ -2,10 +2,12 @@ package main
 
 import (
 	apiv1 "bcc-media-tools/api/v1"
+	"bcc-media-tools/editorial"
 	"context"
 	"encoding/xml"
 	"errors"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -328,12 +330,79 @@ func TestContinueMediabankenCut(t *testing.T) {
 	assert.Equal(t, cut.Id, again.Id)
 	assert.Equal(t, reads, items.sequenceReads)
 
-	// Saving writes the same clips back into the same cut.
+	// Someone else's cut: saving over it is refused (decision 21).
+	_, err = saveToMB(t, api, cut.Id, false)
+	assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+	assert.Contains(t, err.Error(), "old.editor")
+	assert.Empty(t, writer.sequences, "nothing written")
+
+	// Its maker (the same Cantemo user) saves the same clips back into it.
+	api.users = fakeUsers{roughCutTestEmail: "old.editor"}
 	saved, err := saveToMB(t, api, cut.Id, false)
 	require.NoError(t, err)
 	assert.Equal(t, "VX-OLD", saved.VXID)
 	assert.Empty(t, writer.created, "no new item")
 	assert.Equal(t, items.seqs["VX-OLD"].Tracks, writer.sequences["VX-OLD"].Tracks, "same sequence as before")
+}
+
+// Saving over a cut is for whoever made it, whoever last saved it from here,
+// and tools admins; everyone else saves as new (decision 21).
+func TestSaveOverSomeoneElsesCut(t *testing.T) {
+	ctx := context.Background()
+	writer := newFakeWriter()
+	api := newTestRoughCutAPI(t, writer, fakeUsers{roughCutTestEmail: "kari"})
+	items := api.items.(*fakeItems)
+	items.addCut(t, "VX-OLA", "Ola's cut", time.Now(),
+		seqClip{VXID: "VX-MEET", In: 7500, Out: 9000, Timebase: 25, Channels: 16})
+
+	res, err := api.ContinueMediabankenCut(ctx, connect.NewRequest(&apiv1.ContinueMediabankenCutRequest{VXID: "VX-OLA"}))
+	require.NoError(t, err)
+	items.infos["VX-OLA"] = itemInfo{Title: "Ola's cut", IsSequence: true, User: "ola"}
+	id := res.Msg.Id
+
+	_, err = saveToMB(t, api, id, false)
+	assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+
+	// As new: a cut of her own, which she may then save over.
+	asNew, err := saveToMB(t, api, id, true)
+	require.NoError(t, err)
+	assert.NotEqual(t, "VX-OLA", asNew.VXID)
+	again, err := saveToMB(t, api, id, false)
+	require.NoError(t, err)
+	assert.Equal(t, asNew.VXID, again.VXID)
+	assert.NotContains(t, writer.sequences, "VX-OLA")
+
+	// A tools admin may save over anyone's cut.
+	dir := t.TempDir()
+	old := PermissionsFile
+	PermissionsFile = filepath.Join(dir, "permissions.json")
+	t.Cleanup(func() { PermissionsFile = old })
+	require.NoError(t, os.WriteFile(PermissionsFile, []byte(`{"`+roughCutTestEmail+`":{"admin":true}}`), 0644))
+	_, err = api.queries.SetRoughCutSaved(ctx, editorial.SetRoughCutSavedParams{SavedVxid: "VX-OLA", SavedBy: "ola", SavedAt: 1, ID: id})
+	require.NoError(t, err)
+	saved, err := saveToMB(t, api, id, false)
+	require.NoError(t, err)
+	assert.Equal(t, "VX-OLA", saved.VXID)
+}
+
+// A cut made by saving a draft is the draft's: whoever works on the draft
+// saves over it, without making a new item per person (decision 21).
+func TestSaveOverTheDraftsOwnCut(t *testing.T) {
+	writer := newFakeWriter()
+	api := newTestRoughCutAPI(t, writer, nil)
+	cut := createTestRoughCut(t, api)
+	saveTestRoughCut(t, api, cut, &apiv1.RoughCutSegment{VXID: "VX-MEET", InSamples: 0, OutSamples: 100, Timebase: 25})
+
+	first, err := saveToMB(t, api, cut.Id, false)
+	require.NoError(t, err)
+
+	// A colleague with the draft open saves over it: the same item.
+	t.Setenv("DEBUG_AUTH_EMAIL", "ola.nordmann@bcc.media")
+	again, err := saveToMB(t, api, cut.Id, false)
+	require.NoError(t, err)
+	assert.Equal(t, first.VXID, again.VXID)
+	assert.Len(t, writer.created, 1, "no new item")
+	assert.Equal(t, "ola.nordmann@bcc.media", again.RoughCut.SavedBy)
 }
 
 func TestContinueMediabankenCutRefuses(t *testing.T) {

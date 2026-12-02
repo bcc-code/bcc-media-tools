@@ -110,6 +110,12 @@ WHERE saved_vxid = ?
 ORDER BY updated_at DESC
 LIMIT 1;
 
+-- name: ListRoughCutsSavedTo :many
+-- The drafts that save to these Mediabanken cuts, newest first.
+SELECT id, saved_vxid FROM rough_cuts
+WHERE saved_vxid IN (sqlc.slice(saved_vxids))
+ORDER BY updated_at DESC;
+
 -- name: ListRoughCuts :many
 SELECT * FROM rough_cuts
 ORDER BY updated_at DESC;
@@ -136,9 +142,12 @@ UPDATE rough_cuts SET pending_vxid = ?
 WHERE id = ?;
 
 -- name: SetRoughCutSaved :execrows
--- The item is no longer pending once its sequence is written.
+-- The item is no longer pending once its sequence is written. saved_here:
+-- the item was made by saving this draft (1), or the draft saved over the
+-- cut it was continued from (unchanged).
 UPDATE rough_cuts
 SET saved_vxid = sqlc.arg(saved_vxid), saved_by = sqlc.arg(saved_by), saved_at = sqlc.arg(saved_at),
+    saved_here = sqlc.arg(saved_here),
     pending_vxid = CASE WHEN pending_vxid = sqlc.arg(saved_vxid) THEN '' ELSE pending_vxid END
 WHERE id = sqlc.arg(id);
 

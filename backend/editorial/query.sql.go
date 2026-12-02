@@ -7,6 +7,7 @@ package editorial
 
 import (
 	"context"
+	"strings"
 )
 
 const addIntroOutro = `-- name: AddIntroOutro :execrows
@@ -258,7 +259,7 @@ func (q *Queries) DismissPlayoutKey(ctx context.Context, arg DismissPlayoutKeyPa
 }
 
 const getRoughCut = `-- name: GetRoughCut :one
-SELECT id, title, source_vxid, intro_vxid, outro_vxid, version, created_by, created_at, updated_at, saved_vxid, saved_by, saved_at, pending_vxid, updated_by FROM rough_cuts
+SELECT id, title, source_vxid, intro_vxid, outro_vxid, version, created_by, created_at, updated_at, saved_vxid, saved_by, saved_at, pending_vxid, updated_by, saved_here FROM rough_cuts
 WHERE id = ?
 `
 
@@ -280,12 +281,13 @@ func (q *Queries) GetRoughCut(ctx context.Context, id string) (RoughCut, error) 
 		&i.SavedAt,
 		&i.PendingVxid,
 		&i.UpdatedBy,
+		&i.SavedHere,
 	)
 	return i, err
 }
 
 const getRoughCutBySavedVxid = `-- name: GetRoughCutBySavedVxid :one
-SELECT id, title, source_vxid, intro_vxid, outro_vxid, version, created_by, created_at, updated_at, saved_vxid, saved_by, saved_at, pending_vxid, updated_by FROM rough_cuts
+SELECT id, title, source_vxid, intro_vxid, outro_vxid, version, created_by, created_at, updated_at, saved_vxid, saved_by, saved_at, pending_vxid, updated_by, saved_here FROM rough_cuts
 WHERE saved_vxid = ?
 ORDER BY updated_at DESC
 LIMIT 1
@@ -310,6 +312,7 @@ func (q *Queries) GetRoughCutBySavedVxid(ctx context.Context, savedVxid string) 
 		&i.SavedAt,
 		&i.PendingVxid,
 		&i.UpdatedBy,
+		&i.SavedHere,
 	)
 	return i, err
 }
@@ -688,7 +691,7 @@ func (q *Queries) ListRoughCutSources(ctx context.Context, roughCutID string) ([
 }
 
 const listRoughCuts = `-- name: ListRoughCuts :many
-SELECT id, title, source_vxid, intro_vxid, outro_vxid, version, created_by, created_at, updated_at, saved_vxid, saved_by, saved_at, pending_vxid, updated_by FROM rough_cuts
+SELECT id, title, source_vxid, intro_vxid, outro_vxid, version, created_by, created_at, updated_at, saved_vxid, saved_by, saved_at, pending_vxid, updated_by, saved_here FROM rough_cuts
 ORDER BY updated_at DESC
 `
 
@@ -716,6 +719,7 @@ func (q *Queries) ListRoughCuts(ctx context.Context) ([]RoughCut, error) {
 			&i.SavedAt,
 			&i.PendingVxid,
 			&i.UpdatedBy,
+			&i.SavedHere,
 		); err != nil {
 			return nil, err
 		}
@@ -731,7 +735,7 @@ func (q *Queries) ListRoughCuts(ctx context.Context) ([]RoughCut, error) {
 }
 
 const listRoughCutsForSource = `-- name: ListRoughCutsForSource :many
-SELECT id, title, source_vxid, intro_vxid, outro_vxid, version, created_by, created_at, updated_at, saved_vxid, saved_by, saved_at, pending_vxid, updated_by FROM rough_cuts
+SELECT id, title, source_vxid, intro_vxid, outro_vxid, version, created_by, created_at, updated_at, saved_vxid, saved_by, saved_at, pending_vxid, updated_by, saved_here FROM rough_cuts
 WHERE source_vxid = ?
 ORDER BY updated_at DESC
 `
@@ -760,7 +764,53 @@ func (q *Queries) ListRoughCutsForSource(ctx context.Context, sourceVxid string)
 			&i.SavedAt,
 			&i.PendingVxid,
 			&i.UpdatedBy,
+			&i.SavedHere,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRoughCutsSavedTo = `-- name: ListRoughCutsSavedTo :many
+SELECT id, saved_vxid FROM rough_cuts
+WHERE saved_vxid IN (/*SLICE:saved_vxids*/?)
+ORDER BY updated_at DESC
+`
+
+type ListRoughCutsSavedToRow struct {
+	ID        string
+	SavedVxid string
+}
+
+// The drafts that save to these Mediabanken cuts, newest first.
+func (q *Queries) ListRoughCutsSavedTo(ctx context.Context, savedVxids []string) ([]ListRoughCutsSavedToRow, error) {
+	query := listRoughCutsSavedTo
+	var queryParams []interface{}
+	if len(savedVxids) > 0 {
+		for _, v := range savedVxids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:saved_vxids*/?", strings.Repeat(",?", len(savedVxids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:saved_vxids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRoughCutsSavedToRow
+	for rows.Next() {
+		var i ListRoughCutsSavedToRow
+		if err := rows.Scan(&i.ID, &i.SavedVxid); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -988,23 +1038,28 @@ func (q *Queries) SetRoughCutPendingVxid(ctx context.Context, arg SetRoughCutPen
 const setRoughCutSaved = `-- name: SetRoughCutSaved :execrows
 UPDATE rough_cuts
 SET saved_vxid = ?1, saved_by = ?2, saved_at = ?3,
+    saved_here = ?4,
     pending_vxid = CASE WHEN pending_vxid = ?1 THEN '' ELSE pending_vxid END
-WHERE id = ?4
+WHERE id = ?5
 `
 
 type SetRoughCutSavedParams struct {
 	SavedVxid string
 	SavedBy   string
 	SavedAt   int64
+	SavedHere int64
 	ID        string
 }
 
-// The item is no longer pending once its sequence is written.
+// The item is no longer pending once its sequence is written. saved_here:
+// the item was made by saving this draft (1), or the draft saved over the
+// cut it was continued from (unchanged).
 func (q *Queries) SetRoughCutSaved(ctx context.Context, arg SetRoughCutSavedParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setRoughCutSaved,
 		arg.SavedVxid,
 		arg.SavedBy,
 		arg.SavedAt,
+		arg.SavedHere,
 		arg.ID,
 	)
 	if err != nil {

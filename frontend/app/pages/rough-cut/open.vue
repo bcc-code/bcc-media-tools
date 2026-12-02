@@ -18,7 +18,10 @@ const route = useRoute();
 
 useHead({ title: t("roughCut.title") });
 
-const vxId = computed(() => route.query.id?.toString().trim() ?? "");
+// Upper case, as Mediabanken writes VXIDs: the server refuses "vx-123".
+const vxId = computed(
+    () => route.query.id?.toString().trim().toUpperCase() ?? "",
+);
 
 type Existing =
     | { kind: "draft"; key: string; draft: RoughCut }

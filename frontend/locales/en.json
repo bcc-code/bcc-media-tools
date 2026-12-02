@@ -699,6 +699,7 @@
             "draftFailed": "Couldn't save the draft, so nothing was saved to Mediabanken. Try again.",
             "changed": "The draft changed while saving (someone else's edit). Check the cut and save again.",
             "gone": "The cut {vxid} is no longer in Mediabanken. Use Save as new.",
+            "notYours": "Only whoever made the cut {vxid} in Mediabanken, or a tools admin, can save over it. Use Save as new.",
             "failed": "Couldn't save to Mediabanken",
             "doneTitle": "Saved to Mediabanken",
             "done": "“{title}” is saved as {vxid}",

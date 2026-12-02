@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	apiv1 "bcc-media-tools/api/v1"
 
@@ -147,4 +150,64 @@ func TestRoughCutHubReadsOncePerChange(t *testing.T) {
 	hub.leave(w)
 	_, _ = hub.current("d1", load)
 	assert.Equal(t, 3, reads)
+}
+
+// A read doesn't hold the hub's lock (a save's changed() during it goes
+// through), and a read that a change overtook is not cached.
+func TestRoughCutHubReadOvertakenByChange(t *testing.T) {
+	hub := newRoughCutHub()
+	w := hub.join("d1", "tab", "kari@bcc.media")
+	defer hub.leave(w)
+	reads := 0
+	load := func() (*apiv1.RoughCut, error) {
+		reads++
+		if reads == 1 {
+			hub.changed("d1") // saved while the first read was on its way
+		}
+		return &apiv1.RoughCut{Id: "d1", Version: int64(reads)}, nil
+	}
+
+	first, err := hub.current("d1", load)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), first.Version)
+	next, err := hub.current("d1", load)
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), next.Version)
+	assert.Equal(t, 2, reads)
+}
+
+// The tabs a save wakes together share one read of the draft.
+func TestRoughCutHubSharesConcurrentReads(t *testing.T) {
+	hub := newRoughCutHub()
+	w := hub.join("d1", "tab", "kari@bcc.media")
+	defer hub.leave(w)
+	var reads atomic.Int32
+	release := make(chan struct{})
+	load := func() (*apiv1.RoughCut, error) {
+		reads.Add(1)
+		<-release
+		return &apiv1.RoughCut{Id: "d1", Version: 1}, nil
+	}
+
+	var wg sync.WaitGroup
+	got := make([]*apiv1.RoughCut, 5)
+	for i := range got {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			d, err := hub.current("d1", load)
+			assert.NoError(t, err)
+			got[i] = d
+		}()
+	}
+	// Let every tab reach the read before it finishes.
+	require.Eventually(t, func() bool { return reads.Load() == 1 }, time.Second, time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	wg.Wait()
+
+	assert.Equal(t, int32(1), reads.Load())
+	for _, d := range got {
+		assert.Same(t, got[0], d)
+	}
 }

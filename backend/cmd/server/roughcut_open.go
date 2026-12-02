@@ -47,8 +47,8 @@ func (r RoughCutAPI) GetRoughCutAsset(ctx context.Context, req *connect.Request[
 		return nil, err
 	}
 	vxID := req.Msg.GetVXID()
-	if vxID == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing VXID"))
+	if err := checkVXID("VXID", vxID); err != nil {
+		return nil, err
 	}
 	if err := r.requireMediabanken(); err != nil {
 		return nil, err
@@ -149,14 +149,16 @@ func (r RoughCutAPI) ListMediabankenCuts(ctx context.Context, req *connect.Reque
 
 	// The draft that saves to each cut (the most recent if several), from
 	// one query rather than one per cut.
-	drafts, err := r.queries.ListRoughCuts(ctx)
-	if err != nil {
-		return nil, roughCutErr(fmt.Errorf("list rough cuts: %w", err))
-	}
 	draftOf := map[string]string{}
-	for _, d := range drafts { // newest first
-		if _, ok := draftOf[d.SavedVxid]; d.SavedVxid != "" && !ok {
-			draftOf[d.SavedVxid] = d.ID
+	if len(ids) > 0 {
+		drafts, err := r.queries.ListRoughCutsSavedTo(ctx, ids)
+		if err != nil {
+			return nil, roughCutErr(fmt.Errorf("list rough cuts: %w", err))
+		}
+		for _, d := range drafts { // newest first
+			if _, ok := draftOf[d.SavedVxid]; !ok {
+				draftOf[d.SavedVxid] = d.ID
+			}
 		}
 	}
 
@@ -199,8 +201,13 @@ func (r RoughCutAPI) ContinueMediabankenCut(ctx context.Context, req *connect.Re
 		return nil, err
 	}
 	vxID := req.Msg.GetVXID()
-	if vxID == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("missing VXID"))
+	if err := checkVXID("VXID", vxID); err != nil {
+		return nil, err
+	}
+	if src := req.Msg.GetSourceVxid(); src != "" {
+		if err := checkVXID("source_vxid", src); err != nil {
+			return nil, err
+		}
 	}
 	if err := r.requireMediabanken(); err != nil {
 		return nil, err

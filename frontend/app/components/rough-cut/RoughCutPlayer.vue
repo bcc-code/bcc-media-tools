@@ -345,6 +345,9 @@ async function cue(slot: number, index: number, sourceSec: number) {
     }
     if (el.readyState < HTMLMediaElement.HAVE_METADATA) {
         if (!(await waitFor(el, "loadedmetadata"))) return false;
+        // A newer cue took the slot while this one waited (maybe with
+        // another file): leave the element to it.
+        if (slots[slot]!.id !== id) return false;
     }
     el.playbackRate = Number(rate.value);
     const seeked = waitFor(el, "seeked");
