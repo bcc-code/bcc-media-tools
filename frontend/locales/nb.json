@@ -557,6 +557,16 @@
                 "add": "Legg til"
             },
             "introOutro": "Intro og outro",
+            "layout": {
+                "collapseSources": "Skjul kilder",
+                "expandSources": "Vis kilder",
+                "collapseIntroOutro": "Skjul intro og outro",
+                "expandIntroOutro": "Vis intro og outro",
+                "resizeSources": "Endre bredden på kilder",
+                "resizeIntroOutro": "Endre bredden på intro og outro",
+                "resizeTimeline": "Endre høyden på tidslinjen",
+                "hint": "Dra for å endre størrelsen, dobbeltklikk for å tilbakestille"
+            },
             "timeline": "Tidslinje",
             "bookendFailed": "Kunne ikke laste {vxids}, så den er utelatt fra klippen.",
             "save": {

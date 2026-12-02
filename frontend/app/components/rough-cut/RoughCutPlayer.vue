@@ -681,10 +681,15 @@ function shortcutTarget(event: KeyboardEvent) {
     if (isInDialog(event)) return "ignore";
     if (isTypingTarget(event)) return "typing";
     const el = event.target;
+    // The speed list uses Space and the arrows itself.
+    if (el instanceof HTMLElement && el.closest("[data-scope=select]")) {
+        return "ignore";
+    }
     if (
         el instanceof HTMLElement &&
         el.closest(
-            "[role=slider],[role=radio],[role=radiogroup],input[type=radio]",
+            // A panel divider (RoughCutPanels) moves with the arrows.
+            "[role=slider],[role=radio],[role=radiogroup],input[type=radio],[role=separator]",
         )
     ) {
         return "control";
@@ -747,9 +752,9 @@ defineExpose({ seekProgram, seekSource, pause });
 </script>
 
 <template>
-    <div class="flex min-h-0 w-full grow flex-col gap-3">
+    <div class="flex min-h-0 w-full grow flex-col gap-2">
         <div class="flex flex-wrap items-center gap-2">
-            <DesignSegmentGroup v-model="mode" :items="modes" />
+            <DesignSegmentGroup v-model="mode" :items="modes" size="small" />
             <DesignTooltip
                 v-if="fps"
                 :content="
@@ -1027,7 +1032,7 @@ defineExpose({ seekProgram, seekSource, pause });
             </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
             <div class="flex items-center gap-1">
                 <DesignButton
                     v-if="mode === 'program'"
@@ -1125,7 +1130,7 @@ defineExpose({ seekProgram, seekSource, pause });
                 </DesignTooltip>
             </p>
 
-            <div class="ml-auto flex items-center gap-2">
+            <div class="ml-auto flex items-center gap-1">
                 <DesignButton
                     variant="tertiary"
                     size="small"
@@ -1143,10 +1148,13 @@ defineExpose({ seekProgram, seekSource, pause });
                     "
                     @click="muted = !muted"
                 />
-                <span class="text-caption-1 text-text-hint">
-                    {{ t("roughCut.player.speed") }}
-                </span>
-                <DesignSegmentGroup v-model="rate" :items="speeds" />
+                <DesignSelect
+                    v-model="rate"
+                    :items="speeds"
+                    size="small"
+                    placement="top-end"
+                    :aria-label="t('roughCut.player.speed')"
+                />
             </div>
         </div>
     </div>

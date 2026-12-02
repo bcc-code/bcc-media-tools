@@ -606,7 +606,7 @@ onKeyStroke("Escape", () => {
             </h2>
             <DesignButton
                 variant="tertiary"
-                size="small"
+                size="xsmall"
                 icon="tabler:scissors"
                 :aria-label="t('roughCut.timeline.split')"
                 :title="t('roughCut.timeline.split')"
@@ -615,7 +615,7 @@ onKeyStroke("Escape", () => {
             />
             <DesignButton
                 variant="tertiary"
-                size="small"
+                size="xsmall"
                 icon="tabler:trash"
                 :aria-label="t('roughCut.timeline.delete')"
                 :title="t('roughCut.timeline.delete')"
@@ -624,7 +624,7 @@ onKeyStroke("Escape", () => {
             />
             <DesignButton
                 variant="tertiary"
-                size="small"
+                size="xsmall"
                 icon="tabler:arrow-back-up"
                 :aria-label="t('roughCut.timeline.undo', { key: mod })"
                 :title="t('roughCut.timeline.undo', { key: mod })"
@@ -633,7 +633,7 @@ onKeyStroke("Escape", () => {
             />
             <DesignButton
                 variant="tertiary"
-                size="small"
+                size="xsmall"
                 icon="tabler:arrow-forward-up"
                 :aria-label="t('roughCut.timeline.redo', { key: mod })"
                 :title="t('roughCut.timeline.redo', { key: mod })"
@@ -643,7 +643,7 @@ onKeyStroke("Escape", () => {
             <div class="ml-auto flex w-64 items-center gap-1">
                 <DesignButton
                     variant="tertiary"
-                    size="small"
+                    size="xsmall"
                     icon="tabler:zoom-out"
                     :aria-label="t('roughCut.timeline.zoomOut')"
                     :title="t('roughCut.timeline.zoomOut')"
@@ -661,7 +661,7 @@ onKeyStroke("Escape", () => {
                 />
                 <DesignButton
                     variant="tertiary"
-                    size="small"
+                    size="xsmall"
                     icon="tabler:zoom-in"
                     :aria-label="t('roughCut.timeline.zoomIn')"
                     :title="t('roughCut.timeline.zoomIn')"
@@ -670,7 +670,7 @@ onKeyStroke("Escape", () => {
                 />
                 <DesignButton
                     variant="tertiary"
-                    size="small"
+                    size="xsmall"
                     icon="tabler:arrows-horizontal"
                     :aria-label="t('roughCut.timeline.fit')"
                     :title="t('roughCut.timeline.fit')"

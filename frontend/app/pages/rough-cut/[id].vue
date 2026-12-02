@@ -524,8 +524,6 @@ const saveSummary = useRoughCutSaveSummary({
     cantCut: computed(() => errorText.value || unsupported.value),
     length: cutLength,
 });
-const panel =
-    "bg-surface-raise gradient-border flex min-h-32 flex-col gap-2 rounded-2xl p-4";
 </script>
 
 <template>
@@ -712,11 +710,10 @@ const panel =
             </div>
 
             <!-- Layout from the mockup: chapters left, player centre,
-                 intro/outro right, timeline bottom. -->
-            <div
-                class="grid min-h-0 grow grid-cols-1 gap-3 p-3 md:grid-cols-[18rem_1fr_16rem] md:grid-rows-[1fr_15rem]"
-            >
-                <section :class="[panel, 'md:min-h-0']">
+                 intro/outro right, timeline bottom. The panels can be
+                 resized and the side ones folded (RoughCutPanels). -->
+            <RoughCutPanels>
+                <template #sources="{ collapse }">
                     <RoughCutSources
                         :sources="sources"
                         :current="sourceAsset?.VXID ?? ''"
@@ -732,9 +729,29 @@ const panel =
                         @add-source="addSource"
                         @keep-gaps="cut.setKeepGaps"
                         @remove-source="removeSource"
-                    />
-                </section>
-                <section :class="[panel, 'min-h-80']">
+                    >
+                        <template v-if="collapse" #actions>
+                            <DesignTooltip
+                                :content="
+                                    t('roughCut.editor.layout.collapseSources')
+                                "
+                            >
+                                <DesignButton
+                                    variant="tertiary"
+                                    size="xsmall"
+                                    icon="tabler:layout-sidebar-left-collapse"
+                                    :aria-label="
+                                        t(
+                                            'roughCut.editor.layout.collapseSources',
+                                        )
+                                    "
+                                    @click="collapse"
+                                />
+                            </DesignTooltip>
+                        </template>
+                    </RoughCutSources>
+                </template>
+                <template #player>
                     <RoughCutPlayer
                         ref="player"
                         v-model:mode="playerMode"
@@ -748,22 +765,45 @@ const panel =
                         "
                         @add="addFromSource"
                     />
-                </section>
-                <!-- No heading: the Intro and Outro labels inside say it. -->
-                <section
-                    :class="[panel, 'md:min-h-0']"
-                    :aria-label="t('roughCut.editor.introOutro')"
-                >
-                    <RoughCutIntroOutro
-                        :intro-vxid="cut.introVxid.value"
-                        :outro-vxid="cut.outroVxid.value"
-                        :titles="cutItems.titles"
-                        :disabled="!!(errorText || unsupported || deleted)"
-                        @intro="cut.setIntro"
-                        @outro="cut.setOutro"
-                    />
-                </section>
-                <section :class="[panel, 'min-h-60 md:col-span-3 md:min-h-0']">
+                </template>
+                <template #introOutro="{ collapse }">
+                    <div class="flex min-h-0 grow flex-col gap-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <h2 class="text-title-3 text-text-default">
+                                {{ t("roughCut.editor.introOutro") }}
+                            </h2>
+                            <DesignTooltip
+                                v-if="collapse"
+                                :content="
+                                    t(
+                                        'roughCut.editor.layout.collapseIntroOutro',
+                                    )
+                                "
+                            >
+                                <DesignButton
+                                    variant="tertiary"
+                                    size="xsmall"
+                                    icon="tabler:layout-sidebar-right-collapse"
+                                    :aria-label="
+                                        t(
+                                            'roughCut.editor.layout.collapseIntroOutro',
+                                        )
+                                    "
+                                    @click="collapse"
+                                />
+                            </DesignTooltip>
+                        </div>
+                        <RoughCutIntroOutro
+                            :intro-vxid="cut.introVxid.value"
+                            :outro-vxid="cut.outroVxid.value"
+                            :titles="cutItems.titles"
+                            :disabled="!!(errorText || unsupported || deleted)"
+                            @intro="cut.setIntro"
+                            @outro="cut.setOutro"
+                        />
+                    </div>
+                </template>
+                <template #timeline>
                     <RoughCutTimeline
                         v-model:selected="cut.selected.value"
                         :program="program"
@@ -785,8 +825,8 @@ const panel =
                         @dragging="cut.hold"
                         @hover="hoveredClip = $event"
                     />
-                </section>
-            </div>
+                </template>
+            </RoughCutPanels>
             <DesignDialog
                 v-model:open="confirmAddOpen"
                 size="sm"

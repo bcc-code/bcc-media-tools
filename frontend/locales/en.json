@@ -557,6 +557,16 @@
                 "add": "Add"
             },
             "introOutro": "Intro and outro",
+            "layout": {
+                "collapseSources": "Hide sources",
+                "expandSources": "Show sources",
+                "collapseIntroOutro": "Hide intro and outro",
+                "expandIntroOutro": "Show intro and outro",
+                "resizeSources": "Resize sources",
+                "resizeIntroOutro": "Resize intro and outro",
+                "resizeTimeline": "Resize timeline",
+                "hint": "Drag to resize, double-click to reset"
+            },
             "timeline": "Timeline",
             "bookendFailed": "Couldn't load {vxids}, so it's left out of the cut.",
             "save": {

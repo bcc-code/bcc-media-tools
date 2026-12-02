@@ -128,16 +128,20 @@ function addSource(asset: RoughCutAsset) {
             <h2 class="text-title-3 text-text-default">
                 {{ t("roughCut.sources.heading") }}
             </h2>
-            <DesignTooltip :content="t('roughCut.sources.add')">
-                <DesignButton
-                    variant="tertiary"
-                    size="small"
-                    icon="tabler:plus"
-                    :aria-label="t('roughCut.sources.add')"
-                    :disabled="disabled"
-                    @click="addOpen = true"
-                />
-            </DesignTooltip>
+            <div class="flex items-center gap-1">
+                <DesignTooltip :content="t('roughCut.sources.add')">
+                    <DesignButton
+                        variant="tertiary"
+                        size="xsmall"
+                        icon="tabler:plus"
+                        :aria-label="t('roughCut.sources.add')"
+                        :disabled="disabled"
+                        @click="addOpen = true"
+                    />
+                </DesignTooltip>
+                <!-- The page's buttons for the panel, e.g. fold it. -->
+                <slot name="actions" />
+            </div>
         </div>
 
         <div

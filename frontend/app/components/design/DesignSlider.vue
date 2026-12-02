@@ -40,7 +40,10 @@ const arrayModel = computed<number[]>({
         :disabled="disabled"
         class="w-full disabled:cursor-not-allowed disabled:opacity-50"
     >
-        <Slider.Control class="relative flex items-center py-1">
+        <!-- Clicking the track moves the thumb there, so it gets a pointer. -->
+        <Slider.Control
+            class="relative flex cursor-pointer items-center py-1 data-[disabled]:cursor-not-allowed"
+        >
             <Slider.Track class="bg-border-1 h-1.5 flex-1 rounded-full">
                 <Slider.Range class="bg-primary-contrast h-full rounded-full" />
             </Slider.Track>

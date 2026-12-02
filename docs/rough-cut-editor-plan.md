@@ -1,6 +1,6 @@
 # Rough Cut Editor — Implementation Plan
 
-> Status: **Building** (backend save, opening a meeting, the player, the timeline, drafts, the save dialog, chapters, the intro/outro lists, marking in Source, adding clips from other videos and deleting drafts done) · Owner: Edvin Covaci · Target: internal/backoffice
+> Status: **Building** (backend save, opening a meeting, the player, the timeline, drafts, the save dialog, chapters, the intro/outro lists, marking in Source, adding clips from other videos, deleting drafts and resizable panels done) · Owner: Edvin Covaci · Target: internal/backoffice
 >
 > **Source of truth for building the Rough Cut Editor (RCE).** What it does for
 > users: the ClickUp doc [RCE - First version](https://app.clickup.com/9004075864/docs/8cayjur-708495).
@@ -239,6 +239,7 @@ Components in `components/rough-cut/`:
 | `RoughCutSequenceInfo` | Title, FPS and duration of the cut |
 | `RoughCutTimeline` | Ruler, chapter lane, V1; split, trim handles, drag reorder, zoom, snap (**done**, see Phase 3). A1 waveform later |
 | `RoughCutIntroOutro` | Two radio lists incl. "None"; "+" opens search with "Add as intro/outro"; remove entries (**done**, see Phase 4) |
+| `RoughCutPanels` | The panels with dividers to drag, Sources and Intro/Outro fold (`RoughCutFoldedStrip`); sizes remembered in the browser; stacked on narrow screens (**done**, see Phase 5) |
 | `RoughCutSaveDialog` | Summary (title, length, FPS, clips, intro/outro, warnings) → Save / Save as new → link to the cut; the summary comes from `useRoughCutSaveSummary` (**done**, see Phase 5) |
 
 State in a `useRoughCut` composable (**done**): clips, selection, undo/redo
@@ -272,7 +273,8 @@ with blocked-by links. Mapping to the phases below:
 | [Only admins manage the intro and outro lists](https://app.clickup.com/t/124kk1zge92) (**done** 2026-12-01) | 4 | Intro and outro lists |
 | [Mark in and out in Source](https://app.clickup.com/t/124kk1zgdxa) (**done** 2026-12-01) | 4 | Timeline |
 | [Delete drafts](https://app.clickup.com/t/124kk1zgeax) (**done** 2026-12-02) | 5 | Drafts |
-| [Test with editors on a real meeting](https://app.clickup.com/t/124kk1zfwu8) | 5 | Chapters, Add clips, Intro/outro, Drafts, Save dialog, Delete drafts |
+| [Resizable panels](https://app.clickup.com/t/124kk1zgdxd) (**done** 2026-12-02) | 5 | Timeline |
+| [Test with editors on a real meeting](https://app.clickup.com/t/124kk1zfwu8) | 5 | Chapters, Add clips, Intro/outro, Drafts, Save dialog, Delete drafts, Resizable panels |
 
 ### Phase 0 — Spikes and confirmations (done)
 
@@ -377,7 +379,7 @@ Done in [Player](https://app.clickup.com/t/124kk1zfwu1)
   playhead keeps playing if it was playing.
 - Controls: play/pause, scrubber (with the clips marked above it in Program),
   ±1 frame, ±5 s, previous/next clip (Program), speed 0.5×–2× (kept across
-  switches). Mute (remembered in the browser). Keys: Space, M, ←/→ (one frame);
+  switches; a dropdown since Resizable panels). Mute (remembered in the browser). Keys: Space, M, ←/→ (one frame);
   not with Alt/Ctrl/Cmd (browser and system shortcuts), a held key acts
   once, arrows are left alone while the scrubber or a switch has focus,
   and Space never also clicks a focused button.
@@ -1127,6 +1129,100 @@ Done in [Delete drafts](https://app.clickup.com/t/124kk1zgeax) (decision 20):
   "can't be saved any more" and the button disabled; split, delete, undo,
   trim handles, chapter ticks and the intro/outro choice were disabled; a
   confirmation left open picked up "is editing now" at the next refresh.
+
+Done in [Resizable panels](https://app.clickup.com/t/124kk1zgdxd)
+(`components/rough-cut/RoughCutPanels.vue`, `RoughCutFoldedStrip.vue`,
+`composables/useRoughCutLayout.ts`). Frontend only:
+
+- **Dividers:** the three lines between the panels (Sources | player,
+  player | Intro/Outro, the top row | timeline) can be dragged. Built on
+  `@zag-js/splitter` (already used by the transcription editor), two
+  splitters nested. The panels are rounded cards (12 px corners) with 4 px
+  between them and around them (asked by Edvin, after trying 12 px gaps,
+  6 px gaps and square panels edge to edge). A divider is that 4 px gap
+  with a small grip in the middle (2 × 32 px): the grip turns grey on hover
+  and takes the accent colour while dragged or focused from the keyboard
+  (a highlighted gap or line was too much, said Edvin). The gap can be
+  grabbed 4 px into each panel (`::before`, above the panels). The resize cursor comes from
+  the library. The library focuses a divider on pointer down and the
+  browser then shows the keyboard focus ring; the ring (and the grip's
+  accent) stay off for a divider focused by the pointer until a key is
+  pressed, so click then arrow keys still works (code review: blurring it
+  after a drag lost that). Arrow
+  keys move a focused divider (Shift for bigger steps), Enter folds or
+  opens the side panel next to it, and a double-click puts that panel back
+  to its default size (without selecting the text next to it). The player
+  ignores ←/→ while a divider has focus (`[role=separator]` in its shortcut
+  check), so the arrows don't also step a frame.
+- **Spacing** (asked by Edvin, for a taller preview): 4 px between and
+  around the panels (was 12), 10 px padding inside a panel (6 px above its
+  header; was 16), 8 px between the player's rows (was 12).
+- **Thinner header bars** (asked by Edvin): the icon buttons in the panel
+  headers and the timeline toolbar are `DesignButton size="xsmall"` (23 px
+  high, was 27), and Cut / Source is `DesignSegmentGroup size="small"`
+  (24 px, was 36). Both sizes are new; other pages keep theirs.
+- **Player controls on one row** (asked by Edvin): speed is a small
+  dropdown ("1×", opens upwards) instead of four buttons, without the
+  "Speed" label (the name is its screen-reader label and tooltip).
+  `DesignSelect` got `size="small"` and `ariaLabel` for it. The player's
+  Space and arrow shortcuts leave the dropdown alone. The row fits from
+  about 640 px of player width (a window of about 1220 px with the default
+  side panels) and wraps below that.
+- **Smallest sizes:** Sources 14rem, player 20rem, Intro/Outro 13rem, top row
+  16rem, timeline 10rem. The timeline doesn't fold.
+- **Folding:** Sources and Intro/Outro have a fold button in their header
+  (Intro/Outro got a heading for it, "Intro and outro"), and dragging one
+  below its smallest size folds it too. A folded panel is a 40 px strip with
+  an icon and its name written downwards; clicking it opens the panel at the
+  width it had (not at its smallest). The folded panel stays mounted
+  (`v-show`), so its state (open chapter drawers, the intro/outro list) is
+  kept.
+- **Remembered:** `roughCut.layout` in the browser: the widths of Sources and
+  Intro/Outro, the timeline height (in pixels) and which side panels are
+  folded. The same for every draft. A folded panel keeps its open width. The
+  side panels and the timeline keep their size in pixels when the window
+  changes (`preserve-pixel-size`); the player takes the rest. A stored value
+  that isn't valid falls back to the default, field by field. The defaults
+  are the fixed layout's sizes (288, 256, 240 px).
+- **Narrow screens** (under 48rem): the same panels are stacked with CSS
+  (`max-md:`, overriding the library's inline sizes), 4 px apart, with no
+  dividers and no folding; the page scrolls. One component for both, so
+  crossing the breakpoint doesn't remount the player (playback, loaded
+  videos) or the lists (code review: two layouts remounted everything).
+- **Cursors:** the track of every `DesignSlider` (the player's scrubber,
+  the timeline zoom) shows a pointer, since a click there moves the thumb;
+  it had the plain arrow. Buttons, labels, clips (grab), trim handles and
+  the ruler already had the right one.
+- **Surprises** (`@zag-js/splitter` 1.42): it sets a panel's smallest size
+  as an inline `min-width`, so a folded panel needs `!min-w-0` or it stays
+  at its minimum. Its own Enter only folds the panel before the divider
+  (never Intro/Outro), from the layout it started with, and then doesn't
+  report the fold; so the editor handles Enter itself (`trigger()` in
+  `RoughCutPanels`). When a row changes size but not width (dragging the
+  timeline divider changes the top row's height), it goes back to its
+  `defaultSize`, which brought back the widths the editor opened with, also
+  for a folded panel (found by Edvin); so `defaultSize` follows the
+  layout. It is updated when a resize ends, not as the layout changes:
+  folding or opening by drag changes the layout mid-drag, and the panel
+  then snapped to its remembered width under the pointer (code review).
+  The library's fold/open callbacks only fire relative to sizes it has
+  reported itself, so a panel that starts folded and is dragged open was
+  never reported; folded or not is read from its sizes
+  (`isPanelCollapsed`). Only a drag or the arrow keys change the
+  remembered sizes: it also reports the end of a resize for sizes the
+  editor sets (folding, a reset), clamped to fit a small window, and
+  storing those shrank the remembered widths for good (code review). A
+  double-click on a divider would select the word next to it; the reset
+  clears the selection (cancelling `mousedown` didn't work: the library
+  cancels `pointerdown`, so `mousedown` never fires). Sizes are percentages of the whole row, dividers
+  included, so a restored panel can be a few pixels off what was stored;
+  it doesn't drift.
+- Checked in the browser (draft "Chapters test (local)", 1440×900): drag
+  each divider, fold by button, by dragging past the minimum and by Enter,
+  open from the strip at the stored width (also after a reload), double-click
+  reset, arrow keys on a divider (playhead unchanged), the layout back after
+  a reload, defaults matching the old layout, and the stacked layout at
+  700 px wide with no sideways scroll.
 
 Still to do in Phase 5:
 
