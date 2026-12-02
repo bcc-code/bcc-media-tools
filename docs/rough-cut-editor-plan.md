@@ -1363,6 +1363,16 @@ Done after the **third code review** (2026-12-02, branch `rce/review-3-fixes`):
   says so), so the title keeps its room; on a phone the row wraps. Checked
   in the browser at 1440, 1280, 980 and 375 px: one row from 980 up, the
   title whole, nothing overlapping.
+- Header fixes after the **fourth code review** (branch `rce/header-fixes`):
+  the saved cut's VXID now really hides below 1280 px (a `hidden` on the
+  copy button lost to its own `inline-flex`; it is wrapped instead); the
+  draft and Mediabanken states keep their text for screen readers
+  (`sr-only`, not `hidden`, so the draft state's live region still says
+  "Saving…" / "Draft saved"); saved and not saved have their own icons (an
+  archive in the success colour, an archive crossed out); and their text is
+  a focusable tooltip, as presence already was, so it shows on keyboard
+  focus too, not only on mouse hover. Checked in the browser at 705 and
+  1440 px, with Tab to each icon.
 
 Still to do in Phase 5:
 

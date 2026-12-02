@@ -596,49 +596,71 @@ const saveSummary = useRoughCutSaveSummary({
                             </span>
                         </p>
                     </DesignTooltip>
-                    <!-- Narrower than xl: icons, the text on hover; a draft
-                         that didn't save always says so. -->
-                    <p
+                    <!-- Narrower than xl the states are icons: their text
+                         is in a tooltip (hover, or focus with the keyboard)
+                         and stays for screen readers (sr-only, not hidden);
+                         a draft that didn't save always says so. -->
+                    <DesignTooltip
                         v-if="!deleted"
-                        class="flex items-center gap-1"
-                        :class="
-                            draftStatus === 'error'
-                                ? 'text-semantic-warning'
-                                : ''
-                        "
-                        :title="t(`roughCut.editor.draft.${draftStatus}`)"
-                        role="status"
+                        :content="t(`roughCut.editor.draft.${draftStatus}`)"
+                        placement="bottom"
                     >
-                        <Icon
-                            :name="draftStatusIcon[draftStatus]"
-                            :class="{
-                                'animate-spin': draftStatus === 'saving',
-                            }"
-                        />
-                        <span
+                        <p
+                            class="ds-focus-ring flex items-center gap-1 rounded"
                             :class="
                                 draftStatus === 'error'
-                                    ? ''
-                                    : 'hidden xl:inline'
+                                    ? 'text-semantic-warning'
+                                    : ''
                             "
+                            tabindex="0"
+                            role="status"
                         >
-                            {{ t(`roughCut.editor.draft.${draftStatus}`) }}
+                            <Icon
+                                :name="draftStatusIcon[draftStatus]"
+                                :class="{
+                                    'animate-spin': draftStatus === 'saving',
+                                }"
+                            />
+                            <span
+                                :class="
+                                    draftStatus === 'error'
+                                        ? ''
+                                        : 'sr-only xl:not-sr-only'
+                                "
+                            >
+                                {{ t(`roughCut.editor.draft.${draftStatus}`) }}
+                            </span>
+                        </p>
+                    </DesignTooltip>
+                    <!-- Saved to Mediabanken: a filled archive in the success
+                         colour, then the VXID (from xl) and the Vault link;
+                         never saved: an archive crossed out. -->
+                    <p v-if="draft.savedVxid" class="flex items-center gap-1">
+                        <DesignTooltip
+                            :content="
+                                t('roughCut.editor.savedAs', {
+                                    vxid: draft.savedVxid,
+                                })
+                            "
+                            placement="bottom"
+                        >
+                            <span
+                                class="text-semantic-success ds-focus-ring inline-flex rounded"
+                                tabindex="0"
+                                :aria-label="
+                                    t('roughCut.editor.savedAs', {
+                                        vxid: draft.savedVxid,
+                                    })
+                                "
+                            >
+                                <Icon name="tabler:archive" />
+                            </span>
+                        </DesignTooltip>
+                        <!-- A wrapper hides it: the copy button's own
+                             inline-flex would win over a hidden on it. -->
+                        <span class="hidden xl:inline">
+                            <RoughCutCopyVxid :vxid="draft.savedVxid" />
                         </span>
-                    </p>
-                    <p
-                        v-if="draft.savedVxid"
-                        class="flex items-center gap-1"
-                        :title="
-                            t('roughCut.editor.savedAs', {
-                                vxid: draft.savedVxid,
-                            })
-                        "
-                    >
-                        <Icon name="tabler:building-warehouse" />
-                        <RoughCutCopyVxid
-                            class="hidden xl:inline-flex"
-                            :vxid="draft.savedVxid"
-                        />
                         <NuxtLink
                             v-if="canUseVault"
                             :to="`/vault/${draft.savedVxid}`"
@@ -650,16 +672,21 @@ const saveSummary = useRoughCutSaveSummary({
                             <Icon name="tabler:external-link" />
                         </NuxtLink>
                     </p>
-                    <p
+                    <DesignTooltip
                         v-else
-                        class="flex items-center gap-1"
-                        :title="t('roughCut.editor.notSaved')"
+                        :content="t('roughCut.editor.notSaved')"
+                        placement="bottom"
                     >
-                        <Icon name="tabler:building-warehouse" />
-                        <span class="hidden xl:inline">
-                            {{ t("roughCut.editor.notInMediabanken") }}
-                        </span>
-                    </p>
+                        <p
+                            class="ds-focus-ring flex items-center gap-1 rounded"
+                            tabindex="0"
+                        >
+                            <Icon name="tabler:archive-off" />
+                            <span class="sr-only xl:not-sr-only">
+                                {{ t("roughCut.editor.notInMediabanken") }}
+                            </span>
+                        </p>
+                    </DesignTooltip>
                 </div>
                 <DesignButton
                     class="shrink-0"
