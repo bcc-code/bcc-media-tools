@@ -61,6 +61,7 @@ type ApiServer struct {
 	VaultAPI
 	EditorialAPI
 	LiveIngestAPI
+	RoughCutAPI
 }
 
 func withCORS(connectHandler http.Handler) http.Handler {
@@ -154,14 +155,27 @@ func main() {
 		panic(err)
 	}
 	defer editorialDB.Close()
+	// Vidispine directly, for what the bcc-media-flows client can't do
+	// (editorial chapters, writing and reading rough cuts).
+	vidispineREST := newVidispineREST(
+		os.Getenv("VIDISPINE_BASE_URL"),
+		os.Getenv("VIDISPINE_USERNAME"),
+		os.Getenv("VIDISPINE_PASSWORD"),
+	)
+
 	editorialAPI := NewEditorialAPI(editorialDB, vidispineClient, cantemoClient, playoutClient)
 	editorialAPI.members = newMembersSearcher()
 	editorialAPI.people = members.NewCache(editorialAPI.members)
 	editorialAPI.frequent = newFrequentContributors()
-	editorialAPI.vsMetadata = newVidispineMetadata(
-		os.Getenv("VIDISPINE_BASE_URL"),
-		os.Getenv("VIDISPINE_USERNAME"),
-		os.Getenv("VIDISPINE_PASSWORD"),
+	editorialAPI.vsMetadata = vidispineREST
+
+	// Rough cut drafts share the editorial database.
+	roughCutAPI := NewRoughCutAPI(
+		editorialDB,
+		vidispineClient,
+		vidispineREST,
+		newCantemoUsers(os.Getenv("CANTEMO_URL"), os.Getenv("CANTEMO_TOKEN")),
+		vidispineREST,
 	)
 
 	api := &ApiServer{
@@ -174,6 +188,7 @@ func main() {
 		VaultAPI:         *vaultAPI,
 		EditorialAPI:     *editorialAPI,
 		LiveIngestAPI:    *liveIngestAPI,
+		RoughCutAPI:      *roughCutAPI,
 	}
 
 	if os.Getenv("STATIC_FILE_PATH") != "" {
@@ -192,21 +207,25 @@ func main() {
 	})
 
 	// Media proxies (auth'd, server-side fetch — never expose upstream URLs).
+	// One cache of preview URLs for every tool that plays a proxy.
+	previews := newPreviewProxy(cantemoClient.GetPreviewUrl, os.Getenv("CANTEMO_TOKEN"))
+
 	mux.Handle("/transcription/preview", transcriptionPreviewHandler{
 		transcription: transcriptionAPI,
-		cantemoToken:  os.Getenv("CANTEMO_TOKEN"),
+		previews:      previews,
 	})
 
 	mux.Handle("/editorial/preview", editorialPreviewHandler{
-		editorial:    editorialAPI,
-		cantemoToken: os.Getenv("CANTEMO_TOKEN"),
+		editorial: editorialAPI,
+		previews:  previews,
 	})
 
-	mux.Handle("/vault/thumbnail", newVaultThumbnailHandler(vaultAPI))
-	mux.Handle("/vault/preview", vaultPreviewHandler{
-		cantemo:      cantemoClient,
-		cantemoToken: os.Getenv("CANTEMO_TOKEN"),
-	})
+	mux.Handle("/rough-cut/preview", vxidPreviewHandler{previews: previews, allowed: canUseRoughCut, logName: "rough cut"})
+
+	thumbnails := newVaultThumbnailHandler(vaultAPI)
+	mux.Handle("/vault/thumbnail", thumbnails)
+	mux.Handle("/rough-cut/thumbnail", thumbnails.forRoughCut())
+	mux.Handle("/vault/preview", vxidPreviewHandler{previews: previews, allowed: canUseVault, logName: "vault"})
 	mux.Handle("/vault/image", newVaultImageHandler(cantemoClient, os.Getenv("CANTEMO_TOKEN")))
 	mux.Handle("/vault/waveform", newVaultWaveformHandler(vaultAPI))
 

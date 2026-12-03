@@ -257,6 +257,10 @@
         "liveIngest": {
             "title": "Direkteinnlesing",
             "description": "Fullfør den pågående direkteinnlesingen"
+        },
+        "roughCut": {
+            "title": "Grovklipp",
+            "description": "Klipp møter og lagre klippen i Mediabanken"
         }
     },
     "liveIngest": {
@@ -496,6 +500,10 @@
             "label": "Rediger transkripsjon",
             "description": "Åpner transkripsjonsverktøyet i en ny fane, der den automatiske transkripsjonen kan rettes."
         },
+        "roughCut": {
+            "label": "Grovklipp",
+            "description": "Åpner grovklipp-editoren i en ny fane, for å klippe dette møtet. Har møtet allerede en klipp, kan du fortsette den eller starte en ny."
+        },
         "preview": {
             "label": "Lag forhåndsvisning",
             "description": "Lager forhåndsvisningsfilene på nytt fra originalen: en lavoppløst video med vannmerke (eller en lavoppløst lydfil), pluss én lydforhåndsvisning per språk. Kjører i bakgrunnen."
@@ -513,5 +521,295 @@
             "description": "Går gjennom lydfilene som allerede er koblet til denne filen, leser språkkoden sist i hvert filnavn, og registrerer hver fil som lyd for det språket. Oppretter ikke nye koblinger. Kjører i bakgrunnen."
         }
     },
-    "toolsMenu": "Verktøy"
+    "toolsMenu": "Verktøy",
+    "roughCut": {
+        "title": "Grovklipp",
+        "opening": "Åpner editoren …",
+        "missingId": "Ingen video ble valgt. Åpne grovklipp-editoren fra en video i Mediabanken eller Vault.",
+        "notFound": "{vxid} finnes ikke i Mediabanken.",
+        "loadFailed": "Kunne ikke åpne editoren",
+        "retry": "Prøv igjen",
+        "unsupported": {
+            "no_video": "Dette elementet har ingen video, så det kan ikke klippes.",
+            "frame_rate": "Denne videoen er {fps} fps. Foreløpig kan editoren bare klippe videoer på 25 og 50 fps."
+        },
+        "existing": {
+            "title": "Dette møtet har allerede en klipp | Dette møtet har allerede {n} klipp",
+            "description": "Fortsett en klipp, eller start en ny, tom klipp.",
+            "draft": "Utkast",
+            "savedToMediabanken": "Lagret i Mediabanken",
+            "inMediabanken": "I Mediabanken",
+            "updated": "endret {date}",
+            "continue": "Fortsett",
+            "startNew": "Start ny",
+            "continueFailed": "Kunne ikke fortsette denne klippen",
+            "startFailed": "Kunne ikke starte en ny klipp",
+            "cutsFailed": "Kunne ikke sjekke Mediabanken for klipp av dette møtet, så en klipp kan mangle i listen."
+        },
+        "untitled": "Klipp uten tittel",
+        "editor": {
+            "notFound": "Denne klippen finnes ikke. Den kan ha blitt slettet.",
+            "source": "Fra {title}",
+            "fps": "{fps} fps",
+            "clips": "Ingen klipp | 1 klipp | {n} klipp",
+            "savedAs": "Lagret i Mediabanken som {vxid}",
+            "notSaved": "Ikke lagret i Mediabanken ennå",
+            "notInMediabanken": "Ikke i Mediabanken ennå",
+            "sourceClip": {
+                "chapters": "1 kapittel | {n} kapitler",
+                "drag": "Dra til tidslinjen for å legge den inn der",
+                "add": "Legg hele videoen til på slutten av klippen",
+                "addChapters": "Legg kapitlet til på slutten av klippen | Legg de {n} kapitlene til på slutten av klippen",
+                "addChaptersAndGaps": "Legg kapitlet og mellomrommene til på slutten av klippen | Legg de {n} kapitlene og mellomrommene til på slutten av klippen",
+                "showChapters": "Vis kapitler",
+                "hideChapters": "Skjul kapitler"
+            },
+            "chapterList": {
+                "heading": "Kapitler",
+                "partly": "{used} av {total}",
+                "clips": "Klipp {n} | Klipp {n}",
+                "find": "Finn {title} i klippen",
+                "keepGaps": "Behold mellomrom",
+                "keepGapsHint": "Beholder delene av denne videoen mellom kapitlene, hver som et eget klipp. På: når du krysser av et kapittel, legges mellomrommene ved siden av inn, og fjerner du haken, tas de ut igjen. Slår du det på, legges mellomrommene mellom denne videoens kapitler i klippen inn; slår du det av, tas mellomrommene dens ut. Lagres med utkastet.",
+                "settings": "Hvordan kapitler legges inn",
+                "gapAfter": "Mellomrom etter {title}",
+                "gapBefore": "Mellomrom før {title}"
+            },
+            "alreadyIn": {
+                "title": "Allerede i klippen",
+                "description": "Noe av denne videoen er allerede i klippen. Vil du legge den inn igjen? Da blir de delene med to ganger.",
+                "cancel": "Avbryt",
+                "add": "Legg til"
+            },
+            "introOutro": "Intro og outro",
+            "layout": {
+                "collapseSources": "Skjul kilder",
+                "expandSources": "Vis kilder",
+                "collapseIntroOutro": "Skjul intro og outro",
+                "expandIntroOutro": "Vis intro og outro",
+                "resizeSources": "Endre bredden på kilder",
+                "resizeIntroOutro": "Endre bredden på intro og outro",
+                "resizeTimeline": "Endre høyden på tidslinjen",
+                "hint": "Dra for å endre størrelsen, dobbeltklikk for å tilbakestille"
+            },
+            "timeline": "Tidslinje",
+            "bookendFailed": "Kunne ikke laste {vxids}, så den er utelatt fra klippen.",
+            "save": {
+                "failed": "Kunne ikke lagre den siste endringen.",
+                "stale": "Utkastet er endret et annet sted, så endringene her blir ikke lagret. Last inn på nytt for å se siste versjon.",
+                "reload": "Last inn på nytt"
+            },
+            "draft": {
+                "saving": "Lagrer…",
+                "saved": "Utkast lagret",
+                "error": "Utkast ikke lagret",
+                "othersEditing": "{names} redigerer dette utkastet. Hvis dere begge gjør endringer, gjelder den siste lagringen. | {names} redigerer dette utkastet. Hvis dere alle gjør endringer, gjelder den siste lagringen.",
+                "otherTab": "Utkastet er også åpent i en annen fane. Den siste lagringen gjelder.",
+                "otherTabShort": "Også åpent i en annen fane",
+                "updatedBy": "Oppdatert med endringene til {name}",
+                "updatedOtherTab": "Oppdatert med endringene fra den andre fanen din"
+            },
+            "deleted": {
+                "by": "{name} slettet utkastet. Endringer som gjøres her, blir ikke lagret.",
+                "unknown": "Utkastet er slettet. Endringer som gjøres her, blir ikke lagret.",
+                "back": "Tilbake til utkastene"
+            }
+        },
+        "player": {
+            "source": "Kilde",
+            "program": "Klippen",
+            "loading": "Laster video …",
+            "cantPlay": "{vxid} kan ikke spilles av. Den har kanskje ingen proxy ennå.",
+            "empty": "Klippen er tom. Legg til klipp for å se dem her.",
+            "showSource": "Vis kilde",
+            "clipOf": "Klipp {n} · {vxid}",
+            "intro": "Intro · {vxid}",
+            "outro": "Outro · {vxid}",
+            "fpsMismatch": "Denne videoen er {fps} fps, klippen er {cutFps} fps.",
+            "position": "Posisjon",
+            "play": "Spill av (mellomrom)",
+            "pause": "Pause (mellomrom)",
+            "prevFrame": "Forrige bilde (←)",
+            "nextFrame": "Neste bilde (→)",
+            "back5": "5 sekunder tilbake",
+            "forward5": "5 sekunder fram",
+            "prevClip": "Forrige klipp",
+            "nextClip": "Neste klipp",
+            "speed": "Hastighet",
+            "mute": "Slå av lyd (M)",
+            "unmute": "Slå på lyd (M)",
+            "noSource": "Ingen video å vise.",
+            "time": {
+                "source": {
+                    "at": "Tidskode i videoen",
+                    "end": "Tidskode ved slutten av videoen"
+                },
+                "program": {
+                    "at": "Posisjon i klippen",
+                    "end": "Lengden på klippen"
+                }
+            },
+            "marks": {
+                "drag": "Dra inn på tidslinjen for å legge det mellom to klipp",
+                "clear": "Fjern start og slutt ({alt}X)",
+                "inLabel": "Start",
+                "outLabel": "Slutt",
+                "in": "Sett start til dette bildet (I) · fjern med {alt}I",
+                "out": "Sett slutt til dette bildet (O) · fjern med {alt}O",
+                "lengthMarked": "Lengden på den merkede delen",
+                "lengthWhole": "Ingenting er merket: hele videoen legges til",
+                "insertKey": "Sett inn ved spillehodet (,)",
+                "append": "Legg til på slutten",
+                "whatMarked": "den merkede delen",
+                "whatWhole": "hele videoen",
+                "insertHint": "Setter {what} inn i klippen ved spillehodet, mellom to klipp",
+                "appendHint": "Setter {what} etter det siste klippet i klippen"
+            }
+        },
+        "timeline": {
+            "split": "Del ved spillehodet (S)",
+            "delete": "Slett klipp (Del)",
+            "undo": "Angre ({key}Z)",
+            "redo": "Gjør om ({key}Shift+Z)",
+            "zoom": "Zoom ({key}rulling)",
+            "zoomOut": "Zoom ut",
+            "zoomIn": "Zoom inn",
+            "fit": "Vis hele klippen",
+            "empty": "Klippen er tom. Dra kilden hit, merk en del i Kilde (I, O), eller kryss av kapitler.",
+            "emptyNoChapters": "Klippen er tom. Dra kilden hit, eller merk en del i Kilde (I, O).",
+            "intro": "Intro",
+            "outro": "Outro",
+            "trimIn": "Dra for å trimme starten",
+            "trimOut": "Dra for å trimme slutten",
+            "gap": "Mellomrom"
+        },
+        "drafts": {
+            "description": "Klipp som er under arbeid. Alle kan åpne og fortsette dem.",
+            "start": "Start fra en video",
+            "open": "Åpne",
+            "empty": "Ingen utkast ennå. Åpne et møte med Grovklipp-handlingen i Vault eller Mediabanken, eller lim inn VXID-en over.",
+            "from": "Fra {vxid}",
+            "updatedBy": "Endret av {name}, {date}",
+            "editingNow": "{names} redigerer nå | {names} redigerer nå",
+            "loadFailed": "Kunne ikke laste utkastene",
+            "delete": "Slett {title}",
+            "deleteHint": "Slett utkast"
+        },
+        "saveDialog": {
+            "open": "Lagre i Mediabanken",
+            "title": "Lagre i Mediabanken",
+            "name": "Tittel",
+            "nameMissing": "Gi klippen en tittel.",
+            "length": "Lengde",
+            "frameRate": "Bildefrekvens",
+            "convertedHint": "resten gjøres om",
+            "clips": "Klipp",
+            "videos": "fra 1 video | fra {n} videoer",
+            "none": "Ingen",
+            "creates": "Lagrer klippen som et nytt element i Mediabanken.",
+            "replaces": "Lagre erstatter klippen {vxid} i Mediabanken; Lagre som ny lager et nytt element.",
+            "noProcessing": "Ingenting blir rendret ennå.",
+            "cancel": "Avbryt",
+            "save": "Lagre",
+            "saveFirst": "Lagre i Mediabanken",
+            "saveAsNew": "Lagre som ny",
+            "empty": "Klippen er tom. Legg til minst ett klipp før du lagrer.",
+            "stale": "Utkastet er endret et annet sted. Last inn på nytt før du lagrer.",
+            "deleted": "Utkastet er slettet, så det kan ikke lagres lenger.",
+            "bookendFailed": "Kunne ikke laste {vxids}. Sjekk intro og outro før du lagrer.",
+            "clipsFailed": "Kunne ikke laste {vxids}, som brukes i klippen. Lagringen kan feile.",
+            "mixedFps": "Klippene har ulik bildefrekvens ({rates} fps). Eksporten rendrer klippen i {fps} fps, bildefrekvensen til det lengste klippet ({title}), og gjør om resten.",
+            "othersEditing": "{names} redigerer også dette utkastet. Du lagrer klippen slik den vises her. | {names} redigerer også dette utkastet. Du lagrer klippen slik den vises her.",
+            "draftFailed": "Kunne ikke lagre utkastet, så ingenting ble lagret i Mediabanken. Prøv igjen.",
+            "changed": "Utkastet ble endret mens du lagret (av noen andre). Sjekk klippen og lagre igjen.",
+            "gone": "Klippen {vxid} finnes ikke lenger i Mediabanken. Bruk Lagre som ny.",
+            "notYours": "Bare den som laget klippen {vxid} i Mediabanken, eller en tools-admin, kan lagre over den. Bruk Lagre som ny.",
+            "failed": "Kunne ikke lagre i Mediabanken",
+            "doneTitle": "Lagret i Mediabanken",
+            "done": "«{title}» er lagret som {vxid}",
+            "exportHint": "Bruk Eksporter-handlingen på klippen for å rendre den.",
+            "openInVault": "Åpne i Vault",
+            "close": "Lukk"
+        },
+        "copy": {
+            "copy": "Kopier VXID",
+            "copied": "Kopiert",
+            "failed": "Kunne ikke kopiere. Merk VXID-en og kopier den selv."
+        },
+        "introOutro": {
+            "none": "Ingen",
+            "add": {
+                "intro": "Legg til i intro-listen",
+                "outro": "Legg til i outro-listen"
+            },
+            "addHint": "Lim inn VXID-en til en video i Mediabanken. Listene er felles: alle ser det du legger til.",
+            "inList": {
+                "intro": "Allerede i intro-listen",
+                "outro": "Allerede i outro-listen"
+            },
+            "added": {
+                "intro": "«{title}» lagt til i intro-listen",
+                "outro": "«{title}» lagt til i outro-listen"
+            },
+            "addFailed": "Kunne ikke legge til videoen. Prøv igjen.",
+            "empty": {
+                "intro": "Ingen intro i listen ennå.",
+                "outro": "Ingen outro i listen ennå."
+            },
+            "remove": "Fjern",
+            "keep": "Behold",
+            "removeNamed": "Fjern «{title}» fra listen",
+            "removeHint": "Fjern fra listen",
+            "removeFailed": "Kunne ikke fjerne videoen. Prøv igjen.",
+            "notListed": "Ikke lenger i listen",
+            "loadFailed": "Kunne ikke laste intro- og outro-listene.",
+            "removeConfirm": "Fjerne den fra listen for alle? Klipp som bruker den, beholder den.",
+            "addShort": "Legg til",
+            "cantUse": "Bare videoer i 25 eller 50 fps kan brukes, ikke et klipp.",
+            "emptyAskAdmin": {
+                "intro": "Ingen intro ennå. En tools-admin kan legge dem til.",
+                "outro": "Ingen outro ennå. En tools-admin kan legge dem til."
+            },
+            "adminsOnly": "Bare tools-admins kan endre intro- og outro-listene."
+        },
+        "assetSearch": {
+            "label": "VXID",
+            "placeholder": "VX-123456",
+            "find": "Finn",
+            "invalid": "Det ser ikke ut som en VXID (VX-123456).",
+            "failed": "Kunne ikke slå opp objektet. Prøv igjen.",
+            "isCut": "Dette objektet er et klipp, ikke en video.",
+            "cutContinues": "En klipp: åpner du den, fortsetter du på den."
+        },
+        "sources": {
+            "heading": "Kilder",
+            "add": "Legg til en video",
+            "addShort": "Legg til",
+            "addHint": "Lim inn en VXID eller en Vault-lenke.",
+            "inList": "Allerede i Kilder",
+            "show": "Vis {title} i Kilde",
+            "remove": "Ta {title} ut av Kilder",
+            "removeHint": "Ta den ut av Kilder (spør først; klippene dens tas ut av klippen også)",
+            "loading": "Laster …",
+            "failed": "Fikk ikke lastet denne videoen",
+            "meeting": "Møtet",
+            "others": "Andre videoer",
+            "takeOut": {
+                "title": "Ta denne videoen ut av Kilder?",
+                "description": "Den har ingen klipp i klippen. Angre henter den tilbake. | Klippet dens tas ut av klippen også. Angre henter begge tilbake. | De {n} klippene dens tas ut av klippen også. Angre henter alt tilbake.",
+                "cancel": "Avbryt",
+                "confirm": "Ta ut"
+            }
+        },
+        "deleteDialog": {
+            "title": "Slette utkastet?",
+            "keepsCut": "Klippen {vxid} blir liggende i Mediabanken. Du kan fortsette den derfra senere, som et nytt utkast.",
+            "notSaved": "Utkastet er ikke lagret i Mediabanken, så klippene i det forsvinner.",
+            "editingNow": "{names} redigerer utkastet nå. Endringene deres går tapt. | {names} redigerer utkastet nå. Endringene deres går tapt.",
+            "cancel": "Avbryt",
+            "delete": "Slett utkast",
+            "notAllowed": "Bare tools-admins og den som startet utkastet kan slette det.",
+            "failed": "Kunne ikke slette utkastet. Prøv igjen."
+        }
+    }
 }

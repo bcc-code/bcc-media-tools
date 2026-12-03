@@ -13,6 +13,7 @@ BCC Media Tools is a fullstack application containing internal/backoffice tools 
 - **Cantemo**: Trigger Cantemo actions
 - **Vault**: Search and inspect Vault items (image, proxy, and waveform proxying)
 - **Admin**: Permissions management
+- **Rough Cut Editor (RCE)**: in progress, see "Rough Cut Editor" below
 
 ## Tech Stack
 
@@ -84,6 +85,15 @@ API definitions live in `api/v1/api.proto`. Running `buf generate` creates:
 - `frontend/app/composables/` - Shared composables (e.g. `useTools`, `useNumberFormat`, `useCantemoActions`)
 - `frontend/src/gen/` - Generated API client code
 - `frontend/locales/` - i18n (en.json, nb.json)
+
+## Rough Cut Editor
+
+Before working on the RCE, read `docs/rough-cut-editor-plan.md`: decisions, architecture, tickets and sandbox findings. It is the source of truth; update it when a ticket is done. Gotchas:
+
+- Saving a cut = Vidispine `POST /import/placeholder?container=1` (without `container=1` it fails), then `PUT /item/{id}/sequence/vidispine`. Saving does not start processing.
+- Links from source videos to the cut are created by Vidispine automatically. Never add relations by hand (breaks Cantemo display / copies metadata).
+- Deleting a sequence item leaves its relations behind; delete them too.
+- Only the sandbox (`c6.lan.bcc.media`) is reachable, not production. Test scripts: `backend/scripts/rce/`.
 
 ## Code Style
 

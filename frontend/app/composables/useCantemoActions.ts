@@ -93,6 +93,15 @@ export function useCantemoActions(vxId: MaybeRefOrGetter<string | undefined>) {
                     run: () => openToolWithIdPath("/transcription"),
                 },
                 {
+                    id: "roughCut",
+                    kind: "open",
+                    color: "#e07a3f",
+                    // Open to everyone logged in to tools in v1 (RCE plan,
+                    // decision 6).
+                    enabled: true,
+                    run: () => openTool("/rough-cut/open"),
+                },
+                {
                     id: "preview",
                     kind: "run",
                     color: "#cdbf3a",

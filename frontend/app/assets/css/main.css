@@ -393,6 +393,12 @@
     }
 }
 
+/* A thin scrollbar: just the thumb, no track or gutter colour */
+@utility scrollbar-minimal {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-text-hint) transparent;
+}
+
 html,
 body,
 #__nuxt {

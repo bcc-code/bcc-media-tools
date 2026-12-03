@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { EditorialSession, PlayoutEvent } from "~~/src/gen/api/v1/api_pb";
-import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import { timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 const { t } = useI18n();
 const api = useAPI();
@@ -26,16 +25,6 @@ async function load() {
     }
 }
 onMounted(load);
-
-const dateTimeFormatter = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/Oslo",
-    dateStyle: "medium",
-    timeStyle: "short",
-});
-function formatDateTime(ts?: Timestamp): string {
-    if (!ts) return "";
-    return dateTimeFormatter.format(timestampDate(ts));
-}
 
 const createOpen = ref(false);
 const newVxid = ref("");

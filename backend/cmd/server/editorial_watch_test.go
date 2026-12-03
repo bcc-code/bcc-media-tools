@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"sync"
 	"testing"
 	"time"
 
@@ -15,59 +14,13 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// watchTest runs api.watch in the background and collects what it sends.
-type watchTest struct {
-	events chan *apiv1.EditorialSessionEvent
-	done   chan error
-	cancel context.CancelFunc
-	once   sync.Once
-	err    error
-}
-
-// stop closes the tab and returns what watch returned. Safe to call twice.
-func (w *watchTest) stop() error {
-	w.once.Do(func() {
-		w.cancel()
-		w.err = <-w.done
-	})
-	return w.err
-}
+type watchTest = streamTest[*apiv1.EditorialSessionEvent]
 
 func startWatch(t *testing.T, api *EditorialAPI, sessionID, clientID, email string) *watchTest {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	w := &watchTest{events: make(chan *apiv1.EditorialSessionEvent, 64), done: make(chan error, 1), cancel: cancel}
-	go func() {
-		w.done <- api.watch(ctx, sessionID, clientID, email, true, func(ev *apiv1.EditorialSessionEvent) error {
-			// Like a real stream, a send gives up once the client is gone,
-			// so a test that stops reading can't wedge the watcher.
-			select {
-			case w.events <- ev:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		})
-	}()
-	t.Cleanup(func() { _ = w.stop() })
-	return w
-}
-
-// next waits for the next event that matches keep.
-func (w *watchTest) next(t *testing.T, keep func(*apiv1.EditorialSessionEvent) bool) *apiv1.EditorialSessionEvent {
-	t.Helper()
-	timeout := time.After(2 * time.Second)
-	for {
-		select {
-		case ev := <-w.events:
-			if keep(ev) {
-				return ev
-			}
-		case <-timeout:
-			t.Fatal("no matching event")
-			return nil
-		}
-	}
+	return startStream(t, func(ctx context.Context, send func(*apiv1.EditorialSessionEvent) error) error {
+		return api.watch(ctx, sessionID, clientID, email, true, send)
+	})
 }
 
 func hasSession(ev *apiv1.EditorialSessionEvent) bool { return ev.Session != nil }

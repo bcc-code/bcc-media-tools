@@ -16,11 +16,17 @@ interface Props {
     // Multi-select: model is a string[] and the trigger shows the selected
     // labels comma-separated (truncated with an ellipsis on overflow).
     multiple?: boolean;
+    // "small" fits next to small buttons, e.g. in a toolbar.
+    size?: "default" | "small";
+    // For a trigger with no visible label.
+    ariaLabel?: string;
 }
 
 const props = withDefaults(defineProps<Props>(), {
     placeholder: "Velg...",
     placement: "bottom-start",
+    size: "default",
+    ariaLabel: undefined,
 });
 
 // Single-select binds a string; multi-select binds a string[].
@@ -75,7 +81,14 @@ const displayText = computed(() => {
     >
         <Select.Control>
             <Select.Trigger
-                class="gradient-border bg-surface-raise text-title-3 shadow-resting ds-focus-ring inline-flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 disabled:cursor-not-allowed disabled:opacity-50"
+                class="gradient-border bg-surface-raise shadow-resting ds-focus-ring inline-flex w-full cursor-pointer items-center justify-between disabled:cursor-not-allowed disabled:opacity-50"
+                :class="
+                    size === 'small'
+                        ? 'text-body-3 gap-1 rounded-lg py-1 pr-1.5 pl-2.5 font-medium'
+                        : 'text-title-3 gap-2 rounded-xl px-3 py-2'
+                "
+                :aria-label="ariaLabel"
+                :title="ariaLabel"
             >
                 <span
                     class="min-w-0 flex-1 truncate text-left"

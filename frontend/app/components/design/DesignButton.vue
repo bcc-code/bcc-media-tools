@@ -5,7 +5,8 @@ interface Props {
     label?: string;
     variant?: "primary" | "secondary" | "tertiary";
     intent?: "neutral" | "danger";
-    size?: "small" | "medium" | "large";
+    // "xsmall": icon buttons in a compact toolbar or panel header.
+    size?: "xsmall" | "small" | "medium" | "large";
     type?: "button" | "submit" | "reset";
     disabled?: boolean;
     loading?: boolean;
@@ -40,6 +41,7 @@ const classes = cva({
             danger: [],
         },
         size: {
+            xsmall: "rounded-lg px-1.5 py-1 text-title-3 gap-1",
             small: "rounded-2xl px-3 py-1.5 text-title-3 gap-1",
             medium: "rounded-3xl px-4 py-2.5 text-title-2 gap-2",
             large: "rounded-4xl px-5 py-3.5 text-title-2 gap-2",
