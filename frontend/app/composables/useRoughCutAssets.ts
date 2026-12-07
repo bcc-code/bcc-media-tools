@@ -26,9 +26,20 @@ export function useRoughCutAssets() {
     /** Looks one up now; its error is the caller's (the meeting). */
     async function load(vxid: string): Promise<RoughCutAsset> {
         requested.add(vxid);
-        const a = await api.getRoughCutAsset({ VXID: vxid });
-        put(a);
-        return a;
+        try {
+            const a = await api.getRoughCutAsset({ VXID: vxid });
+            put(a);
+            return a;
+        } catch (err) {
+            markFailed(vxid);
+            throw err;
+        }
+    }
+
+    // Known by now (found by the search meanwhile): not failed.
+    function markFailed(vxid: string) {
+        if (!assets.value[vxid] && !failed.value.includes(vxid))
+            failed.value = [...failed.value, vxid];
     }
 
     /** Looks up, in the background, the ones not asked for yet. */
@@ -36,10 +47,9 @@ export function useRoughCutAssets() {
         for (const vxid of new Set(vxids)) {
             if (!vxid || requested.has(vxid)) continue;
             requested.add(vxid);
-            api.getRoughCutAsset({ VXID: vxid }).then(put, () => {
-                // Known by now (found by the search meanwhile): not failed.
-                if (!assets.value[vxid]) failed.value = [...failed.value, vxid];
-            });
+            api.getRoughCutAsset({ VXID: vxid }).then(put, () =>
+                markFailed(vxid),
+            );
         }
     }
 
