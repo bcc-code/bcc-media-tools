@@ -30,13 +30,16 @@ const asset = ref<RoughCutAsset>();
 const looking = ref(false);
 const errorText = ref("");
 
-// A new ID clears what was found for the old one.
+let lookup = 0;
+
+// A new ID clears what was found for the old one, and drops a lookup for it
+// still on its way, so its answer can't land under the new ID.
 watch(input, () => {
+    lookup++;
+    looking.value = false;
     asset.value = undefined;
     errorText.value = "";
 });
-
-let lookup = 0;
 async function find() {
     const vxid = firstVXID(input.value);
     if (!vxid) {
