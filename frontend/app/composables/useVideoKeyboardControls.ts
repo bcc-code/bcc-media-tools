@@ -31,12 +31,26 @@ export function isTypingTarget(event: KeyboardEvent): boolean {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return false;
     if (target.isContentEditable) return true;
-    // A radio button takes no text: shortcuts still work while it has focus
-    // (its arrows are left to it, see RoughCutPlayer).
-    if (target instanceof HTMLInputElement && target.type === "radio")
-        return false;
-    return ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
+    // An input that takes no text (a radio, or the hidden checkbox behind
+    // DesignCheckbox and DesignSwitch, focused by a click on its label):
+    // shortcuts still work while it has focus. A radio's arrows are left to
+    // it, see shortcutTarget.
+    if (target instanceof HTMLInputElement)
+        return !NO_TEXT_INPUTS.has(target.type);
+    return ["TEXTAREA", "SELECT"].includes(target.tagName);
 }
+
+const NO_TEXT_INPUTS = new Set([
+    "radio",
+    "checkbox",
+    "button",
+    "submit",
+    "reset",
+    "range",
+    "color",
+    "file",
+    "image",
+]);
 
 /** The key was pressed inside a dialog (focus is trapped there while it is
  * open), so the page behind it must not act on it. */
