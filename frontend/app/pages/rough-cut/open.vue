@@ -55,8 +55,15 @@ async function openDraft(id: string) {
     await navigateTo(`/rough-cut/${id}`, { replace: true });
 }
 
+// Counts loads: a load for an earlier ?id= that is still running when
+// another starts must not show its result, create a draft or navigate.
+let loads = 0;
+
 async function load() {
+    const my = ++loads;
     state.value = "loading";
+    asset.value = undefined;
+    existing.value = [];
     if (!vxId.value) {
         // Something was given, but not a VXID: say so, not "no video".
         fail(
@@ -67,6 +74,7 @@ async function load() {
         return;
     }
     cutsFailed.value = false;
+    let noCuts = false;
     try {
         // The three calls only need the id, so they run together. The lists
         // are not used when the item turns out to be a cut or can't be cut.
@@ -75,15 +83,18 @@ async function load() {
             api.getRoughCutAsset({ VXID: id }),
             api.listRoughCuts({ sourceVxid: id }),
             api.listMediabankenCuts({ sourceVxid: id }).catch(() => {
-                cutsFailed.value = true;
+                noCuts = true;
                 return { cuts: [] as MediabankenCut[] };
             }),
         ]);
+        if (my !== loads) return;
         asset.value = a;
+        cutsFailed.value = noCuts;
 
         // The item is a cut: continue it.
         if (a.isSequence) {
             const draft = await api.continueMediabankenCut({ VXID: a.VXID });
+            if (my !== loads) return;
             await openDraft(draft.id);
             return;
         }
@@ -111,25 +122,30 @@ async function load() {
 
         // Without the Mediabanken list we can't tell there is no cut, so ask.
         if (existing.value.length === 0 && !cutsFailed.value) {
-            await startNew();
+            await startNew(my);
             return;
         }
         state.value = "choose";
     } catch (err) {
+        if (my !== loads) return;
         fail(describeError(err, t("roughCut.loadFailed")));
     }
 }
 
-async function startNew() {
+// from is the load that started it, when it did (not the button).
+async function startNew(from?: number) {
     if (!asset.value || busy.value) return;
+    const stale = () => from !== undefined && from !== loads;
     busy.value = "new";
     try {
         const draft = await api.createRoughCut({
             sourceVxid: asset.value.VXID,
             title: asset.value.title,
         });
+        if (stale()) return;
         await openDraft(draft.id);
     } catch (err) {
+        if (stale()) return;
         fail(describeError(err, t("roughCut.existing.startFailed")));
     } finally {
         busy.value = undefined;
@@ -279,7 +295,7 @@ watch(vxId, load);
                     icon="tabler:plus"
                     :loading="busy === 'new'"
                     :disabled="!!busy && busy !== 'new'"
-                    @click="startNew"
+                    @click="startNew()"
                 >
                     {{ t("roughCut.existing.startNew") }}
                 </DesignButton>
