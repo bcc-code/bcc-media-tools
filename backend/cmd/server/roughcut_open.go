@@ -31,7 +31,7 @@ func notInMediabanken(err error, vxID string) error {
 	if errors.Is(err, errItemNotFound) {
 		return connect.NewError(connect.CodeNotFound, fmt.Errorf("%s is not in Mediabanken", vxID))
 	}
-	return connect.NewError(connect.CodeInternal, err)
+	return internalErr(err)
 }
 
 func (r RoughCutAPI) GetRoughCutAsset(ctx context.Context, req *connect.Request[apiv1.GetRoughCutAssetRequest]) (*connect.Response[apiv1.RoughCutAsset], error) {
@@ -74,7 +74,7 @@ func (r RoughCutAPI) lookupAsset(ctx context.Context, vxID string, withChapters 
 		out.Unsupported = unsupportedNoVideo
 		return out, err, nil
 	case err != nil:
-		return nil, nil, connect.NewError(connect.CodeInternal, err)
+		return nil, nil, internalErr(err)
 	}
 	// Also for a whole rate v1 can't cut (30 fps): length and start are known.
 	if src.FPS > 0 {
@@ -108,7 +108,7 @@ func (r RoughCutAPI) ListMediabankenCuts(ctx context.Context, req *connect.Reque
 	}
 	ids, err := r.items.CutsUsing(ctx, vxID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, internalErr(err)
 	}
 
 	type found struct {

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"unicode/utf8"
@@ -624,4 +625,15 @@ func TestTrimAnswer(t *testing.T) {
 	assert.Equal(t, "ab…", got)
 	assert.True(t, utf8.ValidString(got))
 	assert.Equal(t, "abø…", trimAnswer("abøcd", 4))
+}
+
+func TestInternalErrHidesDetails(t *testing.T) {
+	err := internalErr(fmt.Errorf("create item: 500 Internal Server Error: <html>stack trace</html>"))
+	var ce *connect.Error
+	if !errors.As(err, &ce) || ce.Code() != connect.CodeInternal {
+		t.Fatalf("want CodeInternal, got %v", err)
+	}
+	if strings.Contains(ce.Message(), "stack trace") || strings.Contains(ce.Message(), "create item") {
+		t.Fatalf("details leaked to the client: %q", ce.Message())
+	}
 }

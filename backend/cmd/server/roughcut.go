@@ -86,11 +86,21 @@ func isNotFound(err error) bool {
 	return errors.Is(err, errRoughCutNotFound) || errors.Is(err, sql.ErrNoRows)
 }
 
+// errInternal is what the browser is told when something failed on the
+// server: Vidispine's answers and SQL errors stay in the server log.
+var errInternal = errors.New("something went wrong on the server; the details are in its log")
+
+// internalErr logs err and returns CodeInternal without its text.
+func internalErr(err error) error {
+	log.L.Error().Err(err).Msg("rough cut")
+	return connect.NewError(connect.CodeInternal, errInternal)
+}
+
 func roughCutErr(err error) error {
 	if isNotFound(err) {
 		return connect.NewError(connect.CodeNotFound, errRoughCutNotFound)
 	}
-	return connect.NewError(connect.CodeInternal, err)
+	return internalErr(err)
 }
 
 func (r RoughCutAPI) CreateRoughCut(ctx context.Context, req *connect.Request[apiv1.CreateRoughCutRequest]) (*connect.Response[apiv1.RoughCut], error) {
@@ -411,7 +421,7 @@ func (r RoughCutAPI) SaveRoughCutToMediabanken(ctx context.Context, req *connect
 	}
 	body, err := marshalSequence(doc)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("build sequence: %w", err))
+		return nil, internalErr(fmt.Errorf("build sequence: %w", err))
 	}
 
 	title := cut.Title
@@ -469,13 +479,13 @@ func (r RoughCutAPI) newItem(ctx context.Context, cut editorial.RoughCut, title,
 			return cut.PendingVxid, nil
 		}
 		if !errors.Is(err, errItemNotFound) {
-			return "", connect.NewError(connect.CodeInternal, err)
+			return "", internalErr(err)
 		}
 		// Deleted in Mediabanken meanwhile: create a fresh one.
 	}
 	target, err := r.createItem(ctx, title, email)
 	if err != nil {
-		return "", connect.NewError(connect.CodeInternal, err)
+		return "", internalErr(err)
 	}
 	if _, err := r.queries.SetRoughCutPendingVxid(ctx, editorial.SetRoughCutPendingVxidParams{PendingVxid: target, ID: cut.ID}); err != nil {
 		return "", roughCutErr(fmt.Errorf("record new item %s: %w", target, err))
@@ -527,7 +537,7 @@ func mediabankenErr(err error, vxID string) error {
 		}
 		return gone
 	}
-	return connect.NewError(connect.CodeInternal, err)
+	return internalErr(err)
 }
 
 // createItem creates the sequence item as the person saving, so Cantemo shows
@@ -653,7 +663,7 @@ func (r RoughCutAPI) sourceLookup() func(vxID string) (sourceInfo, error) {
 		}
 		i, err := r.readSource(vxID)
 		if errors.Is(err, errReadSource) {
-			return sourceInfo{}, connect.NewError(connect.CodeInternal, err)
+			return sourceInfo{}, internalErr(err)
 		}
 		if err != nil {
 			return sourceInfo{}, connect.NewError(connect.CodeFailedPrecondition, err)
