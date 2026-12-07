@@ -13,15 +13,25 @@ interface Props {
     description?: string;
     disabled?: boolean;
     ariaLabel?: string;
+    /** shown as partly checked (a dash), e.g. for part of a list; ticking
+     * it sets the model to true */
+    indeterminate?: boolean;
 }
 
-withDefaults(defineProps<Props>(), {
+const props = withDefaults(defineProps<Props>(), {
     label: undefined,
     description: undefined,
     ariaLabel: undefined,
 });
 
 const model = defineModel<boolean>({ default: false });
+
+const checked = computed(() =>
+    props.indeterminate ? ("indeterminate" as const) : model.value,
+);
+function onChange(details: { checked: boolean | "indeterminate" }) {
+    model.value = details.checked === true;
+}
 </script>
 
 <template>
@@ -32,16 +42,23 @@ const model = defineModel<boolean>({ default: false });
         the light teal, like a primary button's text.
     -->
     <Checkbox.Root
-        v-model:checked="model"
+        :checked="checked"
+        @checked-change="onChange"
         :disabled="disabled"
         :aria-label="ariaLabel"
         class="ds-focus-ring inline-grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 gap-y-0.5 rounded-md disabled:cursor-not-allowed disabled:opacity-50"
     >
         <Checkbox.Control
-            class="border-border-control data-[state=checked]:bg-primary-default data-[state=checked]:border-primary-default data-[state=checked]:text-on-primary flex size-5 shrink-0 items-center justify-center rounded-md border"
+            class="border-border-control data-[state=checked]:bg-primary-default data-[state=checked]:border-primary-default data-[state=checked]:text-on-primary data-[state=indeterminate]:bg-primary-default data-[state=indeterminate]:border-primary-default data-[state=indeterminate]:text-on-primary flex size-5 shrink-0 items-center justify-center rounded-md border"
         >
             <Checkbox.Indicator class="flex items-center justify-center">
                 <Icon name="tabler:check" class="size-3.5" />
+            </Checkbox.Indicator>
+            <Checkbox.Indicator
+                indeterminate
+                class="flex items-center justify-center"
+            >
+                <Icon name="tabler:minus" class="size-3.5" />
             </Checkbox.Indicator>
         </Checkbox.Control>
         <Checkbox.Label

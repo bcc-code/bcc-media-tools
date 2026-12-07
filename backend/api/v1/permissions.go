@@ -124,6 +124,13 @@ func (p *Permissions) EditorialRole() EditorialRole {
 	return EditorialNone
 }
 
+// CanRoughCut reports whether the user may use the Rough Cut Editor. It
+// implies full read access to every asset in Mediabanken: the editor reads
+// with the service account, not per item (see RoughCutPermission).
+func (p *Permissions) CanRoughCut() bool {
+	return p.Admin || (p.RoughCut != nil && p.RoughCut.Enabled)
+}
+
 // CanLiveIngest reports whether the user may open the Live ingest tool and send
 // the finish signal to a running live ingest.
 func (p *Permissions) CanLiveIngest() bool {

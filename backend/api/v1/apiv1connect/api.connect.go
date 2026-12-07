@@ -196,6 +196,43 @@ const (
 	// APIServiceSuggestMembersProcedure is the fully-qualified name of the APIService's SuggestMembers
 	// RPC.
 	APIServiceSuggestMembersProcedure = "/api.v1.APIService/SuggestMembers"
+	// APIServiceCreateRoughCutProcedure is the fully-qualified name of the APIService's CreateRoughCut
+	// RPC.
+	APIServiceCreateRoughCutProcedure = "/api.v1.APIService/CreateRoughCut"
+	// APIServiceGetRoughCutProcedure is the fully-qualified name of the APIService's GetRoughCut RPC.
+	APIServiceGetRoughCutProcedure = "/api.v1.APIService/GetRoughCut"
+	// APIServiceListRoughCutsProcedure is the fully-qualified name of the APIService's ListRoughCuts
+	// RPC.
+	APIServiceListRoughCutsProcedure = "/api.v1.APIService/ListRoughCuts"
+	// APIServiceSaveRoughCutProcedure is the fully-qualified name of the APIService's SaveRoughCut RPC.
+	APIServiceSaveRoughCutProcedure = "/api.v1.APIService/SaveRoughCut"
+	// APIServiceDeleteRoughCutProcedure is the fully-qualified name of the APIService's DeleteRoughCut
+	// RPC.
+	APIServiceDeleteRoughCutProcedure = "/api.v1.APIService/DeleteRoughCut"
+	// APIServiceSaveRoughCutToMediabankenProcedure is the fully-qualified name of the APIService's
+	// SaveRoughCutToMediabanken RPC.
+	APIServiceSaveRoughCutToMediabankenProcedure = "/api.v1.APIService/SaveRoughCutToMediabanken"
+	// APIServiceGetRoughCutAssetProcedure is the fully-qualified name of the APIService's
+	// GetRoughCutAsset RPC.
+	APIServiceGetRoughCutAssetProcedure = "/api.v1.APIService/GetRoughCutAsset"
+	// APIServiceListMediabankenCutsProcedure is the fully-qualified name of the APIService's
+	// ListMediabankenCuts RPC.
+	APIServiceListMediabankenCutsProcedure = "/api.v1.APIService/ListMediabankenCuts"
+	// APIServiceContinueMediabankenCutProcedure is the fully-qualified name of the APIService's
+	// ContinueMediabankenCut RPC.
+	APIServiceContinueMediabankenCutProcedure = "/api.v1.APIService/ContinueMediabankenCut"
+	// APIServiceWatchRoughCutProcedure is the fully-qualified name of the APIService's WatchRoughCut
+	// RPC.
+	APIServiceWatchRoughCutProcedure = "/api.v1.APIService/WatchRoughCut"
+	// APIServiceListIntroOutroProcedure is the fully-qualified name of the APIService's ListIntroOutro
+	// RPC.
+	APIServiceListIntroOutroProcedure = "/api.v1.APIService/ListIntroOutro"
+	// APIServiceAddIntroOutroProcedure is the fully-qualified name of the APIService's AddIntroOutro
+	// RPC.
+	APIServiceAddIntroOutroProcedure = "/api.v1.APIService/AddIntroOutro"
+	// APIServiceRemoveIntroOutroProcedure is the fully-qualified name of the APIService's
+	// RemoveIntroOutro RPC.
+	APIServiceRemoveIntroOutroProcedure = "/api.v1.APIService/RemoveIntroOutro"
 )
 
 // APIServiceClient is a client for the api.v1.APIService service.
@@ -277,6 +314,20 @@ type APIServiceClient interface {
 	ExportEditorialChapters(context.Context, *connect.Request[v1.ExportEditorialChaptersRequest]) (*connect.Response[v1.ExportEditorialChaptersResponse], error)
 	SearchMembers(context.Context, *connect.Request[v1.SearchMembersRequest]) (*connect.Response[v1.SearchMembersResponse], error)
 	SuggestMembers(context.Context, *connect.Request[v1.SuggestMembersRequest]) (*connect.Response[v1.SuggestMembersResponse], error)
+	// Rough cut
+	CreateRoughCut(context.Context, *connect.Request[v1.CreateRoughCutRequest]) (*connect.Response[v1.RoughCut], error)
+	GetRoughCut(context.Context, *connect.Request[v1.GetRoughCutRequest]) (*connect.Response[v1.RoughCut], error)
+	ListRoughCuts(context.Context, *connect.Request[v1.ListRoughCutsRequest]) (*connect.Response[v1.ListRoughCutsResponse], error)
+	SaveRoughCut(context.Context, *connect.Request[v1.SaveRoughCutRequest]) (*connect.Response[v1.RoughCut], error)
+	DeleteRoughCut(context.Context, *connect.Request[v1.DeleteRoughCutRequest]) (*connect.Response[v1.Void], error)
+	SaveRoughCutToMediabanken(context.Context, *connect.Request[v1.SaveRoughCutToMediabankenRequest]) (*connect.Response[v1.SaveRoughCutToMediabankenResponse], error)
+	GetRoughCutAsset(context.Context, *connect.Request[v1.GetRoughCutAssetRequest]) (*connect.Response[v1.RoughCutAsset], error)
+	ListMediabankenCuts(context.Context, *connect.Request[v1.ListMediabankenCutsRequest]) (*connect.Response[v1.ListMediabankenCutsResponse], error)
+	ContinueMediabankenCut(context.Context, *connect.Request[v1.ContinueMediabankenCutRequest]) (*connect.Response[v1.RoughCut], error)
+	WatchRoughCut(context.Context, *connect.Request[v1.WatchRoughCutRequest]) (*connect.ServerStreamForClient[v1.RoughCutEvent], error)
+	ListIntroOutro(context.Context, *connect.Request[v1.Void]) (*connect.Response[v1.ListIntroOutroResponse], error)
+	AddIntroOutro(context.Context, *connect.Request[v1.AddIntroOutroRequest]) (*connect.Response[v1.IntroOutro], error)
+	RemoveIntroOutro(context.Context, *connect.Request[v1.RemoveIntroOutroRequest]) (*connect.Response[v1.Void], error)
 }
 
 // NewAPIServiceClient constructs a client for the api.v1.APIService service. By default, it uses
@@ -632,6 +683,84 @@ func NewAPIServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(aPIServiceMethods.ByName("SuggestMembers")),
 			connect.WithClientOptions(opts...),
 		),
+		createRoughCut: connect.NewClient[v1.CreateRoughCutRequest, v1.RoughCut](
+			httpClient,
+			baseURL+APIServiceCreateRoughCutProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("CreateRoughCut")),
+			connect.WithClientOptions(opts...),
+		),
+		getRoughCut: connect.NewClient[v1.GetRoughCutRequest, v1.RoughCut](
+			httpClient,
+			baseURL+APIServiceGetRoughCutProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("GetRoughCut")),
+			connect.WithClientOptions(opts...),
+		),
+		listRoughCuts: connect.NewClient[v1.ListRoughCutsRequest, v1.ListRoughCutsResponse](
+			httpClient,
+			baseURL+APIServiceListRoughCutsProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("ListRoughCuts")),
+			connect.WithClientOptions(opts...),
+		),
+		saveRoughCut: connect.NewClient[v1.SaveRoughCutRequest, v1.RoughCut](
+			httpClient,
+			baseURL+APIServiceSaveRoughCutProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("SaveRoughCut")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteRoughCut: connect.NewClient[v1.DeleteRoughCutRequest, v1.Void](
+			httpClient,
+			baseURL+APIServiceDeleteRoughCutProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("DeleteRoughCut")),
+			connect.WithClientOptions(opts...),
+		),
+		saveRoughCutToMediabanken: connect.NewClient[v1.SaveRoughCutToMediabankenRequest, v1.SaveRoughCutToMediabankenResponse](
+			httpClient,
+			baseURL+APIServiceSaveRoughCutToMediabankenProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("SaveRoughCutToMediabanken")),
+			connect.WithClientOptions(opts...),
+		),
+		getRoughCutAsset: connect.NewClient[v1.GetRoughCutAssetRequest, v1.RoughCutAsset](
+			httpClient,
+			baseURL+APIServiceGetRoughCutAssetProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("GetRoughCutAsset")),
+			connect.WithClientOptions(opts...),
+		),
+		listMediabankenCuts: connect.NewClient[v1.ListMediabankenCutsRequest, v1.ListMediabankenCutsResponse](
+			httpClient,
+			baseURL+APIServiceListMediabankenCutsProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("ListMediabankenCuts")),
+			connect.WithClientOptions(opts...),
+		),
+		continueMediabankenCut: connect.NewClient[v1.ContinueMediabankenCutRequest, v1.RoughCut](
+			httpClient,
+			baseURL+APIServiceContinueMediabankenCutProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("ContinueMediabankenCut")),
+			connect.WithClientOptions(opts...),
+		),
+		watchRoughCut: connect.NewClient[v1.WatchRoughCutRequest, v1.RoughCutEvent](
+			httpClient,
+			baseURL+APIServiceWatchRoughCutProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("WatchRoughCut")),
+			connect.WithClientOptions(opts...),
+		),
+		listIntroOutro: connect.NewClient[v1.Void, v1.ListIntroOutroResponse](
+			httpClient,
+			baseURL+APIServiceListIntroOutroProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("ListIntroOutro")),
+			connect.WithClientOptions(opts...),
+		),
+		addIntroOutro: connect.NewClient[v1.AddIntroOutroRequest, v1.IntroOutro](
+			httpClient,
+			baseURL+APIServiceAddIntroOutroProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("AddIntroOutro")),
+			connect.WithClientOptions(opts...),
+		),
+		removeIntroOutro: connect.NewClient[v1.RemoveIntroOutroRequest, v1.Void](
+			httpClient,
+			baseURL+APIServiceRemoveIntroOutroProcedure,
+			connect.WithSchema(aPIServiceMethods.ByName("RemoveIntroOutro")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -694,6 +823,19 @@ type aPIServiceClient struct {
 	exportEditorialChapters           *connect.Client[v1.ExportEditorialChaptersRequest, v1.ExportEditorialChaptersResponse]
 	searchMembers                     *connect.Client[v1.SearchMembersRequest, v1.SearchMembersResponse]
 	suggestMembers                    *connect.Client[v1.SuggestMembersRequest, v1.SuggestMembersResponse]
+	createRoughCut                    *connect.Client[v1.CreateRoughCutRequest, v1.RoughCut]
+	getRoughCut                       *connect.Client[v1.GetRoughCutRequest, v1.RoughCut]
+	listRoughCuts                     *connect.Client[v1.ListRoughCutsRequest, v1.ListRoughCutsResponse]
+	saveRoughCut                      *connect.Client[v1.SaveRoughCutRequest, v1.RoughCut]
+	deleteRoughCut                    *connect.Client[v1.DeleteRoughCutRequest, v1.Void]
+	saveRoughCutToMediabanken         *connect.Client[v1.SaveRoughCutToMediabankenRequest, v1.SaveRoughCutToMediabankenResponse]
+	getRoughCutAsset                  *connect.Client[v1.GetRoughCutAssetRequest, v1.RoughCutAsset]
+	listMediabankenCuts               *connect.Client[v1.ListMediabankenCutsRequest, v1.ListMediabankenCutsResponse]
+	continueMediabankenCut            *connect.Client[v1.ContinueMediabankenCutRequest, v1.RoughCut]
+	watchRoughCut                     *connect.Client[v1.WatchRoughCutRequest, v1.RoughCutEvent]
+	listIntroOutro                    *connect.Client[v1.Void, v1.ListIntroOutroResponse]
+	addIntroOutro                     *connect.Client[v1.AddIntroOutroRequest, v1.IntroOutro]
+	removeIntroOutro                  *connect.Client[v1.RemoveIntroOutroRequest, v1.Void]
 }
 
 // GetPermissions calls api.v1.APIService.GetPermissions.
@@ -981,6 +1123,71 @@ func (c *aPIServiceClient) SuggestMembers(ctx context.Context, req *connect.Requ
 	return c.suggestMembers.CallUnary(ctx, req)
 }
 
+// CreateRoughCut calls api.v1.APIService.CreateRoughCut.
+func (c *aPIServiceClient) CreateRoughCut(ctx context.Context, req *connect.Request[v1.CreateRoughCutRequest]) (*connect.Response[v1.RoughCut], error) {
+	return c.createRoughCut.CallUnary(ctx, req)
+}
+
+// GetRoughCut calls api.v1.APIService.GetRoughCut.
+func (c *aPIServiceClient) GetRoughCut(ctx context.Context, req *connect.Request[v1.GetRoughCutRequest]) (*connect.Response[v1.RoughCut], error) {
+	return c.getRoughCut.CallUnary(ctx, req)
+}
+
+// ListRoughCuts calls api.v1.APIService.ListRoughCuts.
+func (c *aPIServiceClient) ListRoughCuts(ctx context.Context, req *connect.Request[v1.ListRoughCutsRequest]) (*connect.Response[v1.ListRoughCutsResponse], error) {
+	return c.listRoughCuts.CallUnary(ctx, req)
+}
+
+// SaveRoughCut calls api.v1.APIService.SaveRoughCut.
+func (c *aPIServiceClient) SaveRoughCut(ctx context.Context, req *connect.Request[v1.SaveRoughCutRequest]) (*connect.Response[v1.RoughCut], error) {
+	return c.saveRoughCut.CallUnary(ctx, req)
+}
+
+// DeleteRoughCut calls api.v1.APIService.DeleteRoughCut.
+func (c *aPIServiceClient) DeleteRoughCut(ctx context.Context, req *connect.Request[v1.DeleteRoughCutRequest]) (*connect.Response[v1.Void], error) {
+	return c.deleteRoughCut.CallUnary(ctx, req)
+}
+
+// SaveRoughCutToMediabanken calls api.v1.APIService.SaveRoughCutToMediabanken.
+func (c *aPIServiceClient) SaveRoughCutToMediabanken(ctx context.Context, req *connect.Request[v1.SaveRoughCutToMediabankenRequest]) (*connect.Response[v1.SaveRoughCutToMediabankenResponse], error) {
+	return c.saveRoughCutToMediabanken.CallUnary(ctx, req)
+}
+
+// GetRoughCutAsset calls api.v1.APIService.GetRoughCutAsset.
+func (c *aPIServiceClient) GetRoughCutAsset(ctx context.Context, req *connect.Request[v1.GetRoughCutAssetRequest]) (*connect.Response[v1.RoughCutAsset], error) {
+	return c.getRoughCutAsset.CallUnary(ctx, req)
+}
+
+// ListMediabankenCuts calls api.v1.APIService.ListMediabankenCuts.
+func (c *aPIServiceClient) ListMediabankenCuts(ctx context.Context, req *connect.Request[v1.ListMediabankenCutsRequest]) (*connect.Response[v1.ListMediabankenCutsResponse], error) {
+	return c.listMediabankenCuts.CallUnary(ctx, req)
+}
+
+// ContinueMediabankenCut calls api.v1.APIService.ContinueMediabankenCut.
+func (c *aPIServiceClient) ContinueMediabankenCut(ctx context.Context, req *connect.Request[v1.ContinueMediabankenCutRequest]) (*connect.Response[v1.RoughCut], error) {
+	return c.continueMediabankenCut.CallUnary(ctx, req)
+}
+
+// WatchRoughCut calls api.v1.APIService.WatchRoughCut.
+func (c *aPIServiceClient) WatchRoughCut(ctx context.Context, req *connect.Request[v1.WatchRoughCutRequest]) (*connect.ServerStreamForClient[v1.RoughCutEvent], error) {
+	return c.watchRoughCut.CallServerStream(ctx, req)
+}
+
+// ListIntroOutro calls api.v1.APIService.ListIntroOutro.
+func (c *aPIServiceClient) ListIntroOutro(ctx context.Context, req *connect.Request[v1.Void]) (*connect.Response[v1.ListIntroOutroResponse], error) {
+	return c.listIntroOutro.CallUnary(ctx, req)
+}
+
+// AddIntroOutro calls api.v1.APIService.AddIntroOutro.
+func (c *aPIServiceClient) AddIntroOutro(ctx context.Context, req *connect.Request[v1.AddIntroOutroRequest]) (*connect.Response[v1.IntroOutro], error) {
+	return c.addIntroOutro.CallUnary(ctx, req)
+}
+
+// RemoveIntroOutro calls api.v1.APIService.RemoveIntroOutro.
+func (c *aPIServiceClient) RemoveIntroOutro(ctx context.Context, req *connect.Request[v1.RemoveIntroOutroRequest]) (*connect.Response[v1.Void], error) {
+	return c.removeIntroOutro.CallUnary(ctx, req)
+}
+
 // APIServiceHandler is an implementation of the api.v1.APIService service.
 type APIServiceHandler interface {
 	// Permissions
@@ -1060,6 +1267,20 @@ type APIServiceHandler interface {
 	ExportEditorialChapters(context.Context, *connect.Request[v1.ExportEditorialChaptersRequest]) (*connect.Response[v1.ExportEditorialChaptersResponse], error)
 	SearchMembers(context.Context, *connect.Request[v1.SearchMembersRequest]) (*connect.Response[v1.SearchMembersResponse], error)
 	SuggestMembers(context.Context, *connect.Request[v1.SuggestMembersRequest]) (*connect.Response[v1.SuggestMembersResponse], error)
+	// Rough cut
+	CreateRoughCut(context.Context, *connect.Request[v1.CreateRoughCutRequest]) (*connect.Response[v1.RoughCut], error)
+	GetRoughCut(context.Context, *connect.Request[v1.GetRoughCutRequest]) (*connect.Response[v1.RoughCut], error)
+	ListRoughCuts(context.Context, *connect.Request[v1.ListRoughCutsRequest]) (*connect.Response[v1.ListRoughCutsResponse], error)
+	SaveRoughCut(context.Context, *connect.Request[v1.SaveRoughCutRequest]) (*connect.Response[v1.RoughCut], error)
+	DeleteRoughCut(context.Context, *connect.Request[v1.DeleteRoughCutRequest]) (*connect.Response[v1.Void], error)
+	SaveRoughCutToMediabanken(context.Context, *connect.Request[v1.SaveRoughCutToMediabankenRequest]) (*connect.Response[v1.SaveRoughCutToMediabankenResponse], error)
+	GetRoughCutAsset(context.Context, *connect.Request[v1.GetRoughCutAssetRequest]) (*connect.Response[v1.RoughCutAsset], error)
+	ListMediabankenCuts(context.Context, *connect.Request[v1.ListMediabankenCutsRequest]) (*connect.Response[v1.ListMediabankenCutsResponse], error)
+	ContinueMediabankenCut(context.Context, *connect.Request[v1.ContinueMediabankenCutRequest]) (*connect.Response[v1.RoughCut], error)
+	WatchRoughCut(context.Context, *connect.Request[v1.WatchRoughCutRequest], *connect.ServerStream[v1.RoughCutEvent]) error
+	ListIntroOutro(context.Context, *connect.Request[v1.Void]) (*connect.Response[v1.ListIntroOutroResponse], error)
+	AddIntroOutro(context.Context, *connect.Request[v1.AddIntroOutroRequest]) (*connect.Response[v1.IntroOutro], error)
+	RemoveIntroOutro(context.Context, *connect.Request[v1.RemoveIntroOutroRequest]) (*connect.Response[v1.Void], error)
 }
 
 // NewAPIServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -1411,6 +1632,84 @@ func NewAPIServiceHandler(svc APIServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(aPIServiceMethods.ByName("SuggestMembers")),
 		connect.WithHandlerOptions(opts...),
 	)
+	aPIServiceCreateRoughCutHandler := connect.NewUnaryHandler(
+		APIServiceCreateRoughCutProcedure,
+		svc.CreateRoughCut,
+		connect.WithSchema(aPIServiceMethods.ByName("CreateRoughCut")),
+		connect.WithHandlerOptions(opts...),
+	)
+	aPIServiceGetRoughCutHandler := connect.NewUnaryHandler(
+		APIServiceGetRoughCutProcedure,
+		svc.GetRoughCut,
+		connect.WithSchema(aPIServiceMethods.ByName("GetRoughCut")),
+		connect.WithHandlerOptions(opts...),
+	)
+	aPIServiceListRoughCutsHandler := connect.NewUnaryHandler(
+		APIServiceListRoughCutsProcedure,
+		svc.ListRoughCuts,
+		connect.WithSchema(aPIServiceMethods.ByName("ListRoughCuts")),
+		connect.WithHandlerOptions(opts...),
+	)
+	aPIServiceSaveRoughCutHandler := connect.NewUnaryHandler(
+		APIServiceSaveRoughCutProcedure,
+		svc.SaveRoughCut,
+		connect.WithSchema(aPIServiceMethods.ByName("SaveRoughCut")),
+		connect.WithHandlerOptions(opts...),
+	)
+	aPIServiceDeleteRoughCutHandler := connect.NewUnaryHandler(
+		APIServiceDeleteRoughCutProcedure,
+		svc.DeleteRoughCut,
+		connect.WithSchema(aPIServiceMethods.ByName("DeleteRoughCut")),
+		connect.WithHandlerOptions(opts...),
+	)
+	aPIServiceSaveRoughCutToMediabankenHandler := connect.NewUnaryHandler(
+		APIServiceSaveRoughCutToMediabankenProcedure,
+		svc.SaveRoughCutToMediabanken,
+		connect.WithSchema(aPIServiceMethods.ByName("SaveRoughCutToMediabanken")),
+		connect.WithHandlerOptions(opts...),
+	)
+	aPIServiceGetRoughCutAssetHandler := connect.NewUnaryHandler(
+		APIServiceGetRoughCutAssetProcedure,
+		svc.GetRoughCutAsset,
+		connect.WithSchema(aPIServiceMethods.ByName("GetRoughCutAsset")),
+		connect.WithHandlerOptions(opts...),
+	)
+	aPIServiceListMediabankenCutsHandler := connect.NewUnaryHandler(
+		APIServiceListMediabankenCutsProcedure,
+		svc.ListMediabankenCuts,
+		connect.WithSchema(aPIServiceMethods.ByName("ListMediabankenCuts")),
+		connect.WithHandlerOptions(opts...),
+	)
+	aPIServiceContinueMediabankenCutHandler := connect.NewUnaryHandler(
+		APIServiceContinueMediabankenCutProcedure,
+		svc.ContinueMediabankenCut,
+		connect.WithSchema(aPIServiceMethods.ByName("ContinueMediabankenCut")),
+		connect.WithHandlerOptions(opts...),
+	)
+	aPIServiceWatchRoughCutHandler := connect.NewServerStreamHandler(
+		APIServiceWatchRoughCutProcedure,
+		svc.WatchRoughCut,
+		connect.WithSchema(aPIServiceMethods.ByName("WatchRoughCut")),
+		connect.WithHandlerOptions(opts...),
+	)
+	aPIServiceListIntroOutroHandler := connect.NewUnaryHandler(
+		APIServiceListIntroOutroProcedure,
+		svc.ListIntroOutro,
+		connect.WithSchema(aPIServiceMethods.ByName("ListIntroOutro")),
+		connect.WithHandlerOptions(opts...),
+	)
+	aPIServiceAddIntroOutroHandler := connect.NewUnaryHandler(
+		APIServiceAddIntroOutroProcedure,
+		svc.AddIntroOutro,
+		connect.WithSchema(aPIServiceMethods.ByName("AddIntroOutro")),
+		connect.WithHandlerOptions(opts...),
+	)
+	aPIServiceRemoveIntroOutroHandler := connect.NewUnaryHandler(
+		APIServiceRemoveIntroOutroProcedure,
+		svc.RemoveIntroOutro,
+		connect.WithSchema(aPIServiceMethods.ByName("RemoveIntroOutro")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/api.v1.APIService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case APIServiceGetPermissionsProcedure:
@@ -1527,6 +1826,32 @@ func NewAPIServiceHandler(svc APIServiceHandler, opts ...connect.HandlerOption) 
 			aPIServiceSearchMembersHandler.ServeHTTP(w, r)
 		case APIServiceSuggestMembersProcedure:
 			aPIServiceSuggestMembersHandler.ServeHTTP(w, r)
+		case APIServiceCreateRoughCutProcedure:
+			aPIServiceCreateRoughCutHandler.ServeHTTP(w, r)
+		case APIServiceGetRoughCutProcedure:
+			aPIServiceGetRoughCutHandler.ServeHTTP(w, r)
+		case APIServiceListRoughCutsProcedure:
+			aPIServiceListRoughCutsHandler.ServeHTTP(w, r)
+		case APIServiceSaveRoughCutProcedure:
+			aPIServiceSaveRoughCutHandler.ServeHTTP(w, r)
+		case APIServiceDeleteRoughCutProcedure:
+			aPIServiceDeleteRoughCutHandler.ServeHTTP(w, r)
+		case APIServiceSaveRoughCutToMediabankenProcedure:
+			aPIServiceSaveRoughCutToMediabankenHandler.ServeHTTP(w, r)
+		case APIServiceGetRoughCutAssetProcedure:
+			aPIServiceGetRoughCutAssetHandler.ServeHTTP(w, r)
+		case APIServiceListMediabankenCutsProcedure:
+			aPIServiceListMediabankenCutsHandler.ServeHTTP(w, r)
+		case APIServiceContinueMediabankenCutProcedure:
+			aPIServiceContinueMediabankenCutHandler.ServeHTTP(w, r)
+		case APIServiceWatchRoughCutProcedure:
+			aPIServiceWatchRoughCutHandler.ServeHTTP(w, r)
+		case APIServiceListIntroOutroProcedure:
+			aPIServiceListIntroOutroHandler.ServeHTTP(w, r)
+		case APIServiceAddIntroOutroProcedure:
+			aPIServiceAddIntroOutroHandler.ServeHTTP(w, r)
+		case APIServiceRemoveIntroOutroProcedure:
+			aPIServiceRemoveIntroOutroHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1762,4 +2087,56 @@ func (UnimplementedAPIServiceHandler) SearchMembers(context.Context, *connect.Re
 
 func (UnimplementedAPIServiceHandler) SuggestMembers(context.Context, *connect.Request[v1.SuggestMembersRequest]) (*connect.Response[v1.SuggestMembersResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.SuggestMembers is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) CreateRoughCut(context.Context, *connect.Request[v1.CreateRoughCutRequest]) (*connect.Response[v1.RoughCut], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.CreateRoughCut is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) GetRoughCut(context.Context, *connect.Request[v1.GetRoughCutRequest]) (*connect.Response[v1.RoughCut], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.GetRoughCut is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) ListRoughCuts(context.Context, *connect.Request[v1.ListRoughCutsRequest]) (*connect.Response[v1.ListRoughCutsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.ListRoughCuts is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) SaveRoughCut(context.Context, *connect.Request[v1.SaveRoughCutRequest]) (*connect.Response[v1.RoughCut], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.SaveRoughCut is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) DeleteRoughCut(context.Context, *connect.Request[v1.DeleteRoughCutRequest]) (*connect.Response[v1.Void], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.DeleteRoughCut is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) SaveRoughCutToMediabanken(context.Context, *connect.Request[v1.SaveRoughCutToMediabankenRequest]) (*connect.Response[v1.SaveRoughCutToMediabankenResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.SaveRoughCutToMediabanken is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) GetRoughCutAsset(context.Context, *connect.Request[v1.GetRoughCutAssetRequest]) (*connect.Response[v1.RoughCutAsset], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.GetRoughCutAsset is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) ListMediabankenCuts(context.Context, *connect.Request[v1.ListMediabankenCutsRequest]) (*connect.Response[v1.ListMediabankenCutsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.ListMediabankenCuts is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) ContinueMediabankenCut(context.Context, *connect.Request[v1.ContinueMediabankenCutRequest]) (*connect.Response[v1.RoughCut], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.ContinueMediabankenCut is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) WatchRoughCut(context.Context, *connect.Request[v1.WatchRoughCutRequest], *connect.ServerStream[v1.RoughCutEvent]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.WatchRoughCut is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) ListIntroOutro(context.Context, *connect.Request[v1.Void]) (*connect.Response[v1.ListIntroOutroResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.ListIntroOutro is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) AddIntroOutro(context.Context, *connect.Request[v1.AddIntroOutroRequest]) (*connect.Response[v1.IntroOutro], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.AddIntroOutro is not implemented"))
+}
+
+func (UnimplementedAPIServiceHandler) RemoveIntroOutro(context.Context, *connect.Request[v1.RemoveIntroOutroRequest]) (*connect.Response[v1.Void], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("api.v1.APIService.RemoveIntroOutro is not implemented"))
 }

@@ -257,6 +257,10 @@
         "liveIngest": {
             "title": "Live ingest",
             "description": "Finish the currently running live ingest"
+        },
+        "roughCut": {
+            "title": "Rough cut",
+            "description": "Cut meetings and save the cut to Mediabanken"
         }
     },
     "liveIngest": {
@@ -496,6 +500,10 @@
             "label": "Edit transcription",
             "description": "Opens the transcription editor in a new tab, where the automatic transcription can be corrected."
         },
+        "roughCut": {
+            "label": "Rough cut",
+            "description": "Opens the rough cut editor in a new tab, to cut this meeting. If the meeting already has a cut, you can continue it or start a new one."
+        },
         "preview": {
             "label": "Generate preview",
             "description": "Builds the preview files again from the original: a low-res watermarked video (or a low-res audio file), plus one audio preview per language. Runs in the background."
@@ -513,5 +521,295 @@
             "description": "Goes through the audio files already related to this asset, reads the language code at the end of each filename, and records each one as that language's audio. Does not create new relations. Runs in the background."
         }
     },
-    "toolsMenu": "Tools"
+    "toolsMenu": "Tools",
+    "roughCut": {
+        "title": "Rough cut",
+        "opening": "Opening the editor…",
+        "missingId": "No video was given. Open the rough cut editor from a video in Mediabanken or Vault.",
+        "notFound": "{vxid} is not in Mediabanken.",
+        "loadFailed": "Could not open the editor",
+        "retry": "Try again",
+        "unsupported": {
+            "no_video": "This item has no video, so it can't be cut.",
+            "frame_rate": "This video is {fps} fps. For now the editor can only cut 25 and 50 fps videos."
+        },
+        "existing": {
+            "title": "This meeting already has a cut | This meeting already has {n} cuts",
+            "description": "Continue a cut, or start a new, empty one.",
+            "draft": "Draft",
+            "savedToMediabanken": "Saved to Mediabanken",
+            "inMediabanken": "In Mediabanken",
+            "updated": "updated {date}",
+            "continue": "Continue",
+            "startNew": "Start new",
+            "continueFailed": "Could not continue this cut",
+            "startFailed": "Could not start a new cut",
+            "cutsFailed": "Could not check Mediabanken for cuts of this meeting, so a cut may be missing from this list."
+        },
+        "untitled": "Untitled cut",
+        "editor": {
+            "notFound": "This cut doesn't exist. It may have been deleted.",
+            "source": "From {title}",
+            "fps": "{fps} fps",
+            "clips": "No clips | 1 clip | {n} clips",
+            "savedAs": "Saved to Mediabanken as {vxid}",
+            "notSaved": "Not saved to Mediabanken yet",
+            "notInMediabanken": "Not in Mediabanken yet",
+            "sourceClip": {
+                "chapters": "1 chapter | {n} chapters",
+                "drag": "Drag onto the timeline to add it there",
+                "add": "Add the whole video at the end of the cut",
+                "addChapters": "Add the chapter at the end of the cut | Add the {n} chapters at the end of the cut",
+                "addChaptersAndGaps": "Add the chapter and the gaps at the end of the cut | Add the {n} chapters and the gaps at the end of the cut",
+                "showChapters": "Show chapters",
+                "hideChapters": "Hide chapters"
+            },
+            "chapterList": {
+                "heading": "Chapters",
+                "partly": "{used} of {total}",
+                "clips": "Clip {n} | Clips {n}",
+                "find": "Find {title} in the cut",
+                "keepGaps": "Keep gaps",
+                "keepGapsHint": "Keeps the parts of this video between its chapters, each as a clip of its own. On: ticking a chapter also adds the gaps next to it, and unticking takes them out again. Switching it on adds the gaps between this video's chapters in the cut; switching it off takes its gaps out. Saved with the draft.",
+                "settings": "How chapters go into the cut",
+                "gapAfter": "Gap after {title}",
+                "gapBefore": "Gap before {title}"
+            },
+            "alreadyIn": {
+                "title": "Already in the cut",
+                "description": "Some of this video is in the cut already. Add it again? Those parts will then be in the cut twice.",
+                "cancel": "Cancel",
+                "add": "Add"
+            },
+            "introOutro": "Intro and outro",
+            "layout": {
+                "collapseSources": "Hide sources",
+                "expandSources": "Show sources",
+                "collapseIntroOutro": "Hide intro and outro",
+                "expandIntroOutro": "Show intro and outro",
+                "resizeSources": "Resize sources",
+                "resizeIntroOutro": "Resize intro and outro",
+                "resizeTimeline": "Resize timeline",
+                "hint": "Drag to resize, double-click to reset"
+            },
+            "timeline": "Timeline",
+            "bookendFailed": "Couldn't load {vxids}, so it's left out of the cut.",
+            "save": {
+                "failed": "Couldn't save your last change.",
+                "stale": "This draft was changed somewhere else, so your changes here aren't saved. Reload to see the latest version.",
+                "reload": "Reload"
+            },
+            "draft": {
+                "saving": "Saving…",
+                "saved": "Draft saved",
+                "error": "Draft not saved",
+                "othersEditing": "{names} is editing this draft. If you both make changes, the last save wins. | {names} are editing this draft. If you all make changes, the last save wins.",
+                "otherTab": "This draft is also open in another tab. The last save wins.",
+                "otherTabShort": "Also open in another tab",
+                "updatedBy": "Updated with {name}'s changes",
+                "updatedOtherTab": "Updated with the changes from your other tab"
+            },
+            "deleted": {
+                "by": "{name} deleted this draft. Changes made here aren't saved.",
+                "unknown": "This draft was deleted. Changes made here aren't saved.",
+                "back": "Back to drafts"
+            }
+        },
+        "player": {
+            "source": "Source",
+            "program": "Cut",
+            "loading": "Loading video…",
+            "cantPlay": "{vxid} can't be played. It may have no proxy yet.",
+            "empty": "The cut is empty. Add clips to see them here.",
+            "showSource": "Show source",
+            "clipOf": "Clip {n} · {vxid}",
+            "intro": "Intro · {vxid}",
+            "outro": "Outro · {vxid}",
+            "fpsMismatch": "This video is {fps} fps, the cut is {cutFps} fps.",
+            "position": "Position",
+            "play": "Play (Space)",
+            "pause": "Pause (Space)",
+            "prevFrame": "Previous frame (←)",
+            "nextFrame": "Next frame (→)",
+            "back5": "Back 5 seconds",
+            "forward5": "Forward 5 seconds",
+            "prevClip": "Previous clip",
+            "nextClip": "Next clip",
+            "speed": "Speed",
+            "mute": "Mute (M)",
+            "unmute": "Unmute (M)",
+            "noSource": "No video to show.",
+            "time": {
+                "source": {
+                    "at": "Video timecode",
+                    "end": "Video timecode at the end"
+                },
+                "program": {
+                    "at": "Position in the cut",
+                    "end": "Length of the cut"
+                }
+            },
+            "marks": {
+                "drag": "Drag onto the timeline to put it between two clips",
+                "clear": "Clear in and out ({alt}X)",
+                "inLabel": "In",
+                "outLabel": "Out",
+                "in": "Set in to this frame (I) · clear with {alt}I",
+                "out": "Set out to this frame (O) · clear with {alt}O",
+                "lengthMarked": "Length of the marked part",
+                "lengthWhole": "Nothing marked: the whole video is added",
+                "insertKey": "Insert at playhead (,)",
+                "append": "Add to end",
+                "whatMarked": "the marked part",
+                "whatWhole": "the whole video",
+                "insertHint": "Puts {what} into the cut at the playhead, between two clips",
+                "appendHint": "Puts {what} after the last clip of the cut"
+            }
+        },
+        "timeline": {
+            "split": "Split at playhead (S)",
+            "delete": "Delete clip (Del)",
+            "undo": "Undo ({key}Z)",
+            "redo": "Redo ({key}Shift+Z)",
+            "zoom": "Zoom ({key}scroll)",
+            "zoomOut": "Zoom out",
+            "zoomIn": "Zoom in",
+            "fit": "Show the whole cut",
+            "empty": "The cut is empty. Drag the source here, mark a part in Source (I, O), or tick chapters.",
+            "emptyNoChapters": "The cut is empty. Drag the source here, or mark a part in Source (I, O).",
+            "intro": "Intro",
+            "outro": "Outro",
+            "trimIn": "Drag to trim the start",
+            "trimOut": "Drag to trim the end",
+            "gap": "Gap"
+        },
+        "drafts": {
+            "description": "Cuts being worked on. Everyone can open and continue them.",
+            "start": "Start from a video",
+            "open": "Open",
+            "empty": "No drafts yet. Open a meeting with the Rough cut action in Vault or Mediabanken, or paste its VXID above.",
+            "from": "From {vxid}",
+            "updatedBy": "Edited by {name}, {date}",
+            "editingNow": "{names} is editing now | {names} are editing now",
+            "loadFailed": "Could not load the drafts",
+            "delete": "Delete {title}",
+            "deleteHint": "Delete draft"
+        },
+        "saveDialog": {
+            "open": "Save to Mediabanken",
+            "title": "Save to Mediabanken",
+            "name": "Title",
+            "nameMissing": "Give the cut a title.",
+            "length": "Length",
+            "frameRate": "Frame rate",
+            "convertedHint": "others converted",
+            "clips": "Clips",
+            "videos": "from 1 video | from {n} videos",
+            "none": "None",
+            "creates": "Saves the cut as a new item in Mediabanken.",
+            "replaces": "Save replaces the cut {vxid} in Mediabanken; Save as new makes another item.",
+            "noProcessing": "Nothing is rendered yet.",
+            "cancel": "Cancel",
+            "save": "Save",
+            "saveFirst": "Save to Mediabanken",
+            "saveAsNew": "Save as new",
+            "empty": "The cut is empty. Add at least one clip before saving.",
+            "stale": "This draft was changed somewhere else. Reload before saving.",
+            "deleted": "This draft was deleted, so it can't be saved any more.",
+            "bookendFailed": "Couldn't load {vxids}. Check the intro and outro before saving.",
+            "clipsFailed": "Couldn't load {vxids}, used in the cut. Saving may fail.",
+            "mixedFps": "The clips have different frame rates ({rates} fps). Export renders the cut at {fps} fps, the rate of its longest clip ({title}), and converts the rest.",
+            "othersEditing": "{names} is editing this draft too. You save the cut as it is shown here. | {names} are editing this draft too. You save the cut as it is shown here.",
+            "draftFailed": "Couldn't save the draft, so nothing was saved to Mediabanken. Try again.",
+            "changed": "The draft changed while saving (someone else's edit). Check the cut and save again.",
+            "gone": "The cut {vxid} is no longer in Mediabanken. Use Save as new.",
+            "notYours": "Only whoever made the cut {vxid} in Mediabanken, or a tools admin, can save over it. Use Save as new.",
+            "failed": "Couldn't save to Mediabanken",
+            "doneTitle": "Saved to Mediabanken",
+            "done": "“{title}” is saved as {vxid}",
+            "exportHint": "To render it, use the Export action on the cut.",
+            "openInVault": "Open in Vault",
+            "close": "Close"
+        },
+        "copy": {
+            "copy": "Copy VXID",
+            "copied": "Copied",
+            "failed": "Couldn't copy. Select the VXID and copy it by hand."
+        },
+        "introOutro": {
+            "none": "None",
+            "add": {
+                "intro": "Add to the Intro list",
+                "outro": "Add to the Outro list"
+            },
+            "addHint": "Paste the VXID of a video in Mediabanken. The lists are shared: everyone sees what you add.",
+            "inList": {
+                "intro": "Already in the Intro list",
+                "outro": "Already in the Outro list"
+            },
+            "added": {
+                "intro": "'{title}' added to the Intro list",
+                "outro": "'{title}' added to the Outro list"
+            },
+            "addFailed": "Couldn't add the video. Try again.",
+            "empty": {
+                "intro": "No intros in the list yet.",
+                "outro": "No outros in the list yet."
+            },
+            "remove": "Remove",
+            "keep": "Keep it",
+            "removeNamed": "Remove '{title}' from the list",
+            "removeHint": "Remove from the list",
+            "removeFailed": "Couldn't remove the video. Try again.",
+            "notListed": "Not in the list any more",
+            "loadFailed": "Couldn't load the intro and outro lists.",
+            "removeConfirm": "Remove it from the list for everyone? Cuts that use it keep it.",
+            "addShort": "Add",
+            "cantUse": "Only videos of 25 or 50 fps can be used, not a cut.",
+            "emptyAskAdmin": {
+                "intro": "No intros yet. A tools admin can add them.",
+                "outro": "No outros yet. A tools admin can add them."
+            },
+            "adminsOnly": "Only tools admins can change the intro and outro lists."
+        },
+        "assetSearch": {
+            "label": "VXID",
+            "placeholder": "VX-123456",
+            "find": "Find",
+            "invalid": "That doesn't look like a VXID (VX-123456).",
+            "failed": "Couldn't look up the item. Try again.",
+            "isCut": "This item is a cut, not a video.",
+            "cutContinues": "A cut: opening it continues it."
+        },
+        "sources": {
+            "heading": "Sources",
+            "add": "Add a video",
+            "addShort": "Add",
+            "addHint": "Paste a VXID or a Vault link.",
+            "inList": "Already in Sources",
+            "show": "Show {title} in Source",
+            "remove": "Take {title} out of Sources",
+            "removeHint": "Take it out of Sources (asks first; its clips leave the cut too)",
+            "loading": "Loading…",
+            "failed": "Couldn't load this video",
+            "meeting": "Meeting",
+            "others": "Other videos",
+            "takeOut": {
+                "title": "Take this video out of Sources?",
+                "description": "It has no clips in the cut. Undo brings it back. | Its clip is taken out of the cut too. Undo brings both back. | Its {n} clips are taken out of the cut too. Undo brings them all back.",
+                "cancel": "Cancel",
+                "confirm": "Take out"
+            }
+        },
+        "deleteDialog": {
+            "title": "Delete this draft?",
+            "keepsCut": "The cut {vxid} stays in Mediabanken. You can continue it from there later, as a new draft.",
+            "notSaved": "This draft isn't saved to Mediabanken, so its clips will be gone.",
+            "editingNow": "{names} is editing this draft now. Their changes will be lost. | {names} are editing this draft now. Their changes will be lost.",
+            "cancel": "Cancel",
+            "delete": "Delete draft",
+            "notAllowed": "Only tools admins and whoever started this draft can delete it.",
+            "failed": "Couldn't delete the draft. Try again."
+        }
+    }
 }

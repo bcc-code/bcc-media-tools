@@ -11,6 +11,11 @@ interface Props {
     icon?: string;
     iconVariant?: "success" | "warning" | "info" | "error" | "neutral";
     align?: "start" | "center";
+    /** false: Escape, a click outside and the close button don't close it
+     * (e.g. while it is saving); the caller closes it. On a phone (the
+     * DesignSheet form) a swipe down still asks to close, so a caller that
+     * must stay open ignores open: false while busy. */
+    dismissable?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -20,6 +25,7 @@ const props = withDefaults(defineProps<Props>(), {
     icon: undefined,
     iconVariant: "neutral",
     align: "start",
+    dismissable: true,
 });
 
 // Every size collapses to the same width on a phone, so below `md:` the sheet
@@ -86,6 +92,7 @@ watch(open, async (isOpen) => {
         :icon="icon"
         :icon-variant="iconVariant"
         :align="align"
+        :dismissable="dismissable"
     >
         <template #trigger><slot name="trigger" /></template>
         <template #default="{ initialFocus }">
@@ -99,6 +106,8 @@ watch(open, async (isOpen) => {
         lazy-mount
         unmount-on-exit
         :initial-focus-el="initialFocusEl"
+        :close-on-escape="dismissable"
+        :close-on-interact-outside="dismissable"
     >
         <slot name="trigger" />
 
@@ -163,6 +172,7 @@ watch(open, async (isOpen) => {
                          resolves against the full-screen positioner and lands in
                          the viewport corner instead of the card's. -->
                     <Dialog.CloseTrigger
+                        v-if="dismissable"
                         class="text-text-hint hover:text-text-default ds-focus-ring absolute top-4 right-4 cursor-pointer rounded-lg p-1"
                     >
                         <Icon name="tabler:x" class="size-5" />

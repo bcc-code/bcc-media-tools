@@ -65,7 +65,7 @@ func TestChaptersAgainstVidispine(t *testing.T) {
 		t.Skip("set VIDISPINE_TEST_URL and VIDISPINE_TEST_VXID")
 	}
 	ctx := context.Background()
-	vs := newVidispineMetadata(url, os.Getenv("VIDISPINE_USERNAME"), os.Getenv("VIDISPINE_PASSWORD"))
+	vs := newVidispineREST(url, os.Getenv("VIDISPINE_USERNAME"), os.Getenv("VIDISPINE_PASSWORD"))
 
 	api := newTestEditorialAPI(t)
 	api.vsMetadata = vs
@@ -193,7 +193,7 @@ func TestRemoveTestChapters(t *testing.T) {
 		t.Skip("set VIDISPINE_TEST_URL, VIDISPINE_TEST_VXID and VIDISPINE_TEST_REMOVE")
 	}
 	ctx := context.Background()
-	vs := newVidispineMetadata(url, os.Getenv("VIDISPINE_USERNAME"), os.Getenv("VIDISPINE_PASSWORD"))
+	vs := newVidispineREST(url, os.Getenv("VIDISPINE_USERNAME"), os.Getenv("VIDISPINE_PASSWORD"))
 	var remove []subclip
 	for _, entry := range strings.Split(list, ",") {
 		parts := strings.Split(entry, "|")

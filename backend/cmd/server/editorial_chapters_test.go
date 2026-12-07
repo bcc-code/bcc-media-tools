@@ -162,7 +162,7 @@ func TestParseSubclips(t *testing.T) {
 	</metadata></item></MetadataListDocument>`)
 	got, err := parseSubclips(body)
 	require.NoError(t, err)
-	assert.Equal(t, map[string]subclip{"a": {UUID: "a", Start: "10@PAL", End: "20@PAL"}}, got)
+	assert.Equal(t, map[string]subclip{"a": {UUID: "a", Start: "10@PAL", End: "20@PAL", Title: "x"}}, got)
 }
 
 func newChapterTestAPI(t *testing.T) (*EditorialAPI, *fakeVidispine, editorial.Session) {

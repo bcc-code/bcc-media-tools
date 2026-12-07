@@ -13,7 +13,6 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/bcc-code/bcc-media-flows/services/vidispine/vscommon"
-	"github.com/go-resty/resty/v2"
 )
 
 // Chapters in Mediabanken are Cantemo subclips: Vidispine timed metadata in
@@ -47,52 +46,11 @@ var cantemoSubclipTypes = map[string]string{
 	"intervju":     "intervju",
 }
 
-// vidispineMetadata reads and writes an item's metadata documents.
+// vidispineMetadata reads and writes an item's metadata documents
+// (vidispineREST).
 type vidispineMetadata interface {
 	GetItemMetadata(ctx context.Context, vxID string) ([]byte, error)
 	PutItemMetadata(ctx context.Context, vxID string, doc []byte) error
-}
-
-type restVidispineMetadata struct{ rest *resty.Client }
-
-// newVidispineMetadata talks to Vidispine directly, like the Vault tool.
-func newVidispineMetadata(baseURL, username, password string) vidispineMetadata {
-	rest := resty.New().
-		SetBaseURL(strings.TrimRight(baseURL, "/")).
-		SetBasicAuth(username, password).
-		SetTimeout(60 * time.Second).
-		SetDisableWarn(true)
-	return restVidispineMetadata{rest: rest}
-}
-
-func (v restVidispineMetadata) GetItemMetadata(ctx context.Context, vxID string) ([]byte, error) {
-	resp, err := v.rest.R().SetContext(ctx).
-		SetHeader("Accept", "application/xml").
-		SetPathParam("id", vxID).
-		Get("/item/{id}/metadata")
-	if err != nil {
-		return nil, fmt.Errorf("get metadata for %s: %w", vxID, err)
-	}
-	if !resp.IsSuccess() {
-		return nil, fmt.Errorf("get metadata for %s: %s: %s", vxID, resp.Status(), resp.String())
-	}
-	return resp.Body(), nil
-}
-
-func (v restVidispineMetadata) PutItemMetadata(ctx context.Context, vxID string, doc []byte) error {
-	resp, err := v.rest.R().SetContext(ctx).
-		SetHeader("Content-Type", "application/xml").
-		SetHeader("Accept", "application/xml").
-		SetPathParam("id", vxID).
-		SetBody(doc).
-		Put("/item/{id}/metadata")
-	if err != nil {
-		return fmt.Errorf("set metadata for %s: %w", vxID, err)
-	}
-	if !resp.IsSuccess() {
-		return fmt.Errorf("set metadata for %s: %s: %s", vxID, resp.Status(), resp.String())
-	}
-	return nil
 }
 
 // ExportEditorialChapters writes the session's markers to its asset as
@@ -367,6 +325,8 @@ func marshalDocument(doc mdDocument) ([]byte, error) {
 type subclip struct {
 	UUID       string
 	Start, End string
+	// Title is the subclip's title field; empty when it has none.
+	Title string
 }
 
 // parseSubclips finds the Subclips group instances in an item metadata
@@ -391,13 +351,33 @@ func parseSubclips(body []byte) (map[string]subclip, error) {
 				}
 				for _, g := range ts.Groups {
 					if g.Name == subclipsGroup && g.UUID != "" {
-						out[g.UUID] = subclip{UUID: g.UUID, Start: ts.Start, End: ts.End}
+						out[g.UUID] = subclip{
+							UUID:  g.UUID,
+							Start: ts.Start,
+							End:   ts.End,
+							Title: groupField(g, vscommon.FieldTitle.Value),
+						}
 					}
 				}
 			}
 		}
 	}
 	return out, nil
+}
+
+// groupField is the first non-empty value of a field in the group.
+func groupField(g mdGroup, name string) string {
+	for _, f := range g.Fields {
+		if f.Name != name {
+			continue
+		}
+		for _, v := range f.Values {
+			if v = strings.TrimSpace(v); v != "" {
+				return v
+			}
+		}
+	}
+	return ""
 }
 
 // newSubclips are the subclips in after that weren't in before.

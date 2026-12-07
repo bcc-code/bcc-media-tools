@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"testing"
 
 	apiv1 "bcc-media-tools/api/v1"
@@ -18,10 +16,7 @@ import (
 // permission JSON.
 func actAs(t *testing.T, editorialJSON string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "permissions.json")
-	body := `{"someone@bcc.media":{"bmm":{},"editorial":` + editorialJSON + `}}`
-	require.NoError(t, os.WriteFile(path, []byte(body), 0644))
-	PermissionsFile = path
+	usePermissionsFile(t, `{"someone@bcc.media":{"bmm":{},"editorial":`+editorialJSON+`}}`)
 	t.Setenv("DEBUG_AUTH_EMAIL", "someone@bcc.media")
 }
 

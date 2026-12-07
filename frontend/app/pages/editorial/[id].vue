@@ -177,16 +177,6 @@ function withoutMs(text: string): string {
     return text.replace(/\.\d+$/, "");
 }
 
-const dateTimeFormatter = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/Oslo",
-    dateStyle: "medium",
-    timeStyle: "short",
-});
-function formatDateTime(ts?: Timestamp): string {
-    if (!ts) return "";
-    return dateTimeFormatter.format(timestampDate(ts));
-}
-
 const osloClock = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Europe/Oslo",
     hourCycle: "h23",
@@ -1282,15 +1272,6 @@ watch(
     (editing) => reportPresence(editing ? "editing" : "viewing"),
 );
 
-// "kari.nordmann@bcc.media" → "Kari Nordmann"
-function displayName(email: string): string {
-    return email
-        .split("@")[0]!
-        .split(/[._-]+/)
-        .filter(Boolean)
-        .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-        .join(" ");
-}
 function initials(email: string): string {
     return displayName(email)
         .split(" ")

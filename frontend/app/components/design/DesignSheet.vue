@@ -16,6 +16,11 @@ interface Props {
     icon?: string;
     iconVariant?: "success" | "warning" | "info" | "error" | "neutral";
     align?: "start" | "center";
+    /** false: Escape, a click outside and the close button don't close it
+     * (e.g. while it is saving); the caller closes it. A swipe down still
+     * asks to close (open-change with open: false), so a caller that must
+     * stay open ignores that while busy. */
+    dismissable?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -24,6 +29,7 @@ const props = withDefaults(defineProps<Props>(), {
     icon: undefined,
     iconVariant: "neutral",
     align: "start",
+    dismissable: true,
 });
 
 const open = defineModel<boolean>("open", { default: false });
@@ -66,6 +72,8 @@ const initialFocusEl = () => initialFocusTarget.value;
         lazy-mount
         unmount-on-exit
         :initial-focus-el="initialFocusEl"
+        :close-on-escape="dismissable"
+        :close-on-interact-outside="dismissable"
         @open-change="open = $event.open"
     >
         <slot name="trigger" />

@@ -65,6 +65,13 @@ export function useTools() {
             enabled: perms.canUseEditorial.value,
         },
         {
+            label: t("tools.roughCut.title"),
+            icon: "tabler:scissors",
+            description: t("tools.roughCut.description"),
+            to: "/rough-cut/",
+            enabled: perms.canUseRoughCut.value,
+        },
+        {
             label: t("tools.liveIngest.title"),
             icon: "tabler:antenna-bars-5",
             description: t("tools.liveIngest.description"),

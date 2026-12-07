@@ -6,6 +6,7 @@ import {
     EditorialPermissionSchema,
     ExportPermissionSchema,
     LiveIngestPermissionSchema,
+    RoughCutPermissionSchema,
     PermissionsSchema,
     ShortsPermissionSchema,
     TranscriptionPermissionSchema,
@@ -40,6 +41,7 @@ function withDefaultPermissions(p: Permissions): Permissions {
         shorts: p.shorts ?? create(ShortsPermissionSchema),
         editorial: p.editorial ?? create(EditorialPermissionSchema),
         liveIngest: p.liveIngest ?? create(LiveIngestPermissionSchema),
+        roughCut: p.roughCut ?? create(RoughCutPermissionSchema),
         email: p.email ?? "",
     });
 }
@@ -280,6 +282,16 @@ const isOpen = ref(false);
                             v-model="perms.liveIngest.enabled"
                             label="Live ingest"
                             description="Can send the finish signal to a running live ingest"
+                        />
+                    </AdminPermissionViewSection>
+                    <AdminPermissionViewSection
+                        v-if="perms.roughCut"
+                        title="Rough Cut Editor"
+                    >
+                        <DesignSwitch
+                            v-model="perms.roughCut.enabled"
+                            label="Rough Cut Editor"
+                            description="Can make rough cuts and save them to Mediabanken. Gives full read access to every asset in Mediabanken (previews, thumbnails, metadata), without Vault or any per-item check."
                         />
                     </AdminPermissionViewSection>
                     <AdminPermissionViewSection

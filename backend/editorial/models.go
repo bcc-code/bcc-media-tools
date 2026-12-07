@@ -48,6 +48,52 @@ type PlayoutDismissed struct {
 	PlayoutKey string
 }
 
+type RoughCut struct {
+	ID          string
+	Title       string
+	SourceVxid  string
+	IntroVxid   string
+	OutroVxid   string
+	Version     int64
+	CreatedBy   string
+	CreatedAt   int64
+	UpdatedAt   int64
+	SavedVxid   string
+	SavedBy     string
+	SavedAt     int64
+	PendingVxid string
+	UpdatedBy   string
+	SavedHere   int64
+}
+
+type RoughCutIntroOutro struct {
+	ID             string
+	Kind           string
+	Vxid           string
+	Title          string
+	FrameRate      int64
+	DurationFrames int64
+	AddedBy        string
+	AddedAt        int64
+}
+
+type RoughCutSegment struct {
+	RoughCutID string
+	Position   int64
+	Vxid       string
+	InSamples  int64
+	OutSamples int64
+	Timebase   int64
+	ChapterID  string
+}
+
+type RoughCutSource struct {
+	RoughCutID string
+	Position   int64
+	Vxid       string
+	KeepGaps   int64
+}
+
 type Session struct {
 	ID                    string
 	Vxid                  string
