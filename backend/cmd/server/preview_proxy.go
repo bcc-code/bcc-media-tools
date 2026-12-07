@@ -61,6 +61,12 @@ func (p *previewProxy) previewURL(vxid string) (string, error) {
 
 // serve writes the item's preview to w. logName prefixes log lines.
 func (p *previewProxy) serve(w http.ResponseWriter, r *http.Request, vxid, logName string) {
+	// The lookup puts vxid in a Cantemo URL path unescaped: only a VXID may
+	// get there, never "VX-1/../…".
+	if !vxidPattern.MatchString(vxid) {
+		http.Error(w, "invalid vxid", http.StatusBadRequest)
+		return
+	}
 	previewURL, err := p.previewURL(vxid)
 	if err != nil || previewURL == "" {
 		log.L.Debug().Err(err).Str("vxid", vxid).Msg(logName + ": preview not available")

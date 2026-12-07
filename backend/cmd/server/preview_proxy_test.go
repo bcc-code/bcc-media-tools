@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -101,6 +102,10 @@ func TestRoughCutPreviewRefusals(t *testing.T) {
 
 	assert.Equal(t, http.StatusForbidden, previewGet(h, "VX-1", "").Code)
 	assert.Equal(t, http.StatusBadRequest, previewGet(h, "", "someone@example.com").Code)
+	// Not a VXID: refused before the lookup, which puts it in a Cantemo URL path.
+	for _, bad := range []string{"VX-1/../../API/v2/users", "VX-1%2F..", "../VX-1", "VX-", "vx 1"} {
+		assert.Equal(t, http.StatusBadRequest, previewGet(h, url.QueryEscape(bad), "someone@example.com").Code, bad)
+	}
 	// No preview shape: 404, and not cached as "".
 	assert.Equal(t, http.StatusNotFound, previewGet(h, "VX-NONE", "someone@example.com").Code)
 	assert.Equal(t, http.StatusNotFound, previewGet(h, "VX-NONE", "someone@example.com").Code)
