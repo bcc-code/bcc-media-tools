@@ -96,9 +96,7 @@ export function useCantemoActions(vxId: MaybeRefOrGetter<string | undefined>) {
                     id: "roughCut",
                     kind: "open",
                     color: "#e07a3f",
-                    // Open to everyone logged in to tools in v1 (RCE plan,
-                    // decision 6).
-                    enabled: true,
+                    enabled: perms.canUseRoughCut.value,
                     run: () => openTool("/rough-cut/open"),
                 },
                 {

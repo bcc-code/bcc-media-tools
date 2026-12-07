@@ -84,3 +84,12 @@ func TestPermissionsWriteForgetsCache(t *testing.T) {
 	assert.False(t, PermissionsForEmail("kari@bcc.no").GetAdmin())
 	assert.True(t, PermissionsForEmail("ola@bcc.no").GetAdmin())
 }
+
+func TestCanRoughCut(t *testing.T) {
+	usePermissionsFile(t, `{"kari@bcc.no":{"bmm":{},"rough_cut":{"enabled":true}},"ola@bcc.no":{"bmm":{},"vault":{"enabled":true}},"admin@bcc.no":{"bmm":{},"admin":true}}`)
+	assert.True(t, PermissionsForEmail("kari@bcc.no").CanRoughCut())
+	assert.False(t, PermissionsForEmail("ola@bcc.no").CanRoughCut(), "Vault does not imply it")
+	assert.True(t, PermissionsForEmail("admin@bcc.no").CanRoughCut())
+	assert.False(t, PermissionsForEmail("nobody@bcc.no").CanRoughCut())
+	assert.False(t, canUseRoughCut(""))
+}

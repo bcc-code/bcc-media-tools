@@ -68,8 +68,8 @@ export function useTools() {
             label: t("tools.roughCut.title"),
             icon: "tabler:scissors",
             description: t("tools.roughCut.description"),
-            // Open to everyone logged in, like the editor (plan decision 6).
             to: "/rough-cut/",
+            enabled: perms.canUseRoughCut.value,
         },
         {
             label: t("tools.liveIngest.title"),

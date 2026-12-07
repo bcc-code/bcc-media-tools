@@ -3,7 +3,6 @@ package main
 import (
 	apiv1 "bcc-media-tools/api/v1"
 	"context"
-	"fmt"
 	"testing"
 	"time"
 
@@ -17,7 +16,7 @@ import (
 // an ordinary user when admin is false.
 func actAsToolsAdmin(t *testing.T, admin bool) {
 	t.Helper()
-	usePermissionsFile(t, fmt.Sprintf(`{%q:{"bmm":{},"admin":%t}}`, roughCutTestEmail, admin))
+	grantRoughCut(t, admin)
 }
 
 func addIntroOutro(api *RoughCutAPI, kind, vxID string) (*apiv1.IntroOutro, error) {

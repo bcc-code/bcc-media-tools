@@ -91,6 +91,17 @@ message EditorialPermission {
   bool members = 5;
 }
 
+// Permission for the Rough Cut Editor.
+//
+// Note: this implies full read access to every asset in Mediabanken. The
+// editor reads with the service account, so whoever has it can preview,
+// see thumbnails, metadata and chapters of, and cut from any VXID, without
+// Vault or any per-item check.
+message RoughCutPermission {
+  // can open the Rough Cut Editor, make drafts and save cuts to Mediabanken
+  bool enabled = 1;
+}
+
 message Permissions {
 	bool admin = 1;
 	BMMPermission bmm = 2;
@@ -103,6 +114,7 @@ message Permissions {
   ShortsPermission shorts = 9;
   EditorialPermission editorial = 10;
   LiveIngestPermission live_ingest = 11;
+  RoughCutPermission rough_cut = 12;
 }
 
 message GetPermissionsRequest {}

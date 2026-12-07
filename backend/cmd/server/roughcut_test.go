@@ -4,6 +4,7 @@ import (
 	apiv1 "bcc-media-tools/api/v1"
 	"bcc-media-tools/editorial"
 	"context"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -111,6 +112,25 @@ func (f fakeUsers) UsernameByEmail(_ context.Context, email string) (string, boo
 
 const roughCutTestEmail = "editor@bcc.media"
 
+// roughCutTestUsers are the people the rough cut tests act as; all may use
+// the editor (grantRoughCut).
+var roughCutTestUsers = []string{roughCutTestEmail, "kari@bcc.media", "ola@bcc.media", "ola.nordmann@bcc.media", "someone@example.com"}
+
+// grantRoughCut writes a permissions file that lets roughCutTestUsers use
+// the Rough Cut Editor, and makes roughCutTestEmail a tools admin when
+// admin. Anyone else has no permissions.
+func grantRoughCut(t *testing.T, admin bool) {
+	t.Helper()
+	perms := map[string]any{}
+	for _, email := range roughCutTestUsers {
+		perms[email] = map[string]any{"bmm": map[string]any{}, "rough_cut": map[string]any{"enabled": true}}
+	}
+	perms[roughCutTestEmail].(map[string]any)["admin"] = admin
+	body, err := json.Marshal(perms)
+	require.NoError(t, err)
+	usePermissionsFile(t, string(body))
+}
+
 // The handlers log fallbacks with log.L, which main configures at startup.
 var configureTestLogger sync.Once
 
@@ -121,6 +141,7 @@ func newTestRoughCutAPI(t *testing.T, writer *fakeWriter, users cantemoUsers) *R
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	t.Setenv("DEBUG_AUTH_EMAIL", roughCutTestEmail)
+	grantRoughCut(t, false)
 
 	shapes := fakeShapes{}
 	for vxID, v := range testVideos {
@@ -636,4 +657,37 @@ func TestInternalErrHidesDetails(t *testing.T) {
 	if strings.Contains(ce.Message(), "stack trace") || strings.Contains(ce.Message(), "create item") {
 		t.Fatalf("details leaked to the client: %q", ce.Message())
 	}
+}
+
+// Without the Rough Cut permission, being logged in is not enough: every
+// RPC refuses, the ones reading Mediabanken with the service account first.
+func TestRoughCutNeedsItsPermission(t *testing.T) {
+	ctx := context.Background()
+	api := newTestRoughCutAPI(t, newFakeWriter(), nil)
+	cut := createTestRoughCut(t, api)
+
+	t.Setenv("DEBUG_AUTH_EMAIL", "stranger@bcc.media")
+	denied := func(name string, err error) {
+		t.Helper()
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), name)
+	}
+	_, err := api.GetRoughCutAsset(ctx, connect.NewRequest(&apiv1.GetRoughCutAssetRequest{VXID: "VX-MEET"}))
+	denied("GetRoughCutAsset", err)
+	_, err = api.ListMediabankenCuts(ctx, connect.NewRequest(&apiv1.ListMediabankenCutsRequest{SourceVxid: "VX-MEET"}))
+	denied("ListMediabankenCuts", err)
+	_, err = api.ContinueMediabankenCut(ctx, connect.NewRequest(&apiv1.ContinueMediabankenCutRequest{VXID: "VX-CUT5"}))
+	denied("ContinueMediabankenCut", err)
+	_, err = api.CreateRoughCut(ctx, connect.NewRequest(&apiv1.CreateRoughCutRequest{SourceVxid: "VX-MEET"}))
+	denied("CreateRoughCut", err)
+	_, err = api.ListRoughCuts(ctx, connect.NewRequest(&apiv1.ListRoughCutsRequest{}))
+	denied("ListRoughCuts", err)
+	_, err = api.GetRoughCut(ctx, connect.NewRequest(&apiv1.GetRoughCutRequest{Id: cut.Id}))
+	denied("GetRoughCut", err)
+	_, err = api.ListIntroOutro(ctx, connect.NewRequest(&apiv1.Void{}))
+	denied("ListIntroOutro", err)
+
+	// A tools admin has every permission, this one included.
+	usePermissionsFile(t, `{"stranger@bcc.media":{"bmm":{},"admin":true}}`)
+	_, err = api.GetRoughCutAsset(ctx, connect.NewRequest(&apiv1.GetRoughCutAssetRequest{VXID: "VX-MEET"}))
+	assert.NoError(t, err)
 }

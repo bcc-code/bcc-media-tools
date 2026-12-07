@@ -190,7 +190,7 @@ func PermissionsForEmail(email string) *apiv1.Permissions {
 			Admin:     false,
 		},
 		Transcription: &apiv1.TranscriptionPermission{
-			Admin:      false,
+			Admin:       false,
 			Mediabanken: false,
 		},
 		Export: &apiv1.ExportPermission{
@@ -206,6 +206,7 @@ func PermissionsForEmail(email string) *apiv1.Permissions {
 		Shorts:     &apiv1.ShortsPermission{},
 		Editorial:  &apiv1.EditorialPermission{},
 		LiveIngest: &apiv1.LiveIngestPermission{},
+		RoughCut:   &apiv1.RoughCutPermission{},
 	}
 }
 

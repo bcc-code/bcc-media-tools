@@ -77,6 +77,9 @@ export function usePermissions() {
 
     const canUseLiveIngest = cap((m) => !!m.liveIngest?.enabled);
 
+    // implies reading every asset in Mediabanken (see RoughCutPermission)
+    const canUseRoughCut = cap((m) => !!m.roughCut?.enabled);
+
     const canCantemoPreview = cap((m) => !!m.cantemo?.preview);
     const canCantemoTranscribe = cap((m) => !!m.cantemo?.transcribe);
     const canCantemoSubtitles = cap((m) => !!m.cantemo?.subtitles);
@@ -103,6 +106,7 @@ export function usePermissions() {
         isEditorialAdmin,
         canLookUpMembers,
         canUseLiveIngest,
+        canUseRoughCut,
         canCantemoPreview,
         canCantemoTranscribe,
         canCantemoSubtitles,

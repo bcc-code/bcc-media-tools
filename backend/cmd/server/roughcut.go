@@ -64,10 +64,12 @@ func NewRoughCutAPI(db *sql.DB, shapes shapeReader, writer sequenceWriter, users
 
 var errRoughCutNotFound = errors.New("rough cut not found")
 
-// canUseRoughCut: v1 is open to everyone logged in to tools (plan decision 6).
-// Restricting it later means adding a permission and changing only this.
+// canUseRoughCut: who may use the Rough Cut Editor, its RPCs and its preview
+// and thumbnail routes. The editor reads with the service account, so this
+// is full read access to every asset in Mediabanken: hence its own
+// permission rather than everyone logged in (plan decision 6, revised).
 func canUseRoughCut(email string) bool {
-	return email != ""
+	return email != "" && PermissionsForEmail(email).CanRoughCut()
 }
 
 // requireRoughCut authenticates the caller and returns their email.

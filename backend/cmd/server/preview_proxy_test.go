@@ -20,6 +20,7 @@ import (
 func previewTestSetup(t *testing.T, upstreamStatus *atomic.Int32) (vxidPreviewHandler, *atomic.Int32, *atomic.Value) {
 	t.Helper()
 	configureTestLogger.Do(func() { log.ConfigureGlobalLogger(zerolog.WarnLevel) })
+	grantRoughCut(t, false)
 	gotRange := &atomic.Value{}
 	gotRange.Store("")
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -101,6 +102,9 @@ func TestRoughCutPreviewRefusals(t *testing.T) {
 	h, lookups, _ := previewTestSetup(t, status)
 
 	assert.Equal(t, http.StatusForbidden, previewGet(h, "VX-1", "").Code)
+	// Logged in, but without the Rough Cut permission: no video, whatever
+	// the item (the route reads with the service account).
+	assert.Equal(t, http.StatusForbidden, previewGet(h, "VX-1", "stranger@bcc.media").Code)
 	assert.Equal(t, http.StatusBadRequest, previewGet(h, "", "someone@example.com").Code)
 	// Not a VXID: refused before the lookup, which puts it in a Cantemo URL path.
 	for _, bad := range []string{"VX-1/../../API/v2/users", "VX-1%2F..", "../VX-1", "VX-", "vx 1"} {
@@ -115,6 +119,7 @@ func TestRoughCutPreviewRefusals(t *testing.T) {
 func TestRoughCutPreviewKeepsURLWhenTheBrowserCancels(t *testing.T) {
 	t.Setenv("DEBUG_AUTH_EMAIL", "")
 	configureTestLogger.Do(func() { log.ConfigureGlobalLogger(zerolog.WarnLevel) })
+	grantRoughCut(t, false)
 	release := make(chan struct{})
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {

@@ -21,11 +21,11 @@ func thumbnailGet(h http.Handler, vxid, email string) *httptest.ResponseRecorder
 	return rec
 }
 
-// The Rough Cut Editor's thumbnails are open to everyone logged in (no Vault
-// permission needed), Vault's are not, and both share one cache.
+// The Rough Cut Editor's thumbnails need the Rough Cut permission (not
+// Vault's), Vault's need Vault's, and both share one cache.
 func TestRoughCutThumbnailAccess(t *testing.T) {
 	t.Setenv("DEBUG_AUTH_EMAIL", "")
-	usePermissionsFile(t, `{"volunteer@bcc.media":{"bmm":{}}}`)
+	usePermissionsFile(t, `{"volunteer@bcc.media":{"bmm":{},"rough_cut":{"enabled":true}},"stranger@bcc.media":{"bmm":{}}}`)
 
 	fetches := &atomic.Int32{}
 	cache, _ := lru.New[string, cachedThumbnail](16)
@@ -41,6 +41,8 @@ func TestRoughCutThumbnailAccess(t *testing.T) {
 
 	assert.Equal(t, http.StatusForbidden, thumbnailGet(vault, "VX-1", "volunteer@bcc.media").Code)
 	assert.Equal(t, http.StatusForbidden, thumbnailGet(roughCut, "VX-1", "").Code)
+	// Logged in, but without the Rough Cut permission.
+	assert.Equal(t, http.StatusForbidden, thumbnailGet(roughCut, "VX-1", "stranger@bcc.media").Code)
 	assert.Equal(t, http.StatusBadRequest, thumbnailGet(roughCut, "", "volunteer@bcc.media").Code)
 
 	rec := thumbnailGet(roughCut, "VX-1", "volunteer@bcc.media")

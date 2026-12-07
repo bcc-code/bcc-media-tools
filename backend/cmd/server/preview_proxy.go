@@ -115,9 +115,9 @@ func (p *previewProxy) serve(w http.ResponseWriter, r *http.Request, vxid, logNa
 
 // vxidPreviewHandler streams the preview of the item in ?vxid= to whoever
 // allowed lets through: GET /vault/preview?vxid=VX-123 (Vault users) and
-// /rough-cut/preview?vxid=VX-123 (everyone who may use the Rough Cut Editor,
-// plan decisions 6 and 19: the meeting, intro, outro, clips, and videos it
-// previews before adding them). logName prefixes log lines.
+// /rough-cut/preview?vxid=VX-123 (the rough_cut permission, plan decisions 6
+// and 19: the meeting, intro, outro, clips, and videos it previews before
+// adding them). logName prefixes log lines.
 type vxidPreviewHandler struct {
 	previews *previewProxy
 	allowed  func(email string) bool
