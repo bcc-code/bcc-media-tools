@@ -11,8 +11,8 @@ import (
 // ask Members each time.
 type Cache struct {
 	searcher Searcher
-	keep time.Duration
-	wait time.Duration
+	keep     time.Duration
+	wait     time.Duration
 
 	mu    sync.Mutex
 	byUID map[string]cachedPerson
