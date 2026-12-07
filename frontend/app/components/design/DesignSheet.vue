@@ -17,7 +17,9 @@ interface Props {
     iconVariant?: "success" | "warning" | "info" | "error" | "neutral";
     align?: "start" | "center";
     /** false: Escape, a click outside and the close button don't close it
-     * (e.g. while it is saving); the caller closes it */
+     * (e.g. while it is saving); the caller closes it. A swipe down still
+     * asks to close (open-change with open: false), so a caller that must
+     * stay open ignores that while busy. */
     dismissable?: boolean;
 }
 

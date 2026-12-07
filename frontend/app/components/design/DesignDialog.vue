@@ -12,7 +12,9 @@ interface Props {
     iconVariant?: "success" | "warning" | "info" | "error" | "neutral";
     align?: "start" | "center";
     /** false: Escape, a click outside and the close button don't close it
-     * (e.g. while it is saving); the caller closes it */
+     * (e.g. while it is saving); the caller closes it. On a phone (the
+     * DesignSheet form) a swipe down still asks to close, so a caller that
+     * must stay open ignores open: false while busy. */
     dismissable?: boolean;
 }
 
