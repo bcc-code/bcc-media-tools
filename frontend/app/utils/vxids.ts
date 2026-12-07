@@ -7,8 +7,9 @@ export interface AssetRef {
 }
 
 // Matches Vidispine item ids, e.g. "VX-123456". Mirrors the validation regex
-// used elsewhere (/^VX-[a-zA-Z0-9]+$/).
-const VXID_RE = /VX-[A-Za-z0-9]+/g;
+// used elsewhere (/^VX-[a-zA-Z0-9]+$/). Not inside a longer word ("devx-tools"
+// has no VXID); after "_" or "/" is fine, as in file names and links.
+const VXID_RE = /(?<![A-Za-z0-9])VX-[A-Za-z0-9]+/g;
 
 // extractVXIDs pulls every VX-id out of arbitrary pasted text, deduplicated and
 // in first-seen order.

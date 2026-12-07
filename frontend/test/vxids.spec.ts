@@ -14,9 +14,17 @@ describe("firstVXID", () => {
     it("is empty without one", () => {
         expect(firstVXID("")).toBe("");
         expect(firstVXID("519332")).toBe("");
+        expect(firstVXID("devx-tools")).toBe("");
     });
 
     it("leaves extractVXIDs as it was (capitals only)", () => {
         expect(extractVXIDs("VX-1 vx-2 VX-1")).toEqual(["VX-1"]);
+    });
+
+    it("finds VXIDs in file names and links, not inside words", () => {
+        expect(extractVXIDs("clip_VX-3.mp4 /item/VX-4 DEVX-5")).toEqual([
+            "VX-3",
+            "VX-4",
+        ]);
     });
 });
