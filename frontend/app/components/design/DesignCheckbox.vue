@@ -46,7 +46,7 @@ function onChange(details: { checked: boolean | "indeterminate" }) {
         @checked-change="onChange"
         :disabled="disabled"
         :aria-label="ariaLabel"
-        class="ds-focus-ring inline-grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 gap-y-0.5 rounded-md disabled:cursor-not-allowed disabled:opacity-50"
+        class="ds-focus-ring relative inline-grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 gap-y-0.5 rounded-md disabled:cursor-not-allowed disabled:opacity-50"
     >
         <Checkbox.Control
             class="border-border-control data-[state=checked]:bg-primary-default data-[state=checked]:border-primary-default data-[state=checked]:text-on-primary data-[state=indeterminate]:bg-primary-default data-[state=indeterminate]:border-primary-default data-[state=indeterminate]:text-on-primary flex size-5 shrink-0 items-center justify-center rounded-md border"
