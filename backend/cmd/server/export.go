@@ -236,7 +236,7 @@ func (e ExportAPI) GetExportConfig(ctx context.Context, req *connect.Request[api
 			return &apiv1.ExportResolution{Width: int32(r.Width), Height: int32(r.Height)}
 		}),
 		Overlays:               overlayFilenames(),
-		Subclips:               e.getSubclips(vxID),
+		Subclips:               e.getSubclips(vxID, meta),
 		CanExportTimedMetadata: perms.CanExportTimedMetadata(),
 	}
 
@@ -246,14 +246,19 @@ func (e ExportAPI) GetExportConfig(ctx context.Context, req *connect.Request[api
 // getSubclips replicates the trigger_ui subclip extraction. Subclips are
 // best-effort: failures are logged and result in an empty list (the whole asset
 // can still be exported).
-func (e ExportAPI) getSubclips(vxID string) []*apiv1.ExportSubclip {
-	exportData, err := vidispine.GetDataForExport(e.vidispine, vxID, nil, nil, "", false)
+//
+// Only the clip timing is needed here, so the clips are built directly instead
+// of via vidispine.GetDataForExport (which looks up shapes, audio and subtitles
+// for every sequence segment), and each source is fetched once (sourceCache),
+// so the cost scales with the number of sources, not cuts.
+func (e ExportAPI) getSubclips(vxID string, meta *vsapi.MetadataResult) []*apiv1.ExportSubclip {
+	clips, err := e.subclipSourceClips(vxID, meta)
 	if err != nil {
-		log.L.Warn().Err(err).Str("vxid", vxID).Msg("could not get export data for subclips")
+		log.L.Warn().Err(err).Str("vxid", vxID).Msg("could not get clips for subclips")
 		return nil
 	}
 
-	rawChapters, err := vidispine.GetChapterMetaForClips(e.vidispine, exportData.Clips)
+	rawChapters, err := vidispine.GetChapterMetaForClips(newSourceCache(e.vidispine, clips), clips)
 	if err != nil {
 		log.L.Warn().Err(err).Str("vxid", vxID).Msg("could not get chapter metadata")
 		return nil
@@ -279,6 +284,52 @@ func (e ExportAPI) getSubclips(vxID string) []*apiv1.ExportSubclip {
 	return lo.Map(tmp, func(s subclip, _ int) *apiv1.ExportSubclip {
 		return &apiv1.ExportSubclip{Title: s.title}
 	})
+}
+
+// subclipSourceClips returns the source clips making up the item: the video
+// segments for a sequence, otherwise the item itself.
+func (e ExportAPI) subclipSourceClips(vxID string, meta *vsapi.MetadataResult) ([]*vidispine.Clip, error) {
+	if meta.Get(vscommon.FieldSequenceSize, "0") != "0" {
+		seq, err := e.vidispine.GetSequence(vxID)
+		if err != nil {
+			return nil, err
+		}
+		return sequenceClips(seq), nil
+	}
+
+	original, ok := meta.SplitByClips()[vsapi.OriginalClip]
+	if !ok {
+		return nil, fmt.Errorf("no original clip metadata for %s", vxID)
+	}
+	in, out, err := original.GetInOut("")
+	if err != nil {
+		return nil, err
+	}
+	return []*vidispine.Clip{{VXID: vxID, InSeconds: in, OutSeconds: out}}, nil
+}
+
+// sequenceClips converts the video segments of a sequence to clips, using the
+// same timing as vidispine.SeqToClips but without its per-segment shape lookup.
+func sequenceClips(seq *vsapi.SequenceDocument) []*vidispine.Clip {
+	seconds := func(p vsapi.TimePoint) float64 {
+		return float64(p.Samples) / float64(p.TimeBase.Denominator)
+	}
+	var out []*vidispine.Clip
+	for _, track := range seq.Track {
+		if track.Audio {
+			continue
+		}
+		for _, seg := range track.Segments {
+			out = append(out, &vidispine.Clip{
+				VXID:        seg.VXID,
+				InSeconds:   seconds(seg.SourceIn),
+				OutSeconds:  seconds(seg.SourceOut),
+				SequenceIn:  seconds(seg.In),
+				SequenceOut: seconds(seg.Out),
+			})
+		}
+	}
+	return out
 }
 
 func (e ExportAPI) StartExport(ctx context.Context, req *connect.Request[apiv1.StartExportRequest]) (*connect.Response[apiv1.StartExportResponse], error) {
