@@ -636,6 +636,7 @@
             "prevClip": "Forrige klipp",
             "nextClip": "Neste klipp",
             "speed": "Hastighet",
+            "shuttle": "J bakover, K stopp, L forover. Trykk J eller L igjen for å doble farten, opptil 32×.",
             "mute": "Slå av lyd (M)",
             "unmute": "Slå på lyd (M)",
             "noSource": "Ingen video å vise.",

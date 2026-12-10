@@ -636,6 +636,7 @@
             "prevClip": "Previous clip",
             "nextClip": "Next clip",
             "speed": "Speed",
+            "shuttle": "J back, K stop, L forward. Pressing J or L again doubles the speed, up to 32×.",
             "mute": "Mute (M)",
             "unmute": "Unmute (M)",
             "noSource": "No video to show.",

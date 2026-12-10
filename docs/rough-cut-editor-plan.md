@@ -390,7 +390,7 @@ Done in [Player](https://app.clickup.com/t/124kk1zfwu1)
   straight on in the same file play through without a switch. Moving the
   playhead keeps playing if it was playing.
 - Controls: play/pause, scrubber (with the clips marked above it in Program),
-  ±1 frame, ±5 s, previous/next clip (Program), speed 0.5×–2× (kept across
+  ±1 frame, ±5 s, previous/next clip (Program), speed 0.5×–2×, J/K/L shuttle up to ±32× (see Player lab, §8) (kept across
   switches; a dropdown since Resizable panels). Mute (remembered in the browser). Keys: Space, M, ←/→ (one frame);
   not with Alt/Ctrl/Cmd (browser and system shortcuts), a held key acts
   once, arrows are left alone while the scrubber or a switch has focus,
@@ -1406,6 +1406,36 @@ Still to do in Phase 5:
 ## 8. Still open
 
 Nothing blocks Phase 1.
+
+### Player lab (spike, 2026-12-09)
+
+Goal: frame-exact playback, forward up to 32× and fast reverse with an
+open-source player. `<video>` can't do this: Chrome caps the rate at 16× and
+refuses negative rates. Two throwaway pages compared options on the real
+proxy or a local file (both deleted after the spike):
+
+- **A**, Omakase Player (Apache-2.0, HTML5 video + MSE): native rates up to
+  16×, 32× and reverse emulated with one seek at a time. It felt the most
+  promising, but that came from the shuttle code on a plain `<video>`, not
+  from Omakase. Pre-buffering frames with hidden `<video>` elements was tried
+  and made it worse. Omakase 1.x also needs a git dependency, which pnpm's
+  `blockExoticSubdeps` refuses.
+- **B**, WebCodecs + Mediabunny (MPL-2.0): a canvas player with exact frames,
+  keyframes only above 4×, and reverse from decoded GOPs shown backwards.
+  Not pursued.
+
+**Result (2026-12-09):** the shuttle from A went into `RoughCutPlayer`, in
+Source and Cut. L plays forward and J backward; another press the same way
+doubles the speed (up to 32×), the other key starts at 1× its way, K stops.
+Up to 16× forward plays natively. Faster, and backward, seek along with the
+clock, one seek at a time, with no sound. Space still plays at the speed
+list's speed. While shuttling, the speed list shows the shuttle speed with
+nothing picked, so picking any speed ends the shuttle. Reviewed with Codex
+(script-level tests of the component with stubbed media); the races it found
+(a pause, scrub or cut edit during a pending cue or play(), seeks of an old
+run, held keys, J at the start) are fixed. In Cut at native high speed a clip can overrun its
+out point by a few frames before the switch (the switch is checked once per
+animation frame).
 
 **Known limits (v1)**
 

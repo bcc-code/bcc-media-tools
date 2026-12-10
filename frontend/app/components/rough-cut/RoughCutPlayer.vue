@@ -14,6 +14,12 @@
 // Out, length); drag the card by its grip onto the timeline, or use its
 // "Insert at playhead" (also "," in Source and Cut) and "Add to end". With
 // no marks the whole item is used (docs/rough-cut-editor-plan.md, Phase 4).
+//
+// J/K/L shuttle in both views: L plays forward, J backward, each press in
+// the same direction doubles the speed up to 32×, the other key starts at 1×
+// its way, K stops. <video> plays forward up to 16× itself; faster and
+// backward are shown by seeking, the next seek as soon as the last one has
+// its frame (docs/rough-cut-editor-plan.md, Player lab).
 import { create } from "@bufbuild/protobuf";
 import {
     RoughCutSegmentSchema,
@@ -80,7 +86,17 @@ function previewUrl(vxid: string) {
 const NUDGE = 1e-3;
 
 const playing = ref(false);
+/** the speed Space plays at (the speed list) */
 const rate = ref("1");
+/** the J/L speed, negative backward; 0 when not shuttling */
+const shuttle = ref(0);
+/** what plays now: the J/L speed, else the speed list's */
+const speed = computed(() => shuttle.value || Number(rate.value));
+/** fastest forward speed <video> plays itself (Chrome's limit) */
+const NATIVE_MAX = 16;
+const SHUTTLE_MAX = 32;
+/** backward or faster than <video> can: shown by seeking */
+const seeking = computed(() => speed.value < 0 || speed.value > NATIVE_MAX);
 // Remembered in this browser: editors who cut without sound keep it off.
 const muted = useLocalStorage("roughCut.muted", false);
 const speeds = computed(() =>
@@ -349,7 +365,7 @@ async function cue(slot: number, index: number, sourceSec: number) {
         // another file): leave the element to it.
         if (slots[slot]!.id !== id) return false;
     }
-    el.playbackRate = Number(rate.value);
+    if (!seeking.value) el.playbackRate = speed.value;
     const seeked = waitFor(el, "seeked");
     el.currentTime = sourceSec + NUDGE;
     if (!(await seeked)) return false;
@@ -434,11 +450,12 @@ function advance() {
 
 function startActive() {
     const el = slotEl(active.value);
-    if (!el) return;
-    el.playbackRate = Number(rate.value);
-    el.play().catch(() => {
-        playing.value = false;
-    });
+    // Not after a pause or a switch to Source while a cue was loading.
+    if (!el || seeking.value || !playing.value || mode.value !== "program") {
+        return;
+    }
+    el.playbackRate = speed.value;
+    playNative(el);
 }
 
 function onSlotEnded(slot: number) {
@@ -459,7 +476,12 @@ function onSlotError(slot: number) {
 // Also runs on timeupdate: hidden tabs get no animation frames, and the
 // video would otherwise play on past the cut.
 function followProgram() {
-    if (!playing.value || mode.value !== "program" || programWaiting.value) {
+    if (
+        !playing.value ||
+        seeking.value ||
+        mode.value !== "program" ||
+        programWaiting.value
+    ) {
         return;
     }
     const el = slotEl(active.value);
@@ -486,23 +508,132 @@ watch(programKey, () => {
 // ---- Shared ----------------------------------------------------------------
 
 let raf = 0;
-function tick() {
+let lastTick = 0;
+function tick(now: number) {
     if (!playing.value) return;
-    if (mode.value === "source") {
+    if (seeking.value) {
+        seekStep(now);
+    } else if (mode.value === "source") {
         if (sourceEl.value) sourceTime.value = sourceEl.value.currentTime;
     } else {
         followProgram();
     }
-    raf = requestAnimationFrame(tick);
+    lastTick = now;
+    if (playing.value) raf = requestAnimationFrame(tick);
 }
 
+// Shuttling by seeking: the playhead moves with the clock, and a seek
+// follows it as soon as the last one has its frame.
+let shuttleTime = 0;
+/** One shuttle run: bumped on pause, mode change and the user's own seeks,
+ * so a seek of an older run neither blocks nor moves a newer one. */
+let shuttleRun = 0;
+let busyRun = -1;
+/** A seek that never answers mustn't stop the shuttle. */
+const SEEK_GIVE_UP_MS = 2000;
+
+function giveUp(p: Promise<unknown>) {
+    return Promise.race([
+        p,
+        new Promise((r) => setTimeout(r, SEEK_GIVE_UP_MS)),
+    ]);
+}
+
+/** The user moved the playhead: the shuttle carries on from there. */
+function rebaseShuttle(sec: number) {
+    shuttleRun++;
+    shuttleTime = sec;
+    lastTick = performance.now();
+}
+
+function seekStep(now: number) {
+    const s = speed.value;
+    const end = Math.max(0, duration.value - 1 / (fps.value || 25));
+    shuttleTime = Math.min(
+        Math.max(shuttleTime + (s * (now - lastTick)) / 1000, 0),
+        end,
+    );
+    const atEnd = s < 0 ? shuttleTime <= 0 : shuttleTime >= end;
+    if (atEnd) {
+        pause();
+        seek(shuttleTime);
+        return;
+    }
+    const run = shuttleRun;
+    if (busyRun === run) return;
+    busyRun = run;
+    const done = () => {
+        if (busyRun === run) busyRun = -1;
+    };
+    if (mode.value === "source") {
+        void seekSourceAndWait(shuttleTime).finally(done);
+    } else {
+        void giveUp(seekProgram(shuttleTime, false)).finally(done);
+    }
+}
+
+async function seekSourceAndWait(sec: number) {
+    const el = sourceEl.value;
+    if (!el) return;
+    const seeked = waitFor(el, "seeked");
+    seekSource(sec);
+    await giveUp(seeked);
+}
+
+/** J (dir −1) and L (dir 1): start at 1× that way, double while it goes that way. */
+function shuttleKey(dir: 1 | -1) {
+    const now = playing.value ? speed.value : 0;
+    const next =
+        Math.sign(now) === dir
+            ? Math.min(Math.abs(now) * 2, SHUTTLE_MAX) * dir
+            : dir;
+    if (next === now) return;
+    shuttle.value = next === Number(rate.value) ? 0 : next;
+    if (!playing.value) {
+        play();
+        // Couldn't start (e.g. J at the very start): don't keep the speed.
+        if (!playing.value) shuttle.value = 0;
+    }
+}
+
+/** Bumped by every native play() and by pauseVideos(). */
+let playIntent = 0;
+
+/** el.play(), where a failure stops playback only if this request is still
+ * the current one: pausing a play() that is still buffering rejects it, and
+ * that pause may be a switch to seeking, which keeps playing. */
+function playNative(el: HTMLVideoElement) {
+    const mine = ++playIntent;
+    el.play().catch(() => {
+        if (mine === playIntent) playing.value = false;
+    });
+}
+
+/** Speed or direction changed while playing: play natively, or seek. */
+watch(seeking, (isSeeking) => {
+    if (!playing.value) return;
+    if (isSeeking) {
+        pauseVideos();
+        shuttleTime = time.value;
+    } else if (mode.value === "source") {
+        if (sourceEl.value) playNative(sourceEl.value);
+    } else {
+        // Picks up where the seeking left the playhead.
+        void seekProgram(programTime.value, true);
+    }
+});
+
+// Every deliberate pause goes through here: a play() it aborts mustn't stop
+// playback (seeking, a new seek in Cut, a cut edit).
 function pauseVideos() {
+    playIntent++;
     sourceEl.value?.pause();
     slotA.value?.pause();
     slotB.value?.pause();
 }
 
 function play() {
+    const backward = speed.value < 0;
     if (mode.value === "source") {
         const el = sourceEl.value;
         if (!el || !sourceSrc.value) return;
@@ -512,15 +643,21 @@ function play() {
             el.load();
             el.currentTime = sourceTime.value + NUDGE;
         }
-        if (sourceTime.value >= sourceDuration.value - 0.05) seekSource(0);
-        el.playbackRate = Number(rate.value);
-        el.play().catch(() => {
-            playing.value = false;
-        });
+        if (backward && sourceTime.value <= 0) return;
+        if (!backward && sourceTime.value >= sourceDuration.value - 0.05) {
+            seekSource(0);
+        }
+        if (!seeking.value) {
+            el.playbackRate = speed.value;
+            playNative(el);
+        }
     } else {
         if (!entries.value.length) return;
+        if (backward && programTime.value <= 0) return;
         playing.value = true;
-        if (programTime.value >= props.program.duration - 1e-6) {
+        if (seeking.value) {
+            // seekStep moves the playhead.
+        } else if (programTime.value >= props.program.duration - 1e-6) {
             void seekProgram(0, true);
         } else if (
             programFailed.value ||
@@ -532,19 +669,26 @@ function play() {
         }
     }
     playing.value = true;
+    rebaseShuttle(time.value);
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(tick);
 }
 
 function pause() {
     playing.value = false;
+    shuttle.value = 0;
+    shuttleRun++;
+    // A cue still loading must not start playback or keep the spinner.
+    generation++;
+    programWaiting.value = false;
     cancelAnimationFrame(raf);
     pauseVideos();
     syncSourceTime();
 }
 
 function onSourcePause() {
-    if (mode.value !== "source") return;
+    // Shuttling by seeking pauses the video but keeps playing.
+    if (mode.value !== "source" || (playing.value && seeking.value)) return;
     playing.value = false;
     syncSourceTime();
 }
@@ -558,8 +702,13 @@ function syncSourceTime() {
 }
 
 function togglePlay() {
-    if (playing.value) pause();
-    else play();
+    if (playing.value) {
+        pause();
+    } else {
+        // Space plays at the list's speed, never a left-over shuttle.
+        shuttle.value = 0;
+        play();
+    }
 }
 
 watch(mode, (m) => {
@@ -567,9 +716,22 @@ watch(mode, (m) => {
     if (m === "program") void seekProgram(programTime.value, false);
 });
 
-watch(rate, (r) => {
+// The speed list. While shuttling it shows the shuttle speed with nothing
+// picked, so picking any speed, the old one too, ends the shuttle.
+const speedChoice = computed({
+    get: () => (playing.value && shuttle.value ? "" : rate.value),
+    set: (v: string) => {
+        shuttle.value = 0;
+        if (v) rate.value = v;
+    },
+});
+const shuttleLabel = computed(
+    () => `${shuttle.value > 0 ? "▶" : "◀"} ${Math.abs(shuttle.value)}×`,
+);
+watch(speed, (s) => {
+    if (s < 0 || s > NATIVE_MAX) return;
     for (const el of [sourceEl.value, slotA.value, slotB.value]) {
-        if (el) el.playbackRate = Number(r);
+        if (el) el.playbackRate = s;
     }
 });
 
@@ -584,6 +746,7 @@ const duration = computed(() =>
 );
 
 function seek(sec: number) {
+    rebaseShuttle(sec);
     if (mode.value === "source") seekSource(sec);
     else void seekProgram(Math.min(sec, props.program.duration));
 }
@@ -623,12 +786,12 @@ function prevClip() {
     if (!entry) return;
     const atStart = programTime.value - entry.startSec < 0.5;
     const target = atStart ? entries.value[current.value - 1] : entry;
-    void seekProgram((target ?? entry).startSec);
+    seek((target ?? entry).startSec);
 }
 
 function nextClip() {
     const next = entries.value[current.value + 1];
-    if (next) void seekProgram(next.startSec);
+    if (next) seek(next.startSec);
 }
 
 const scrub = computed({
@@ -649,10 +812,13 @@ const canRetry = computed(() => mode.value === "program" || !!props.source);
 const empty = computed(
     () => mode.value === "program" && entries.value.length === 0,
 );
-const loading = computed(() =>
-    mode.value === "source"
-        ? !!sourceSrc.value && sourceLoading.value
-        : programWaiting.value,
+// Not while shuttling by seeking: every seek would flash the spinner.
+const loading = computed(
+    () =>
+        !(playing.value && seeking.value) &&
+        (mode.value === "source"
+            ? !!sourceSrc.value && sourceLoading.value
+            : programWaiting.value),
 );
 const failedText = computed(() => {
     if (mode.value === "source") {
@@ -685,6 +851,16 @@ onKeyStroke(" ", (event) => {
     if (hasModifier(event) || shortcutTarget(event) === "ignore") return;
     event.preventDefault();
     if (!event.repeat) togglePlay();
+});
+onKeyStroke(["j", "J", "k", "K", "l", "L"], (event) => {
+    if (hasModifier(event) || shortcutTarget(event) === "ignore") return;
+    if (empty.value || !duration.value) return;
+    event.preventDefault();
+    // A held key is one press, not a run to 32×.
+    if (event.repeat) return;
+    const k = event.key.toLowerCase();
+    if (k === "k") pause();
+    else shuttleKey(k === "l" ? 1 : -1);
 });
 onKeyStroke(["m", "M"], (event) => {
     if (hasModifier(event) || shortcutTarget(event) === "ignore") return;
@@ -731,7 +907,19 @@ onMounted(() => {
 });
 onBeforeUnmount(() => cancelAnimationFrame(raf));
 
-defineExpose({ seekProgram, seekSource, pause });
+// For the timeline and Sources panel: the user's own seeks, so a shuttle
+// carries on from where they put the playhead.
+defineExpose({
+    seekProgram: (sec: number, keepPlaying?: boolean) => {
+        rebaseShuttle(sec);
+        return seekProgram(sec, keepPlaying);
+    },
+    seekSource: (sec: number) => {
+        rebaseShuttle(sec);
+        seekSource(sec);
+    },
+    pause,
+});
 </script>
 
 <template>
@@ -1131,13 +1319,16 @@ defineExpose({ seekProgram, seekSource, pause });
                     "
                     @click="muted = !muted"
                 />
-                <DesignSelect
-                    v-model="rate"
-                    :items="speeds"
-                    size="small"
-                    placement="top-end"
-                    :aria-label="t('roughCut.player.speed')"
-                />
+                <DesignTooltip :content="t('roughCut.player.shuttle')">
+                    <DesignSelect
+                        v-model="speedChoice"
+                        :items="speeds"
+                        :placeholder="shuttleLabel"
+                        size="small"
+                        placement="top-end"
+                        :aria-label="t('roughCut.player.speed')"
+                    />
+                </DesignTooltip>
             </div>
         </div>
     </div>
