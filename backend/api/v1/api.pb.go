@@ -253,7 +253,7 @@ func (x *TranscriptionPermission) GetMediabanken() bool {
 
 type ExportPermission struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// destinations the user is allowed to export to (xdcam, vod, bmm, bmm-integration, isilon)
+	// destinations the user is allowed to export to (xdcam, vod, b2, bmm, bmm-integration, isilon)
 	Destinations []string `protobuf:"bytes,1,rep,name=destinations,proto3" json:"destinations,omitempty"`
 	// admin can export to all destinations
 	Admin bool `protobuf:"varint,2,opt,name=admin,proto3" json:"admin,omitempty"`

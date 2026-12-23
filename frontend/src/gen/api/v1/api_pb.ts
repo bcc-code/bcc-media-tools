@@ -80,7 +80,7 @@ export const TranscriptionPermissionSchema: GenMessage<TranscriptionPermission> 
  */
 export type ExportPermission = Message<"api.v1.ExportPermission"> & {
   /**
-   * destinations the user is allowed to export to (xdcam, vod, bmm, bmm-integration, isilon)
+   * destinations the user is allowed to export to (xdcam, vod, b2, bmm, bmm-integration, isilon)
    *
    * @generated from field: repeated string destinations = 1;
    */

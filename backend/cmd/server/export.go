@@ -90,6 +90,7 @@ func exportLanguages() []*apiv1.ExportLanguage {
 
 var vxUIDestinationOrder = []exportworkflows.AssetExportDestination{
 	exportworkflows.AssetExportDestinationVOD,
+	exportworkflows.AssetExportDestinationB2,
 	exportworkflows.AssetExportDestinationBMM,
 	exportworkflows.AssetExportDestinationBMMIntegration,
 	exportworkflows.AssetExportDestinationIsilon,
