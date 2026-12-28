@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/bcc-code/bcc-media-flows/services/cantemo"
+	"github.com/bcc-code/bcc-media-flows/services/transcribe"
 	ingestworkflows "github.com/bcc-code/bcc-media-flows/workflows/ingest"
 	"github.com/samber/lo"
 	"go.temporal.io/sdk/client"
@@ -85,7 +86,7 @@ func (t TranscriptionAPI) GetTranscription(ctx context.Context, req *connect.Req
 
 // mapTranscriptionToAPI converts a Cantemo transcription_json document to the
 // wire type. Shared with the shorts editor, which reads the same document.
-func mapTranscriptionToAPI(transcription *cantemo.Transcription) *apiv1.Transcription {
+func mapTranscriptionToAPI(transcription *transcribe.Transcription) *apiv1.Transcription {
 	if transcription == nil {
 		return &apiv1.Transcription{}
 	}
@@ -102,12 +103,12 @@ func mapTranscriptionToAPI(transcription *cantemo.Transcription) *apiv1.Transcri
 			Text:             s.Text,
 			Id:               float64(s.ID),
 			Seek:             int32(s.Seek),
-			Tokens:           lo.Map(s.Tokens, func(_ int, t int) int32 { return int32(t) }),
+			Tokens:           lo.Map(s.Tokens, func(t int, _ int) int32 { return int32(t) }),
 			Temperature:      s.Temperature,
 			AvgLogprob:       s.AvgLogprob,
 			CompressionRatio: s.CompressionRatio,
 			NoSpeechProb:     s.NoSpeechProb,
-			Confidence:       s.Confidence,
+			Confidence:       lo.FromPtr(s.Confidence),
 			Words:            make([]*apiv1.Words, len(s.Words)),
 		}
 
@@ -116,7 +117,7 @@ func mapTranscriptionToAPI(transcription *cantemo.Transcription) *apiv1.Transcri
 				Start:      w.Start,
 				End:        w.End,
 				Text:       w.Text,
-				Confidence: w.Confidence,
+				Confidence: lo.FromPtr(w.Confidence),
 			}
 		}
 	}
@@ -147,14 +148,14 @@ func (t TranscriptionAPI) SubmitTranscription(ctx context.Context, req *connect.
 	return connect.NewResponse(&apiv1.Void{}), nil
 }
 
-// mapApiTranscriptionToModel maps apiv1.Transcription (protobuf) to ingestworkflows.Transcription (model)
-func mapApiTranscriptionToModel(api *apiv1.Transcription) ingestworkflows.Transcription {
+// mapApiTranscriptionToModel maps apiv1.Transcription (protobuf) to transcribe.Transcription (model)
+func mapApiTranscriptionToModel(api *apiv1.Transcription) transcribe.Transcription {
 	if api == nil {
-		return ingestworkflows.Transcription{}
+		return transcribe.Transcription{}
 	}
-	segments := make([]ingestworkflows.Segment, len(api.Segments))
+	segments := make([]transcribe.Segment, len(api.Segments))
 	for i, s := range api.Segments {
-		segments[i] = ingestworkflows.Segment{
+		segments[i] = transcribe.Segment{
 			Start:            s.Start,
 			End:              s.End,
 			Text:             s.Text,
@@ -165,27 +166,27 @@ func mapApiTranscriptionToModel(api *apiv1.Transcription) ingestworkflows.Transc
 			AvgLogprob:       s.AvgLogprob,
 			CompressionRatio: s.CompressionRatio,
 			NoSpeechProb:     s.NoSpeechProb,
-			Confidence:       s.Confidence,
+			Confidence:       lo.EmptyableToPtr(s.Confidence), // the API sends 0 for none
 			Words:            mapApiWordsToModel(s.Words),
 		}
 	}
-	return ingestworkflows.Transcription{
+	return transcribe.Transcription{
 		Text:     api.Text,
 		Segments: segments,
 	}
 }
 
-func mapApiWordsToModel(words []*apiv1.Words) []ingestworkflows.Word {
+func mapApiWordsToModel(words []*apiv1.Words) []transcribe.Word {
 	if words == nil {
 		return nil
 	}
-	result := make([]ingestworkflows.Word, len(words))
+	result := make([]transcribe.Word, len(words))
 	for i, w := range words {
-		result[i] = ingestworkflows.Word{
+		result[i] = transcribe.Word{
 			Start:      w.Start,
 			End:        w.End,
 			Text:       w.Text,
-			Confidence: w.Confidence,
+			Confidence: lo.EmptyableToPtr(w.Confidence),
 		}
 	}
 	return result

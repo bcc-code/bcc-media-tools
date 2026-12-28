@@ -21,7 +21,7 @@ message TranscriptionPermission {
 }
 
 message ExportPermission {
-  // destinations the user is allowed to export to (xdcam, vod, bmm, bmm-integration, isilon)
+  // destinations the user is allowed to export to (xdcam, vod, b2, bmm, bmm-integration, isilon)
   repeated string destinations = 1;
   // admin can export to all destinations
   bool admin = 2;

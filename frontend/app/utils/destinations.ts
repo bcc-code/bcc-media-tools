@@ -8,6 +8,7 @@
 const DestinationNames = new Map<string, string>([
     // VX export destinations
     ["vod", "VOD"],
+    ["b2", "VOD (B2)"],
     ["xdcam", "XDCAM"],
     ["bmm", "BMM"],
     ["bmm-integration", "BMM Integration"],
