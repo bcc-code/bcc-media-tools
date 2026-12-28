@@ -8,12 +8,15 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"connectrpc.com/connect"
+	exportworkflows "github.com/bcc-code/bcc-media-flows/workflows/export"
+	"github.com/samber/lo"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -101,7 +104,26 @@ func readPermissionsFile() (map[string]*apiv1.Permissions, error) {
 		return nil, err
 	}
 
+	for _, p := range permissions {
+		replaceVODWithB2(p)
+	}
+
 	return permissions, nil
+}
+
+// replaceVODWithB2 turns permission for the old VOD export into permission for the B2
+// export that replaced it, so nobody who could export to VOD loses it.
+func replaceVODWithB2(p *apiv1.Permissions) {
+	vod := exportworkflows.AssetExportDestinationVOD.Value
+	if !slices.Contains(p.GetExport().GetDestinations(), vod) {
+		return
+	}
+	p.Export.Destinations = lo.Uniq(lo.Map(p.Export.Destinations, func(d string, _ int) string {
+		if d == vod {
+			return exportworkflows.AssetExportDestinationB2.Value
+		}
+		return d
+	}))
 }
 
 func writePermissionsFile(permissions map[string]*apiv1.Permissions) error {

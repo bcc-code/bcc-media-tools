@@ -88,8 +88,9 @@ func exportLanguages() []*apiv1.ExportLanguage {
 	})
 }
 
+// vxUIDestinationOrder leaves out AssetExportDestinationVOD: B2 replaced it and is shown
+// as "VOD".
 var vxUIDestinationOrder = []exportworkflows.AssetExportDestination{
-	exportworkflows.AssetExportDestinationVOD,
 	exportworkflows.AssetExportDestinationB2,
 	exportworkflows.AssetExportDestinationBMM,
 	exportworkflows.AssetExportDestinationBMMIntegration,
